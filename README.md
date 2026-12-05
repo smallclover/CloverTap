@@ -1,26 +1,51 @@
+<p align="center">
+  <img src="site/assets/xiaoye.png" alt="小叶报信，三叶窗的公开项目形象" width="100">
+</p>
+
 # 三叶窗（CloverTap）
 
-三叶窗让你在安卓上查看 Windows 电脑主动共享的 Codex、OpenCode 和 DeepSeek Harness 会话。Windows 管理端用于配置本机来源、圈定共享范围和逐台管理手机。安卓支持查看已共享的会话、部分附件和任务状态，也可以关注会话并在符合系统后台条件时收到完成通知。
+在安卓上查看 Windows 电脑主动共享的 Codex、OpenCode 和 DeepSeek Harness 会话。离开电脑后也能查任务进度、读回复和附件，或关注会话完成通知。
 
-- **Codex** 从本地会话记录读取。电脑可额外授权指定手机，在共享且空闲的 Codex 会话中纯文字追问。纯文字模式禁用命令和工具。直接写入可用时，问答进入 Codex 历史。会话仍被桌面持有写入锁时，三叶窗可另存问答，并标记「仅三叶窗」。
-- **OpenCode** 从本机回环 HTTP 接口读取已共享项目。**DeepSeek Harness** 从本地记录读取所选工作区或目录。两者均提供只读会话访问。
-- **连接** 支持同一局域网、USB 的 ADB 反向转发，以及 Iroh 跨网络直连或中继。电脑需要运行服务。安卓可离线打开已缓存的正文和缩略图。
+[项目介绍](https://smallclover.github.io/CloverTap/) · [使用指南](docs/USAGE.md) · [源码构建](docs/BUILD.md) · [数据与隐私](docs/PRIVACY.md)
 
-## 从源码开始
+## 先认识小叶报信和代班终端
 
-1. 按 [构建指南](docs/BUILD.md) 安装工具链，从源码构建 Windows 管理端或运行 Node 服务，再构建安卓应用。
-2. 在 Windows 管理端添加本机工具，只选要共享的项目或工作区。使用命令行时可通过 `-ProjectRoot` 指定目录。
-3. 在电脑生成配对码，在安卓「我的设备 → 配对电脑」扫码。默认只读。需要 Codex 追问时，在电脑为对应手机选择「可追问（纯文字）」。
-4. 在手机选择电脑和工具，打开会话。网络设置、连接测试与撤销方法见 [使用指南](docs/USAGE.md)。
+<img src="site/assets/terminal.webp" alt="代班终端，屏幕亮着绿色提示符的机器人" width="148" align="right">
 
-## 仓库目录
+**小叶报信**是三叶窗的项目形象。**代班终端**是模型未识别时的默认形象。公开源码可在「萌主题」和「极简」间切换，角色图鉴与工具卡使用仓库随附的原创终端图示来区分模型，并显示会话实际报告的模型。上方小叶与右侧终端是项目介绍插画。[素材与许可](THIRD_PARTY_NOTICES.md)
 
-| 目录 | 内容 |
+<br clear="all">
+
+应用随包的原创终端图示示例
+
+| GPT | Claude | DeepSeek |
+| :---: | :---: | :---: |
+| <img src="mobile/assets/models/terminal-gpt.png" alt="GPT 的绿色边框终端图示" width="64"> | <img src="mobile/assets/models/terminal-claude.png" alt="Claude 的橙色边框终端图示" width="64"> | <img src="mobile/assets/models/terminal-deepseek.png" alt="DeepSeek 的蓝色边框终端图示" width="64"> |
+
+## 公开源码能做什么
+
+| 你想做的事 | 公开源码提供的能力 |
 | --- | --- |
-| `server/` | Node.js 24 服务、会话读取、配对与授权 |
-| `desktop/` | Windows Flutter 管理端、C# 服务桥及回归测试 |
-| `mobile/` | Android Flutter 界面、Kotlin 平台集成 |
-| `transport/iroh/` | Rust Iroh Windows 进程与 Android JNI |
-| `shared/clovertap_about/` | 共享设置组件、关于页及第三方许可资料 |
+| 查看电脑上的会话 | 电脑按工具选择共享项目。手机可读标题、进度、正文及支持的附件，缓存过的正文和缩略图可离线打开。 |
+| 在外查看进度 | 手机可以通过局域网或 Iroh 连回电脑。Iroh 支持直连或中继，电脑需要开机并运行服务。 |
+| 继续追问 Codex | 电脑可为指定手机开启「可追问（纯文字）」。共享且空闲的 Codex 会话可以接收文字追问，工具和命令在此模式下关闭。可直接写入时记录进 Codex 历史，桌面仍持有写入锁时可能标记「仅三叶窗」。 |
+| 关注任务完成 | 手机可关注会话，并在系统允许后台运行及通知时收到完成提醒。OpenCode 和 DeepSeek Harness 提供只读会话访问。 |
 
-查看 [数据与隐私](docs/PRIVACY.md) 了解状态目录、配对数据和手机缓存。CloverTap 原创代码、文档和随附原创图示采用 [MIT 许可证](LICENSE)，版权归 2026 CloverTap contributors。依赖和发行工具按各自条款使用，详见 [第三方许可与素材](THIRD_PARTY_NOTICES.md)。
+## 三步从源码开始
+
+1. 按[构建指南](docs/BUILD.md)构建安卓应用。电脑可使用从源码构建的 Windows 管理端，也可直接运行 Node 服务。
+2. 在 Windows「本机工具」添加来源，选出要共享的项目或工作区。手机在「我的设备 → 配对电脑」扫描对应该连接方式的码，新配对默认只读。
+3. 在手机打开电脑和工具查看会话。连接设置、远程配对与撤销操作见[使用指南](docs/USAGE.md)。
+
+## 开发预览
+
+当前公开源码版本为 **0.4.23（34）**。**0.4.28（39）开发预览**包括统一配对码、局域网与 Iroh 自动切换及逐手机的双通道授权。预览的远程连接默认只读，获得读写授权后可处理原生 Codex 补充输入。审批取决于 Codex 提供的决定和 Windows 运行环境。
+
+开发预览提供黑白小叶报信图标，模型图鉴与设备卡加入按实际模型选择的更多角色形象。第三方形象按各自的出处和使用声明维护。公开仓库的原创终端图示及项目介绍插画见上文。
+
+## 文档与许可
+
+- [源码构建](docs/BUILD.md)和[配置与使用](docs/USAGE.md)覆盖 Android、Windows 服务和 Iroh。
+- [数据与隐私](docs/PRIVACY.md)说明共享范围、证书、凭据、缓存及模型请求的数据流。
+- 源码分为 [Android](mobile/)、[Windows 管理端](desktop/)、[Node 服务](server/)和 [Iroh 组件](transport/iroh/)。
+- CloverTap 的原创源码、文档与随附原创资源采用 [MIT 许可证](LICENSE)。上游依赖、工具说明与素材出处见[第三方许可与素材](THIRD_PARTY_NOTICES.md)。

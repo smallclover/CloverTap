@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f7ef">
+  <meta name="description" content="三叶窗 CloverTap 是 Windows 到 Android 的开源会话查看工具。在电脑选择共享内容，在手机查看进度。">
+  <title>三叶窗 CloverTap · 在手机上看电脑里的会话</title>
+  <link rel="icon" type="image/png" href="./assets/xiaoye.png">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到正文</a>
+  <header class="site-header">
+    <div class="frame header-inner">
+      <a class="wordmark" href="./" aria-label="三叶窗 CloverTap 首页">
+        <img src="./assets/xiaoye.png" alt="" width="33" height="35">
+        <span>CloverTap<small>三叶窗</small></span>
+      </a>
+      <nav aria-label="站点导航">
+        <a href="#preview">主题预览</a>
+        <a href="#start">开始使用</a>
+        <a class="nav-github" href="https://github.com/smallclover/CloverTap">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <section class="hero frame" aria-labelledby="intro-title">
+      <div class="hero-copy">
+        <p class="eyebrow">WINDOWS <span aria-hidden="true">→</span><span class="sr-only"> 到 </span> ANDROID</p>
+        <h1 id="intro-title">电脑上的会话，<br class="desktop-break">手机上接着看<span class="hero-period">。</span></h1>
+        <p class="hero-summary">三叶窗让安卓手机查看 Windows 电脑主动共享的 AI 会话和任务进度。想让角色陪你等消息，就用萌主题。只想看内容，随时切回极简。</p>
+        <div class="hero-actions">
+          <a class="button primary" href="https://github.com/smallclover/CloverTap/blob/main/docs/BUILD.md">查看构建指南</a>
+          <a class="button secondary" href="#preview">体验两种主题</a>
+        </div>
+      </div>
+      <figure class="hero-art">
+        <div class="window" aria-hidden="true"></div>
+        <span class="spark spark-one" aria-hidden="true">✦</span>
+        <span class="spark spark-two" aria-hidden="true">✧</span>
+        <img class="hero-mascot" src="./assets/xiaoye.png" alt="小叶报信戴着三叶草发夹，举起画有勾号的报信卡。" width="726" height="760" fetchpriority="high">
+        <figcaption><span>小叶报信</span> CloverTap 原创角色</figcaption>
+      </figure>
+    </section>
+
+    <section class="showcase" id="preview" aria-labelledby="preview-title">
+      <div class="frame showcase-inner">
+        <div class="showcase-copy">
+          <h2 id="preview-title">进度相同，<br>主题随你。</h2>
+          <p>萌主题把立绘放进设备卡片。极简主题收起角色，用同样的空间呈现设备与任务状态。</p>
+          <figure class="character-note">
+            <img src="./assets/terminal.webp" alt="" width="560" height="571" loading="lazy">
+            <figcaption><strong>代班终端</strong><span>没有对应形象时，由这位值班。</span></figcaption>
+          </figure>
+        </div>
+        <div class="demo">
+          <fieldset class="theme-picker">
+            <legend>切换界面主题</legend>
+            <div class="theme-options">
+              <label><input type="radio" name="interface-theme" value="moe" checked><span>萌主题</span></label>
+              <label><input type="radio" name="interface-theme" value="minimal"><span>极简</span></label>
+            </div>
+          </fieldset>
+          <div class="demo-screen">
+            <div class="demo-heading">
+              <strong>我的设备</strong>
+              <span class="demo-context">界面示意</span>
+            </div>
+            <div class="device">
+              <div class="device-text">
+                <span class="online">已连接</span>
+                <strong>示例电脑</strong>
+                <span class="device-system">Windows · 只读</span>
+              </div>
+              <img class="device-portrait" src="./assets/terminal.webp" alt="" width="560" height="571" loading="lazy">
+              <span class="device-icon" aria-hidden="true"></span>
+            </div>
+            <div class="task">
+              <span class="task-check" aria-hidden="true">✓</span>
+              <div><strong>整理项目说明</strong><span>Codex · 示例任务</span></div>
+              <span class="task-status">已完成</span>
+            </div>
+          </div>
+          <p class="preview-caption">设备与任务为示意，代班终端来自下方的开发预览。公开版的两种主题随附原创几何图示。</p>
+        </div>
+      </div>
+      <aside class="release-note frame" aria-labelledby="release-title">
+        <h3 id="release-title">0.4.28 开发预览</h3>
+        <p>手机扫码配对一次，在家优先连接局域网，外出自动尝试 Iroh。远程默认只读。电脑为指定手机开启远程读写后，可向已共享的 Codex 会话发消息，并在支持的互动轮次回答 Codex 的补充提问。</p>
+      </aside>
+    </section>
+
+    <section class="start frame" id="start" aria-labelledby="start-title">
+      <div class="start-heading">
+        <h2 id="start-title">从电脑开始。</h2>
+        <p>在 0.4.23 公开版上，Windows 端决定共享范围，安卓扫码获得单独授权。可通过局域网或 Iroh 连接。</p>
+      </div>
+      <ol class="steps">
+        <li><h3>构建并运行</h3><p>从公开源码构建 Windows 管理端和 Android 应用，或在电脑直接运行 Node 服务。</p></li>
+        <li><h3>选择共享内容</h3><p>在电脑选择 Codex、OpenCode 或 DeepSeek Harness 的项目与工作区，再让手机扫描配对码。</p></li>
+        <li><h3>在手机查看</h3><p>打开已共享的会话、支持的附件和任务状态。默认只读，电脑可单独授权空闲的 Codex 会话进行纯文字追问。</p></li>
+      </ol>
+      <div class="start-actions">
+        <a class="button primary" href="https://github.com/smallclover/CloverTap/blob/main/docs/USAGE.md">阅读配置与使用</a>
+        <a class="button secondary" href="https://github.com/smallclover/CloverTap">浏览 GitHub 仓库</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="frame footer-inner">
+      <span>三叶窗 CloverTap</span>
+      <div>
+        <a href="https://github.com/smallclover/CloverTap/blob/main/docs/PRIVACY.md">数据与隐私</a>
+        <a href="https://github.com/smallclover/CloverTap/blob/main/THIRD_PARTY_NOTICES.md">第三方许可</a>
+        <a href="./assets/sources.txt">页面素材来源</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

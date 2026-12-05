@@ -1,0 +1,17 @@
+CloverTap 项目页素材来源
+
+xiaoye.png
+小叶报信，CloverTap 原创品牌角色。取自项目的原创品牌设计稿
+docs/design/icon-concepts/message-girl-white.png，同系列稿件的设计提示见
+docs/design/icon-concepts/prompts.txt。网页版移除画布外部白底，保留角色内部白色并等比缩小。
+
+terminal.webp
+代班终端，CloverTap 原创插画。取自 0.4.28 的透明设备横幅
+mobile/assets/models/terminal-device-portrait.webp，由项目的原创图鉴图
+mobile/assets/models/default-robot.webp 裁取并将背景处理为透明。网页版等比缩小。
+
+页面中的设备和任务图示由 HTML 与 CSS 绘制。示意数据为虚构内容。
+页面原创资源适用仓库根目录 MIT 许可证，Copyright (c) 2026 CloverTap contributors。
+软件中的依赖、工具名称与其他发行素材的许可说明见公开仓库。
+https://github.com/smallclover/CloverTap/blob/main/LICENSE
+https://github.com/smallclover/CloverTap/blob/main/THIRD_PARTY_NOTICES.md
