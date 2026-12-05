@@ -1,0 +1,17 @@
+{
+  "name": "agent-monitor-windows",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test",
+    "start": "node main.ts"
+  },
+  "dependencies": {
+    "qrcode-terminal": "0.12.0",
+    "sharp": "0.35.6"
+  }
+}

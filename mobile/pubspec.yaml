@@ -1,0 +1,36 @@
+name: agent_monitor
+description: Android session monitor with local Codex follow-ups.
+publish_to: none
+version: 0.4.23+34
+environment:
+  sdk: '>=3.6.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  clovertap_about:
+    path: ../shared/clovertap_about
+  crypto: ^3.0.6
+  ffi: ^2.2.0
+  flutter_markdown_plus: ^1.0.5
+  flutter_secure_storage: 9.2.4
+  markdown: ^7.3.1
+  mobile_scanner: 6.0.10
+  path_provider: 2.1.5
+  url_launcher: ^6.3.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+# Keep the Android implementation compatible with Flutter 3.35.
+dependency_overrides:
+  path_provider_android: 2.2.20
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/models/
+    - assets/tools/
