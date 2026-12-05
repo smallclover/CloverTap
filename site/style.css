@@ -162,8 +162,8 @@ h1 {
   background: linear-gradient(90deg, transparent calc(50% - .5px), #aec6ae 50%, transparent calc(50% + .5px)),
               linear-gradient(#eef8e9 61%, #b5ccb4 calc(61% + 1px), #d4ead3 calc(61% + 1px));
 }
-.hero-mascot {
-  width: min(81%, 309px);
+.hero-portrait {
+  width: min(100%, 430px);
   filter: drop-shadow(4px 5px 0 #4e78533a);
 }
 .hero-art figcaption {
@@ -186,6 +186,25 @@ h1 {
 .spark { position: absolute; color: #397558; font: 400 2rem/1 var(--latin); }
 .spark-one { top: 17%; right: 9%; }
 .spark-two { bottom: 23%; left: 7%; font-size: 1.6rem; }
+
+.screen-showcase { padding-block: 8px 64px; scroll-margin-top: 18px; }
+.screen-heading { margin-bottom: 24px; }
+.screen-heading p { margin-top: 10px; color: var(--muted); }
+.screen-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 21px; }
+.screen-grid figure {
+  display: flex; flex-direction: column; gap: 14px; padding: 13px;
+  border: 1px solid #bac8b9; border-radius: 13px; background: #f9fbf5;
+}
+.screen-grid figure > a {
+  display: block; aspect-ratio: 720 / 1156; overflow: hidden;
+  border: 1px solid #d8e2d8; border-radius: 8px; background: #fff;
+}
+.screen-grid img { display: block; width: 100%; height: auto; }
+.screen-grid figcaption { padding: 0 4px 5px; }
+.screen-grid figcaption h3 { font-size: 1.08rem; }
+.screen-grid figcaption p, .screen-credit { margin-top: 5px; color: var(--muted); font-size: .9rem; }
+.screen-credit { margin-top: 18px; }
+.screen-credit a, .hero-art figcaption a { text-underline-offset: 2px; }
 
 .showcase {
   scroll-margin-top: 18px;
@@ -413,8 +432,11 @@ h2 {
   .hero-summary { margin-top: 14px; }
   .hero-actions { margin-top: 17px; }
   .hero-art { min-height: 0; padding: 26px 15px 16px; }
-  .hero-mascot { width: clamp(158px, 53%, 252px); }
+  .hero-portrait { width: min(93%, 350px); }
   .window { inset: 17px 14% 26px; }
+  .screen-showcase { padding-block: 4px 39px; }
+  .screen-grid { grid-template-columns: 1fr; gap: 16px; }
+  .screen-grid figure > a { aspect-ratio: auto; }
   .showcase-inner { grid-template-columns: 1fr; gap: 25px; padding-block: 35px; }
   .release-note { grid-template-columns: 1fr; gap: 3px; }
   .showcase-copy br { display: none; }

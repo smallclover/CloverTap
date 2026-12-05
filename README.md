@@ -8,6 +8,15 @@
 
 [项目介绍](https://smallclover.github.io/CloverTap/) · [使用指南](docs/USAGE.md) · [源码构建](docs/BUILD.md) · [数据与隐私](docs/PRIVACY.md)
 
+## 萌主题实拍
+
+| 角色图鉴 | 工具卡包 | 设备卡片 |
+| :---: | :---: | :---: |
+| [<img src="site/assets/preview/gallery.webp" width="240" alt="角色图鉴里的 Claude 全身立绘">](site/assets/preview/gallery.webp) | [<img src="site/assets/preview/tool-wallet.webp" width="240" alt="带 GPT 立绘的 Codex 卡片和叠放的 OpenCode、DeepSeek Harness 卡片">](site/assets/preview/tool-wallet.webp) | [<img src="site/assets/preview/device-cards.webp" width="240" alt="带 GPT 和 Claude 立绘的在线、离线设备卡片">](site/assets/preview/device-cards.webp) |
+| 查看完整立绘、设定和出处 | 翻到对应工具，再打开会话 | 看连接状态和最近活跃模型 |
+
+上图来自 Android 开发版，设备名称和任务为演示数据。GPT 和 Claude 立绘由 [ZipZipPipe](https://www.pixiv.net/artworks/148186519) 创作，按作者说明作非商业展示。[截图版本与素材出处](site/assets/sources.txt)
+
 ## 先认识小叶报信和代班终端
 
 <img src="site/assets/terminal.webp" alt="代班终端，屏幕亮着绿色提示符的机器人" width="148" align="right">

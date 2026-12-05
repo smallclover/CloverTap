@@ -15,3 +15,21 @@ mobile/assets/models/default-robot.webp 裁取并将背景处理为透明。网�
 软件中的依赖、工具名称与其他发行素材的许可说明见公开仓库。
 https://github.com/smallclover/CloverTap/blob/main/LICENSE
 https://github.com/smallclover/CloverTap/blob/main/THIRD_PARTY_NOTICES.md
+
+萌主题实拍与 GPT 首屏立绘
+
+preview/gpt-portrait.webp
+GPT 白龙拟人设计，作者 ZipZipPipe。源作品《AI娘化》：
+https://www.pixiv.net/artworks/148186519
+应用中的 GPT 工具卡使用透明背景裁切版，网页从该裁切版等比缩小并转换为 WebP。
+
+preview/gallery.webp
+Android 0.4.11 开发版角色图鉴截图，展示 ZipZipPipe 绘制的 Claude。
+
+preview/tool-wallet.webp 与 preview/device-cards.webp
+Android 0.4.12 开发版演示截图。工具卡包展示 GPT，设备卡片展示 GPT 和 Claude。
+截图裁去手机状态栏及与展示无关的留白后转换为 WebP。设备名称来自演示环境。
+
+GPT 与 Claude 立绘作者均为 ZipZipPipe。以上立绘及截图中的画作按作者说明作署名、非商业展示，适用作者原有的使用条件。
+作者使用声明：https://www.bilibili.com/video/BV1bARXBYEZz/
+作品出处汇总：https://github.com/shuaizenge/ai-girls/blob/0e4d101171fa1ee6034288748343346131cff62c/NOTICE.md

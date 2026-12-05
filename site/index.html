@@ -18,7 +18,7 @@
         <span>CloverTap<small>三叶窗</small></span>
       </a>
       <nav aria-label="站点导航">
-        <a href="#preview">主题预览</a>
+        <a href="#screens">界面实拍</a>
         <a href="#start">开始使用</a>
         <a class="nav-github" href="https://github.com/smallclover/CloverTap">GitHub</a>
       </nav>
@@ -33,16 +33,44 @@
         <p class="hero-summary">三叶窗让安卓手机查看 Windows 电脑主动共享的 AI 会话和任务进度。想让角色陪你等消息，就用萌主题。只想看内容，随时切回极简。</p>
         <div class="hero-actions">
           <a class="button primary" href="https://github.com/smallclover/CloverTap/blob/main/docs/BUILD.md">查看构建指南</a>
-          <a class="button secondary" href="#preview">体验两种主题</a>
+          <a class="button secondary" href="#screens">看图鉴与卡片</a>
         </div>
       </div>
       <figure class="hero-art">
         <div class="window" aria-hidden="true"></div>
         <span class="spark spark-one" aria-hidden="true">✦</span>
         <span class="spark spark-two" aria-hidden="true">✧</span>
-        <img class="hero-mascot" src="./assets/xiaoye.png" alt="小叶报信戴着三叶草发夹，举起画有勾号的报信卡。" width="726" height="760" fetchpriority="high">
-        <figcaption><span>小叶报信</span> CloverTap 原创角色</figcaption>
+        <img class="hero-portrait" src="./assets/preview/gpt-portrait.webp" alt="萌主题的 GPT 拟人立绘，白发少女戴着龙角和花饰。" width="900" height="711" fetchpriority="high">
+        <figcaption><span>GPT 拟人</span> 立绘 · <a href="https://www.pixiv.net/artworks/148186519">ZipZipPipe</a></figcaption>
       </figure>
+    </section>
+
+    <section class="screen-showcase frame" id="screens" aria-labelledby="screens-title">
+      <div class="screen-heading">
+        <h2 id="screens-title">萌主题里的图鉴与卡片</h2>
+        <p>Android 开发版实拍。设备和任务为演示数据。</p>
+      </div>
+      <div class="screen-grid">
+        <figure>
+          <a href="./assets/preview/gallery.webp">
+            <img src="./assets/preview/gallery.webp" alt="角色图鉴显示 Claude 的橙发全身立绘，以及角色目录入口。" width="720" height="1156" loading="lazy">
+          </a>
+          <figcaption><h3>角色图鉴</h3><p>查看完整立绘、角色设定和作品出处。</p></figcaption>
+        </figure>
+        <figure>
+          <a href="./assets/preview/tool-wallet.webp">
+            <img src="./assets/preview/tool-wallet.webp" alt="叠放的工具卡包，展开的 Codex 卡片显示 GPT 白龙与最近使用的模型。" width="720" height="1080" loading="lazy">
+          </a>
+          <figcaption><h3>工具卡包</h3><p>从 Codex、OpenCode 或 DeepSeek Harness 的卡片进入各自的会话。</p></figcaption>
+        </figure>
+        <figure>
+          <a href="./assets/preview/device-cards.webp">
+            <img src="./assets/preview/device-cards.webp" alt="我的设备页面按在线与离线分组，设备卡片带有不同的模型拟人立绘。" width="720" height="949" loading="lazy">
+          </a>
+          <figcaption><h3>设备卡片</h3><p>预览电脑连接状态和最近活跃模型的形象。</p></figcaption>
+        </figure>
+      </div>
+      <p class="screen-credit">GPT、Claude 立绘由 <a href="https://www.pixiv.net/artworks/148186519">ZipZipPipe</a> 创作，按作者说明作非商业展示。<a href="./assets/sources.txt">截图版本与素材出处</a></p>
     </section>
 
     <section class="showcase" id="preview" aria-labelledby="preview-title">
