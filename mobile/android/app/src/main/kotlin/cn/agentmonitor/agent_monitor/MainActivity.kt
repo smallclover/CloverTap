@@ -5,7 +5,7 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
-import android.os.Build
+import android.net.NetworkCapabilities
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -123,10 +123,7 @@ private class EngineChannels(context: Context, val engine: FlutterEngine) : Even
 
     init {
         network.setStreamHandler(this)
-        pairingChannel.setMethodCallHandler { call, result ->
-            if (call.method == "model") result.success(Build.MODEL.takeUnless { it == Build.UNKNOWN })
-            else result.notImplemented()
-        }
+        pairingChannel.setMethodCallHandler(PairingIdentity)
         val icons = LauncherIcons(context)
         iconChannel.setMethodCallHandler(icons)
         try {
@@ -146,21 +143,28 @@ private class EngineChannels(context: Context, val engine: FlutterEngine) : Even
                     val current = connectivity.activeNetwork
                     val links = current?.let(connectivity::getLinkProperties)
                     if (current != null && links == null) return@post
+                    val capabilities = current?.let(connectivity::getNetworkCapabilities)
+                    val cellularOnly = capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true &&
+                        !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+                        !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) &&
+                        !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
                     val snapshot = if (current == null) "" else listOf(
                         current.networkHandle,
+                        cellularOnly,
                         links?.interfaceName,
                         links?.linkAddresses?.map { it.toString() }?.sorted(),
                         links?.routes?.filter { it.isDefaultRoute }?.map { it.toString() }?.sorted()
                     ).joinToString("|")
                     if (snapshot != last) {
                         last = snapshot
-                        events.success(snapshot)
+                        events.success(mapOf("key" to snapshot, "cellularOnly" to cellularOnly))
                     }
                 }
             }
             override fun onAvailable(network: Network) = publish()
             override fun onLost(network: Network) = publish()
             override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) = publish()
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) = publish()
         }
         callback = listener
         connectivity.registerDefaultNetworkCallback(listener)

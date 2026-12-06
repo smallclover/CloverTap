@@ -85,9 +85,9 @@ class _ToolSessionsState extends State<_ToolSessions> {
     for (final session in all) {
       final model = session.reportedModel;
       if (model == null) continue;
-      final previous = models[model.label];
+      final previous = models[model.filterKey!];
       if (previous == null || previous.family == null && model.family != null) {
-        models[model.label] = model;
+        models[model.filterKey!] = model;
       }
     }
 
@@ -102,7 +102,7 @@ class _ToolSessionsState extends State<_ToolSessions> {
     final chosenModel = models[widget.filter.model];
     final chosenProject = projects[widget.filter.project];
     final filter = (
-      model: chosenModel?.label,
+      model: chosenModel?.filterKey,
       project: chosenProject == null ? null : widget.filter.project,
     );
     final storedFilter = widget.filter;
@@ -116,7 +116,7 @@ class _ToolSessionsState extends State<_ToolSessions> {
     final sessions = inProject
         .where((session) =>
             filter.model == null ||
-            session.reportedModel?.label == filter.model)
+            session.reportedModel?.filterKey == filter.model)
         .toList();
     final latest = chosenModel ??
         inProject
@@ -126,7 +126,7 @@ class _ToolSessionsState extends State<_ToolSessions> {
     final hasFilter = filter != _noToolSessionFilter;
     final colors = _colors(context);
     void showFilters() => _editFilters(filter, all, names, projects);
-    final filterLabel = Text(hasFilter ? '筛选 · 已启用' : '筛选');
+    final filterLabel = Text(hasFilter ? MobileCopy.filtersOn.of(context) : MobileCopy.filters.of(context));
     const filterIcon = Icon(Icons.tune_rounded, size: 19);
     final follows = _FollowScope.of(context);
     final inset = _previewInset(context);
@@ -175,15 +175,14 @@ class _ToolSessionsState extends State<_ToolSessions> {
                 if (!monitor.online)
                   _OfflineNote(
                     moe: widget.moe,
-                    message: '${_deviceStatus(monitor)} · 最近同步于 '
-                        '${_clock(monitor.lastSync, includeDate: true)}',
+                    message: '${MobileCopy.lastSyncPrefix.of(context, [_deviceStatus(monitor)])}${_clock(monitor.lastSync, includeDate: true)}',
                   ),
                 const SizedBox(height: 12),
                 _ToolSessionModelBanner(
                   book: book,
                   tool: tool,
                   model: latest,
-                  name: names[latest?.label],
+                  name: names[latest?.filterKey],
                   filtered: chosenModel != null,
                   moe: widget.moe,
                   onHome: widget.onHome,
@@ -196,8 +195,8 @@ class _ToolSessionsState extends State<_ToolSessions> {
                         spacing: 8,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          _PreviewHeading('会话', moe: widget.moe, size: 22),
-                          _meta(context, '${sessions.length} 个会话'),
+                          _PreviewHeading(MobileCopy.sessions.of(context), moe: widget.moe, size: 22),
+                          _meta(context, MobileCopy.sessionCount.of(context, [sessions.length])),
                         ],
                       ),
                     ),
@@ -259,10 +258,10 @@ class _ToolSessionsState extends State<_ToolSessions> {
                     child: _meta(
                         context,
                         hasFilter
-                            ? '此筛选下暂无会话'
+                            ? MobileCopy.noSessionsMatchTheseFilters.of(context)
                             : monitor.online
-                                ? '暂无已同步会话'
-                                : '暂无缓存会话'),
+                                ? MobileCopy.noSyncedSessionsYet.of(context)
+                                : MobileCopy.noCachedSessions.of(context)),
                   ),
               ],
             ),
@@ -278,7 +277,7 @@ class _ToolSessionsState extends State<_ToolSessions> {
                   key: ValueKey(session.key),
                   book: book,
                   session: session,
-                  modelLabel: names[session.reportedModel?.label],
+                  modelLabel: names[session.reportedModel?.filterKey],
                   onHome: widget.onHome,
                 ),
               _ => const SizedBox.shrink(),
@@ -291,12 +290,12 @@ class _ToolSessionsState extends State<_ToolSessions> {
 }
 
 String _sessionDay(DateTime? timestamp, DateTime today, DateTime yesterday) {
-  if (timestamp == null) return '日期未知';
+  if (timestamp == null) return MobileCopy.unknownDate.current;
   final local = timestamp.toLocal();
-  if (DateUtils.isSameDay(today, local)) return '今天';
-  if (DateUtils.isSameDay(yesterday, local)) return '昨天';
-  final year = local.year == today.year ? '' : '${local.year}年';
-  return '$year${local.month}月${local.day}日';
+  if (DateUtils.isSameDay(today, local)) return MobileCopy.today.current;
+  if (DateUtils.isSameDay(yesterday, local)) return MobileCopy.yesterday.current;
+  final year = local.year == today.year ? '' : MobileCopy.yearPrefix.format([local.year]);
+  return MobileCopy.monthDay.format([year, local.month, local.day]);
 }
 
 class _SessionDayHeading extends StatelessWidget {
@@ -385,12 +384,12 @@ class _ToolSessionModelBanner extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(filtered ? '筛选模型' : '最近活跃模型',
+                        Text(filtered ? MobileCopy.filteredModel.of(context) : MobileCopy.lastActiveModel.of(context),
                             style:
                                 TextStyle(color: colors.muted, fontSize: 12)),
                         const SizedBox(height: 5),
                         Text(
-                          name ?? '模型未报告',
+                          name ?? MobileCopy.modelNotReported.of(context),
                           maxLines: showArt ? 3 : 2,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -414,7 +413,7 @@ class _ToolSessionModelBanner extends StatelessWidget {
               right: 1,
               bottom: 1,
               child: IconButton(
-                tooltip: '立绘与出处',
+                tooltip: MobileCopy.artworkAndCredits.of(context),
                 iconSize: 17,
                 style: IconButton.styleFrom(
                   backgroundColor: colors.surface.withValues(alpha: .92),
@@ -424,7 +423,7 @@ class _ToolSessionModelBanner extends StatelessWidget {
                     ? () => _openToolArtwork(context, book, tool)
                     : () => _openGallery(context, book,
                         family: galleryFamily,
-                        backLabel: '返回 ${tool.name}',
+                        backLabel: MobileCopy.backToTool.of(context, [tool.name]),
                         onHome: onHome),
                 icon: const Icon(Icons.photo_outlined),
               ),
@@ -451,7 +450,7 @@ class _ActiveSessionFilter extends StatelessWidget {
       backgroundColor: moe ? colors.selected : null,
       side: moe ? const BorderSide(color: _moeSelectionBorder) : null,
       deleteIconColor: moe ? colors.accent : null,
-      deleteButtonTooltipMessage: '清除 $label 筛选',
+      deleteButtonTooltipMessage: MobileCopy.clearFilter.of(context, [label]),
       onDeleted: onDelete,
     );
   }
@@ -489,7 +488,7 @@ class _ToolSessionFilterSheetState extends State<_ToolSessionFilterSheet> {
       if (_draft.project != null && session.projectId != _draft.project)
         continue;
       total++;
-      final model = session.reportedModel?.label;
+      final model = session.reportedModel?.filterKey;
       if (model != null)
         counts.update(model, (count) => count + 1, ifAbsent: () => 1);
     }
@@ -510,9 +509,9 @@ class _ToolSessionFilterSheetState extends State<_ToolSessionFilterSheet> {
             children: [
               Row(
                 children: [
-                  Expanded(child: Text('筛选会话', style: heading)),
+                  Expanded(child: Text(MobileCopy.filterSessions.of(context), style: heading)),
                   IconButton(
-                    tooltip: '关闭筛选',
+                    tooltip: MobileCopy.closeFilters.of(context),
                     onPressed: () => Navigator.pop(context),
                     icon: const Icon(Icons.close_rounded),
                   ),
@@ -522,7 +521,7 @@ class _ToolSessionFilterSheetState extends State<_ToolSessionFilterSheet> {
                 child: ListView(
                   shrinkWrap: true,
                   children: [
-                    Text('模型', style: Theme.of(context).textTheme.titleSmall),
+                    Text(MobileCopy.model.of(context), style: Theme.of(context).textTheme.titleSmall),
                     RadioGroup<String>(
                       groupValue: _draft.model ?? '',
                       onChanged: (value) => setState(() => _draft = (
@@ -532,7 +531,7 @@ class _ToolSessionFilterSheetState extends State<_ToolSessionFilterSheet> {
                       child: Column(
                         children: [
                           for (final (id, label, count) in [
-                            ('', '所有模型', total),
+                            ('', MobileCopy.allModels.of(context), total),
                             for (final option in options)
                               (
                                 option.key,
@@ -571,7 +570,7 @@ class _ToolSessionFilterSheetState extends State<_ToolSessionFilterSheet> {
                     const SizedBox(height: 10),
                     Row(
                       children: [
-                        Text('项目',
+                        Text(MobileCopy.project.of(context),
                             style: Theme.of(context).textTheme.titleSmall),
                         const SizedBox(width: 12),
                         Expanded(
@@ -585,8 +584,8 @@ class _ToolSessionFilterSheetState extends State<_ToolSessionFilterSheet> {
                               border: OutlineInputBorder(),
                             ),
                             items: [
-                              const DropdownMenuItem(
-                                  value: '', child: Text('所有项目')),
+                               DropdownMenuItem(
+                                  value: '', child: Text(MobileCopy.allProjects.of(context))),
                               for (final project in widget.projects.entries)
                                 DropdownMenuItem(
                                     value: project.key,
@@ -611,13 +610,13 @@ class _ToolSessionFilterSheetState extends State<_ToolSessionFilterSheet> {
                   OutlinedButton(
                     onPressed: () =>
                         setState(() => _draft = _noToolSessionFilter),
-                    child: const Text('重置'),
+                    child: Text(MobileCopy.reset.of(context)),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: FilledButton(
                       onPressed: () => Navigator.pop(context, _draft),
-                      child: Text('查看 $shown 个会话', textAlign: TextAlign.center),
+                      child: Text(MobileCopy.viewSessionsCount.of(context, [shown]), textAlign: TextAlign.center),
                     ),
                   ),
                 ],

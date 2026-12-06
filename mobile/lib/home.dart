@@ -25,10 +25,10 @@ class _MonitorHomeState extends State<MonitorHome> {
     if (!mounted) return;
     final book = widget.book;
     final monitor = address == null ? null : book.device(address.host);
-    if (monitor == null || monitor.invalid || address == null) {
+    if (monitor == null || !monitor.canViewShared || address == null) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('这条通知关联的电脑已不可用')));
+      ).showSnackBar( SnackBar(content: Text(MobileCopy.notificationDeviceUnavailable.of(context))));
       return;
     }
     _go((host: address.host, tool: address.tool));
@@ -81,7 +81,7 @@ class _MonitorHomeState extends State<MonitorHome> {
           appBar: _previewBar(
             context,
             book,
-            leading: tool == null ? null : _BackLink('工具卡包', _back),
+            leading: tool == null ? null : _BackLink(MobileCopy.toolCards.of(context), _back),
           ),
           bottomNavigationBar: _previewNav(
             context,
@@ -153,7 +153,7 @@ Future<void> _openGallery(
   BuildContext context,
   DeviceBook book, {
   String? family,
-  String backLabel = '返回',
+  String? backLabel,
   VoidCallback? onHome,
 }) async {
   final home = await Navigator.of(context).push<bool>(
@@ -209,7 +209,7 @@ void _openToolArtwork(BuildContext context, DeviceBook book, AgentTool tool) =>
               children: [
                 Align(
                   alignment: Alignment.centerLeft,
-                  child: _BackLink('返回', () => Navigator.of(context).pop()),
+                  child: _BackLink(MobileCopy.back.of(context), () => Navigator.of(context).pop()),
                 ),
                 CloverToolArtwork(toolId: tool.id, compact: false),
               ],
@@ -224,12 +224,13 @@ String? _artFamily(ModelChoice model) => model.family ?? model.id;
 String _deviceStatus(Monitor monitor) => switch (monitor.connection) {
   Connection.online ||
   Connection.checkingSource ||
-  Connection.sourceUnavailable => '在线',
-  Connection.offline => '离线',
-  Connection.revoked => '授权已撤销',
-  Connection.identityChanged => '证书校验未通过',
-  Connection.connecting => '正在确认',
-  _ => '正在连接',
+  Connection.sourceUnavailable => MobileCopy.online.current,
+  Connection.offline => MobileCopy.offline.current,
+  Connection.revoked => MobileCopy.noAccessOnThisConnection.current,
+  Connection.bindingExpired => MobileCopy.pairingExpiredScanAgain.current,
+  Connection.identityChanged => MobileCopy.certificateVerificationFailed.current,
+  Connection.connecting => MobileCopy.checking.current,
+  _ => MobileCopy.connecting.current,
 };
 
 AgentTool _currentTool(Monitor monitor, Session session) =>
@@ -238,8 +239,8 @@ AgentTool _currentTool(Monitor monitor, Session session) =>
 String _projectLabel(List<SharedProject> projects, SharedProject project) =>
     projects.where((item) => item.name == project.name).length > 1 &&
         project.parent.isNotEmpty
-    ? '${project.name} · ${project.parent}'
-    : project.name;
+    ? '${project.displayName} · ${project.parent}'
+    : project.displayName;
 
 Future<void> _openSession(
   BuildContext context,
@@ -313,7 +314,7 @@ class _SessionLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final monitor = book.device(session.host);
-    final subtitle = '${session.project} · ${modelLabel ?? '模型未报告'}';
+    final subtitle = '${session.displayProject} · ${modelLabel ?? MobileCopy.modelNotReported.of(context)}';
     return _LineTap(
       onTap: () => _openSession(context, book, session, onHome),
       child: Row(
@@ -324,7 +325,7 @@ class _SessionLine extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  session.title,
+                  session.displayTitle,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -361,7 +362,7 @@ class _SessionLine extends StatelessWidget {
 
 const _toolMetadataHeight = 40.0;
 
-enum _DeviceAction { sync, pair, binding, remote }
+enum _DeviceAction { sync, pair, binding }
 
 class ToolWatchButton extends StatefulWidget {
   const ToolWatchButton({
@@ -400,26 +401,26 @@ class _ToolWatchButtonState extends State<ToolWatchButton> {
               !support.runningEnabled ||
               tool.supportsCompletion && !support.completedEnabled);
       final message = !saved
-          ? '关注状态已变化，请再试一次。'
+          ? MobileCopy.followStatusChangedTryAgain.of(context)
           : !enable
-              ? '已取消 ${tool.name} 的工具关注，单独关注的会话设置已保留。'
-              : '已关注 ${tool.name} 现有及后续新增的会话。';
+              ? MobileCopy.toolUnfollowed.of(context, [tool.name])
+              : MobileCopy.toolFollowed.of(context, [tool.name]);
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(
-          content: Text(needsSettings ? '${message}请检查系统通知权限和通知类别。' : message),
+          content: Text(needsSettings ? MobileCopy.checkNotificationPermissions.of(context, [message]) : message),
           action: needsSettings
               ? SnackBarAction(
-                  label: '通知设置',
+                  label: MobileCopy.notificationSettings.of(context),
                   onPressed: () => _showFailure(
-                      context, follows.notices.openSettings(), '系统通知设置无法打开'),
+                      context, follows.notices.openSettings(), MobileCopy.couldNotOpenNotificationSettings.of(context)),
                 )
               : null,
         ));
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('工具关注设置保存失败，请重试。')));
+            .showSnackBar( SnackBar(content: Text(MobileCopy.toolWatchSaveError.of(context))));
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -440,12 +441,12 @@ class _ToolWatchButtonState extends State<ToolWatchButton> {
                       tool.status != ToolSourceStatus.unavailable &&
                       tool.status != ToolSourceStatus.indexing);
           final tooltip = ready
-              ? '${watching ? '取消关注' : '关注'}${tool.name}的全部会话'
+              ? MobileCopy.watchAllToolSessions.of(context, [watching ? MobileCopy.unfollow.of(context) : MobileCopy.follow.of(context), tool.name])
               : follows.loadFailed
-                  ? '关注设置暂时无法读取'
+                  ? MobileCopy.followSettingsUnavailable.of(context)
                   : _saving || !follows.ready
-                      ? '正在准备工具关注'
-                      : '等待设备和工具就绪';
+                      ? MobileCopy.preparingToolUpdates.of(context)
+                      : MobileCopy.waitingForDeviceAndTool.of(context);
           final sk = _colors(context);
           final moe = sk == _moeColors;
           return GestureDetector(
@@ -514,20 +515,20 @@ class _DeviceDetailState extends State<_DeviceDetail> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(localOnly ? '仅从此手机移除' : '解除绑定'),
+        title: Text(localOnly ? MobileCopy.removeFromThisPhoneOnly.of(context) : MobileCopy.unpair.of(context)),
         content: Text(
           localOnly
-              ? '本机配对、固定项和会话缓存会被清除。要撤销电脑上的授权，请在局域网或 USB 连接时解除绑定，也可以在电脑服务窗口输入 revoke。'
-              : '电脑会先撤销这部手机的授权，随后清除本机配对、固定项和会话缓存。',
+              ? MobileCopy.removeLocalPairingHelp.of(context)
+              : MobileCopy.unpairHelp.of(context),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
+            child: Text(MobileCopy.cancel.of(context)),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: Text(localOnly ? '移除' : '解除绑定'),
+            child: Text(localOnly ? MobileCopy.remove.of(context) : MobileCopy.unpair.of(context)),
           ),
         ],
       ),
@@ -537,7 +538,7 @@ class _DeviceDetailState extends State<_DeviceDetail> {
     await _showFailure(
       context,
       book.remove(monitor.hostId, localOnly: localOnly),
-      '解绑未完成，请检查这台电脑的连接',
+      MobileCopy.unpairFailed.of(context),
     );
     if (mounted) setState(() => _removing = false);
   }
@@ -553,20 +554,30 @@ class _DeviceDetailState extends State<_DeviceDetail> {
             shrinkWrap: true,
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
             children: [
-              Text('共享范围与绑定', style: Theme.of(context).textTheme.titleLarge),
+              Text(MobileCopy.sharingAndPairing.of(context), style: Theme.of(context).textTheme.titleLarge),
               ListTile(
-                title: const Text('绑定状态'),
-                trailing: Text(monitor.invalid ? '需重新配对' : '已绑定'),
+                title: Text(MobileCopy.pairingStatus.of(context)),
+                trailing: Text(monitor.invalid ? MobileCopy.pairingRequired.of(context) : MobileCopy.paired.of(context)),
               ),
               ListTile(
-                title: const Text('最近同步'),
+                title: Text(MobileCopy.lastSync.of(context)),
                 trailing: Text(_clock(monitor.lastSync, includeDate: true)),
               ),
               ListTile(
-                title: const Text('连接通道'),
-                trailing: Text(monitor.access.label),
+                title: Text(MobileCopy.connection.of(context)),
+                trailing: Text(monitor.channelLabel),
+                subtitle: monitor.channelLabel == monitor.access.label
+                    ? null : Text(monitor.access.label),
               ),
-              for (final project in monitor.projects)
+              if (monitor.permissionLabel case final permission?)
+                ListTile(
+                  title: Text(MobileCopy.currentPermissions.of(context)),
+                  trailing: Text(permission),
+                  subtitle: monitor.activePolicy?.permission == DevicePermission.readWrite
+                      ? null
+                      : Text(MobileCopy.setDesktopPermissions.of(context)),
+                ),
+              for (final project in monitor.canViewShared ? monitor.projects : const <SharedProject>[])
                 ListTile(
                   dense: true,
                   leading: const Icon(Icons.folder_outlined),
@@ -578,8 +589,8 @@ class _DeviceDetailState extends State<_DeviceDetail> {
                     : () => Navigator.of(context).pop(true),
                 child: Text(
                   monitor.online && monitor.canUnbindOnline
-                      ? '解除绑定'
-                      : '仅从此手机移除',
+                      ? MobileCopy.unpair.of(context)
+                      : MobileCopy.removeFromThisPhoneOnly.of(context),
                 ),
               ),
             ],
@@ -590,36 +601,8 @@ class _DeviceDetailState extends State<_DeviceDetail> {
     if (mounted && remove == true) await _remove();
   }
 
-  Future<void> _testRemote() async {
-    if (monitor.testingRemote) {
-      monitor.testRemote(RemoteTest.disabled);
-      return;
-    }
-    final test = await showDialog<RemoteTest>(
-      context: context,
-      builder: (context) => SimpleDialog(
-        title: const Text('测试远程'),
-        children: [
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(context, RemoteTest.automatic),
-            child: const Text('自动选择直连或中继'),
-          ),
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(context, RemoteTest.relayOnly),
-            child: Text(
-              monitor.pairing?.iroh?.customRelay == true
-                  ? '仅测试自选中继'
-                  : '仅测试官方中继',
-            ),
-          ),
-        ],
-      ),
-    );
-    if (mounted && test != null) monitor.testRemote(test);
-  }
-
   Widget _deviceMenu() => PopupMenuButton<_DeviceAction>(
-    tooltip: '设备操作',
+    tooltip: MobileCopy.deviceActions.of(context),
     padding: EdgeInsets.zero,
     icon: const Icon(Icons.more_horiz, size: 18),
     onSelected: (action) {
@@ -630,28 +613,23 @@ class _DeviceDetailState extends State<_DeviceDetail> {
           _pairScreen(context, book, widget.onDevice);
         case _DeviceAction.binding:
           _binding();
-        case _DeviceAction.remote:
-          _testRemote();
       }
     },
     itemBuilder: (_) => [
-      const PopupMenuItem(value: _DeviceAction.sync, child: Text('立即同步')),
-      if (monitor.canTestRemote || monitor.testingRemote)
-        PopupMenuItem(
-          value: _DeviceAction.remote,
-          child: Text(monitor.testingRemote ? '退出远程测试' : '测试远程'),
-        ),
+       PopupMenuItem(value: _DeviceAction.sync, child: Text(MobileCopy.syncNow.of(context))),
       if (monitor.invalid)
-        const PopupMenuItem(value: _DeviceAction.pair, child: Text('重新配对')),
-      const PopupMenuItem(value: _DeviceAction.binding, child: Text('共享范围与绑定')),
+         PopupMenuItem(value: _DeviceAction.pair, child: Text(MobileCopy.pairPhone.of(context))),
+       PopupMenuItem(value: _DeviceAction.binding, child: Text(MobileCopy.sharingAndPairing.of(context))),
     ],
   );
 
-  String get _windowsConnection => 'Windows · ${monitor.access.label}';
+  String get _windowsConnection => [
+    'Windows', monitor.channelLabel, ...[if (monitor.permissionLabel case final permission?) permission],
+  ].join(' · ');
 
   Widget _devicePage(BuildContext context, {required bool moe}) {
     final tools = monitor.tools;
-    final showTools = !monitor.invalid && tools.isNotEmpty;
+    final showTools = monitor.canViewShared && tools.isNotEmpty;
     final walletTool = showTools
         ? tools
                   .where((item) => item.id == widget.walletSelection)
@@ -664,7 +642,7 @@ class _DeviceDetailState extends State<_DeviceDetail> {
       children: [
         Align(
           alignment: Alignment.centerLeft,
-          child: _BackLink('我的设备', widget.onBack),
+          child: _BackLink(MobileCopy.myDevices.of(context), widget.onBack),
         ),
         const SizedBox(height: 6),
         Row(
@@ -672,7 +650,7 @@ class _DeviceDetailState extends State<_DeviceDetail> {
             Expanded(child: _PreviewHeading(monitor.deviceName, moe: moe)),
             const SizedBox(width: 6),
             if (monitor.online)
-              _onlineTag(context, '已绑定 · ${_deviceStatus(monitor)}', moe: moe),
+              _onlineTag(context, MobileCopy.pairedMessage.of(context, [_deviceStatus(monitor)]), moe: moe),
             SizedBox(
               width: 32,
               height: 32,
@@ -685,17 +663,19 @@ class _DeviceDetailState extends State<_DeviceDetail> {
           context,
           monitor.online
               ? _windowsConnection
-              : '${monitor.invalid ? '需重新配对' : '已绑定'} · ${_deviceStatus(monitor)}',
+              : '${monitor.invalid ? MobileCopy.pairingRequired.of(context) : MobileCopy.paired.of(context)} · ${_deviceStatus(monitor)}',
         ),
         if (!monitor.online)
           _OfflineNote(
             moe: moe,
             message:
-                '${monitor.access.label}。最近同步于 ${_clock(monitor.lastSync, includeDate: true)}。',
+                monitor.accessRevoked
+                    ? MobileCopy.phoneChannelPermissionHelp.of(context)
+                    : MobileCopy.statusLastSync.of(context, [monitor.channelLabel, _clock(monitor.lastSync, includeDate: true)]),
           ),
         const SizedBox(height: 18),
-        _sectionHeading(context, '工具卡包',
-            showTools ? _meta(context, '${tools.length} 张') : null),
+        _sectionHeading(context, MobileCopy.toolCards.of(context),
+            showTools ? _meta(context, MobileCopy.cardCountShort.of(context, [tools.length])) : null),
         if (walletTool != null)
           _ToolWallet(
             monitor: monitor,
@@ -706,8 +686,8 @@ class _DeviceDetailState extends State<_DeviceDetail> {
             onSelect: widget.onWalletSelect,
             onOpen: widget.onTool,
           )
-        else if (!monitor.invalid)
-          _meta(context, monitor.online ? '暂无已共享的工具' : '暂无缓存工具'),
+        else if (monitor.canViewShared)
+          _meta(context, monitor.online ? MobileCopy.noToolsSharedYet.of(context) : MobileCopy.noCachedTools.of(context)),
       ],
     );
   }

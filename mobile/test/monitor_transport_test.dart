@@ -9,7 +9,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'device_book_test.dart' show credential, invitation, session;
+import 'device_book_test.dart' show FakeHost, credential, invitation, session, fixturePairingBody, fixtureProof, fixtureAccessPolicy;
 import 'fixtures/desktop_iroh.dart';
 
 final _peer = IrohPeer('a' * 64, Uri.parse('https://relay.example/'));
@@ -111,6 +111,15 @@ class _ListFixture extends MonitorApi {
   }
 }
 
+Json _writeMetadata({String channel = 'lan', String permission = 'readWrite'}) => {
+  'device': {
+    'accessPolicy': fixtureAccessPolicy(channel: channel, permission: permission),
+    'tools': [
+      {'id': 'codex', 'capabilities': {'followup': true, 'codexInteractive': true}},
+    ],
+  },
+};
+
 void main() {
   setUpAll(() async {
     final scratch = await Directory.systemTemp.createTemp('clovertap-tls-');
@@ -141,14 +150,14 @@ void main() {
     const id = '0de8088d-1c89-4adf-a6c6-7dfd442b0726';
     const prompt = '  Please follow up. 🍀  ';
     final server = await _HttpsFixture.listen(respond: (request, body) async {
+      if (request.method == 'GET') {
+        expect(request.uri.path, '/v2/device');
+        request.response.write(jsonEncode(_writeMetadata()));
+        await request.response.close();
+        return;
+      }
       expect(request.method, 'POST');
       final payload = jsonDecode(body);
-      if (request.uri.path == '/v2/device/authorize-followup') {
-        expect(payload, {'code': '012345'});
-        expect(request.headers.value('X-CloverTap-Followup-Queue'), isNull);
-        expect(request.headers.value('X-CloverTap-Followup-Queue-Status'), isNull);
-        request.response.write(jsonEncode({'authorized': true}));
-      } else {
         expect(request.uri.path, '$path/followups');
         expect(request.headers.value('X-CloverTap-Followup-Queue'), '1');
         final checkQueue =
@@ -163,19 +172,18 @@ void main() {
         request.response.write(jsonEncode(checkQueue == null
             ? {'status': 'queued', 'requestId': id, 'queuedSubmissionId': 'queued-id'}
             : {'status': 'accepted', 'requestId': id, 'turnId': 'app-server-id'}));
-      }
       await request.response.close();
     });
     addTearDown(server.close);
     final api = MonitorApi(Pairing(_loopback(server.port), _fingerprint, credential));
     addTearDown(api.close);
-    expect((await api.authorizeFollowup('012345'))['authorized'], isTrue);
+    await api.fetch('/v2/device');
     expect((await api.sendFollowup(path, id, prompt))['queuedSubmissionId'],
         'queued-id');
     expect((await api.sendFollowup(path, id, prompt, checkQueue: true))['turnId'],
         'app-server-id');
-    expect(api.access, AccessPath.usb);
-    expect(server.requests.map((entry) => entry.$2), List.filled(3, 'Bearer $credential'));
+    expect(api.access, AccessPath.lan);
+    expect(server.requests.map((entry) => entry.$2), List.filled(5, 'Bearer $credential'));
   });
 
   test('verified remote follow-ups and status stay on the pinned route', () async {
@@ -193,7 +201,8 @@ void main() {
         });
         request.response.statusCode = 202;
       }
-      request.response.write(jsonEncode({'requestId': id}));
+      request.response.write(jsonEncode(request.uri.path == '/v2/device'
+          ? _writeMetadata(channel: 'remote') : {'requestId': id}));
       await request.response.close();
     });
     addTearDown(server.close);
@@ -206,7 +215,6 @@ void main() {
     final response = await api.fetch('/v2/sessions');
     expect(api.followupRouteFor(response), same(api.followupRoute));
     expect(api.access, AccessPath.remoteRelay);
-    await expectLater(api.authorizeFollowup('012345'), throwsA(isA<ApiError>()));
     await expectLater(api.fetch('/v2/device/revoke', body: {}), throwsA(isA<ApiError>()));
     await expectLater(
       api.sendFollowup('/v2/sessions/opencode/project/thread', id, 'hello'),
@@ -219,10 +227,42 @@ void main() {
     await api.sendFollowup(path, id, 'hello');
     await api.sendFollowup(path, id, 'hello', checkQueue: true);
     expect(server.requests.map((item) => item.$1.path),
-        ['/v2/sessions', '$path/followups', '$path/followups']);
+        ['/v2/sessions', '/v2/device', '$path/followups', '/v2/device', '$path/followups']);
     api.networkChanged();
     expect(api.followupRouteFor(response), isNot(same(api.followupRoute)));
     await expectLater(api.sendFollowup(path, id, 'hello'), throwsA(isA<ApiError>()));
+  });
+
+  test('a fresh read-only policy blocks new tasks and approvals but allows receipts', () async {
+    const path = '/v2/sessions/codex/project/thread';
+    const id = '0de8088d-1c89-4adf-a6c6-7dfd442b0726';
+    var permission = 'readWrite';
+    final server = await _HttpsFixture.listen(respond: (request, body) async {
+      if (request.method == 'POST') {
+        expect(request.uri.path, '$path/followups');
+        expect(jsonDecode(body), {'requestId': id, 'text': 'hello', 'checkOnly': true});
+        request.response.statusCode = 202;
+        request.response.write(jsonEncode({'requestId': id, 'status': 'accepted'}));
+      } else {
+        request.response.write(jsonEncode(_writeMetadata(permission: permission)));
+      }
+      await request.response.close();
+    });
+    addTearDown(server.close);
+    final api = MonitorApi(Pairing(_loopback(server.port), _fingerprint, credential));
+    addTearDown(api.close);
+    final old = await api.fetch('/v2/device');
+    expect((old['device'] as Json)['accessPolicy']['permission'], 'readWrite');
+    permission = 'read';
+    final denied = throwsA(isA<ApiError>().having(
+        (error) => error.code, 'code', 'followup_not_authorized'));
+    await expectLater(api.sendFollowup(path, id, 'hello'), denied);
+    await expectLater(api.answerCodexInteraction(path, {'id': id, 'decision': 'accept'}), denied);
+    expect(await api.sendFollowup(path, id, 'hello', checkQueue: true),
+        {'requestId': id, 'status': 'accepted'});
+    expect(server.requests.map((entry) => entry.$1.path), [
+      '/v2/device', '/v2/device', '/v2/device', '/v2/device', '$path/followups',
+    ]);
   });
 
   test('a rejected status response retains its original follow-up ID', () async {
@@ -237,7 +277,7 @@ void main() {
           'requestId': id,
         }));
       } else {
-        request.response.write('{}');
+        request.response.write(jsonEncode(_writeMetadata(channel: 'remote', permission: 'read')));
       }
       await request.response.close();
     });
@@ -392,10 +432,10 @@ void main() {
     monitor.networkChanged();
     api.pending.last.completeError(const ApiError(401, null));
     await Future<void>.delayed(Duration.zero);
-    expect(monitor.connection, Connection.revoked);
+    expect(monitor.connection, Connection.bindingExpired);
     monitor.foreground(false);
     monitor.foreground(true);
-    expect(monitor.connection, Connection.revoked);
+    expect(monitor.connection, Connection.bindingExpired);
   });
 
   test(
@@ -444,11 +484,11 @@ void main() {
     monitor.foreground(false);
     monitor.foreground(true);
     expect(monitor.connection, Connection.online);
-    expect(monitor.access, address.isLoopback ? AccessPath.usb : AccessPath.lan);
+    expect(monitor.access, AccessPath.lan);
     await refreshed.future.timeout(const Duration(seconds: 3));
     expect(releaseOld.isCompleted, isFalse);
     expect(
-        monitor.access, address.isLoopback ? AccessPath.usb : AccessPath.lan);
+        monitor.access, AccessPath.lan);
     expect(server.requests.every((r) => r.$2 == 'Bearer $credential'), isTrue);
     releaseOld.complete();
   });
@@ -489,7 +529,7 @@ void main() {
     closeFirstPoll.complete();
     await polling;
     expect(monitor.connection, Connection.online);
-    expect(monitor.access, AccessPath.usb);
+    expect(monitor.access, AccessPath.lan);
 
     await monitor.sync();
     expect(monitor.connection, Connection.offline);
@@ -531,7 +571,7 @@ void main() {
     expect(detail.refreshing, false);
     expect(server.requests.any((item) => item.$1.path.endsWith('same-thread')), true);
     expect(monitor.connection, Connection.online);
-    expect(monitor.access, AccessPath.usb);
+    expect(monitor.access, AccessPath.lan);
     expect(transitions, everyElement(Connection.online));
   });
 
@@ -694,13 +734,13 @@ void main() {
       addTearDown(api.close);
       addTearDown(local.close);
       expect(await api.fetch('/ok'), {'port': port});
-      expect(api.access, AccessPath.usb);
+      expect(api.access, AccessPath.lan);
       expect(native.peers, isEmpty);
 
       await local.close();
       api.networkChanged();
       expect(await api.fetch('/ok'), {'port': remote.port});
-      expect(api.access, AccessPath.remoteConnecting);
+      expect(api.access, AccessPath.remote);
       expect(remote.requests.single.$2, 'Bearer $credential');
       native.current = IrohPath.relay;
       api.refreshPath();
@@ -720,7 +760,7 @@ void main() {
       addTearDown(restored.close);
       api.networkChanged();
       expect(await api.fetch('/ok'), {'port': restored.port});
-      expect(api.access, AccessPath.usb);
+      expect(api.access, AccessPath.lan);
       expect(native.closed, [remote.port, remote.port]);
       await expectLater(api.fetch('/denied'), throwsA(isA<ApiError>()));
       expect(native.peers, [_peer, _peer]);
@@ -733,7 +773,7 @@ void main() {
       expect(restored.requests.length, 2);
       api.testRemote(RemoteTest.disabled);
       expect(await api.fetch('/ok'), {'port': restored.port});
-      expect(api.access, AccessPath.usb);
+      expect(api.access, AccessPath.lan);
       expect(native.closed, [remote.port, remote.port, remote.port]);
     },
   );
@@ -763,20 +803,143 @@ void main() {
     );
   });
 
+  test('unified QR accepts ordered LAN and remote-only and rejects fake LAN addresses', () {
+    final urls = ['https://192.168.0.2:47831', 'https://172.16.4.2:47832'];
+    final qr = {
+      'v': 2, 'pin': _fingerprint, 'code': invitation,
+      'url': urls.first, 'lanUrls': urls, 'iroh': _peer.toJson(),
+    };
+    final invite = Pairing.parse(jsonEncode(qr), saved: false);
+    expect(invite.unifiedInvitation, isTrue);
+    expect(invite.lanUrls.map((url) => url.toString()), urls);
+    final restored = Pairing.parse(invite.credential(credential).save(), saved: true);
+    expect(restored.unifiedInvitation, isFalse);
+    expect(restored.lanUrls, invite.lanUrls);
+
+    final remoteOnly = Pairing.parse(jsonEncode({...qr, 'lanUrls': []}), saved: false);
+    final saved = Pairing.parse(remoteOnly.credential(credential).save(), saved: true);
+    expect(saved.base, isNull);
+    expect(saved.lanUrls, isEmpty);
+    expect(saved.iroh, _peer);
+
+    for (final invalid in [
+      ['https://127.0.0.1:47831'], ['http://192.168.0.2:47831'],
+      ['https://0.0.0.0:47831'], List.filled(9, urls.first),
+    ]) {
+      expect(() => Pairing.parse(jsonEncode({...qr, 'lanUrls': invalid}), saved: false),
+          throwsFormatException);
+    }
+    expect(() => Pairing.parse(jsonEncode({...qr, 'lanUrls': [], 'iroh': null}), saved: false),
+        throwsFormatException);
+    expect(() => Pairing.parse(jsonEncode({...qr, 'pairVia': 'iroh'}), saved: false),
+        throwsFormatException);
+  });
+
+  test('one signed invitation retries the remote listener after the LAN receipt is lost', () async {
+    final local = await _HttpsFixture.listen(respond: (request, _) async {
+      (await request.response.detachSocket(writeHeaders: false)).destroy();
+    });
+    addTearDown(local.close);
+    final remote = await _HttpsFixture.listen(respond: (request, _) async {
+      request.response.write(jsonEncode({'token': credential}));
+      await request.response.close();
+    });
+    addTearDown(remote.close);
+    final transport = _TunnelFixture(remote.port)..current = IrohPath.relay;
+    final api = MonitorApi(Pairing(_loopback(local.port), _fingerprint, invitation,
+        iroh: _peer, unifiedInvitation: true), transport: transport);
+    addTearDown(api.close);
+    final (answer, channel) = await api.redeemInvitation(fixtureProof);
+    expect(channel, DeviceChannel.remote);
+    expect(answer['token'], credential);
+    expect(local.requests.single, (Uri.parse('/v2/pair'), null));
+    expect(remote.requests.single, (Uri.parse('/v2/pair'), null));
+    expect(local.bodies.single, remote.bodies.single);
+    expect(jsonDecode(remote.bodies.single), fixtureProof);
+  });
+
+  test('a rejection by the pinned LAN endpoint never sends the code to Iroh', () async {
+    final local = await _HttpsFixture.listen(respond: (request, _) async {
+      request.response.statusCode = 403;
+      request.response.write('{"error":"invalid_or_expired_pairing"}');
+      await request.response.close();
+    });
+    addTearDown(local.close);
+    final remote = await _HttpsFixture.listen();
+    addTearDown(remote.close);
+    final transport = _TunnelFixture(remote.port);
+    final api = MonitorApi(Pairing(_loopback(local.port), _fingerprint, invitation,
+        iroh: _peer, unifiedInvitation: true), transport: transport);
+    addTearDown(api.close);
+    await expectLater(api.redeemInvitation(fixtureProof),
+        throwsA(isA<ApiError>().having((error) => error.status, 'status', 403)));
+    expect(local.requests.single.$1.path, '/v2/pair');
+    expect(remote.requests, isEmpty);
+    expect(transport.peers, isEmpty);
+  });
+
+  test('a failed LAN candidate is skipped before sending a secret to the pinned candidate', () async {
+    final dead = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final unreachable = _loopback(dead.port);
+    await dead.close();
+    final local = await _HttpsFixture.listen();
+    addTearDown(local.close);
+    final valid = _loopback(local.port);
+    final api = MonitorApi(Pairing(unreachable, _fingerprint, invitation,
+        lanUrls: [unreachable, valid], unifiedInvitation: true));
+    addTearDown(api.close);
+    final (_, channel) = await api.redeemInvitation(fixtureProof);
+    expect(channel, DeviceChannel.lan);
+    expect(local.requests.single, (Uri.parse('/v2/pair'), null));
+  });
+
+  test('cellular uses remote read and returning home restores LAN readWrite', () async {
+    final local = await _HttpsFixture.listen(respond: (request, _) async {
+      request.response.write(jsonEncode(_writeMetadata()));
+      await request.response.close();
+    });
+    addTearDown(local.close);
+    final remote = await _HttpsFixture.listen(respond: (request, _) async {
+      request.response.write(jsonEncode(_writeMetadata(channel: 'remote', permission: 'read')));
+      await request.response.close();
+    });
+    addTearDown(remote.close);
+    final transport = _TunnelFixture(remote.port)..current = IrohPath.relay;
+    final api = MonitorApi(Pairing(_loopback(local.port), _fingerprint, credential,
+        iroh: _peer), transport: transport);
+    addTearDown(api.close);
+
+    Future<DeviceAccessPolicy> policy() async =>
+        DeviceAccessPolicy.parse((await api.fetch('/v2/device'))['device']['accessPolicy'])!;
+    expect((await policy()).permission, DevicePermission.readWrite);
+    expect(api.access, AccessPath.lan);
+
+    api.networkChanged(cellularOnly: true);
+    expect((await policy()).permission, DevicePermission.read);
+    expect(api.access, AccessPath.remoteRelay);
+    expect(local.requests, hasLength(1));
+
+    api.networkChanged(cellularOnly: false);
+    expect((await policy()).permission, DevicePermission.readWrite);
+    expect(api.access, AccessPath.lan);
+    expect(transport.peers, hasLength(1));
+    expect(remote.requests.single.$2, 'Bearer $credential');
+  });
+
   test('ordinary pinned pairing only sends the bearer after successful pairing',
       () async {
     FlutterSecureStorage.setMockInitialValues({});
     final server = await _HttpsFixture.listen(respond: (request, body) async {
       if (request.method == 'POST') {
-        expect(jsonDecode(body), {'code': invitation});
-        request.response.write(jsonEncode({'token': credential}));
+        expect(jsonDecode(body), fixtureProof);
+        request.response.write(jsonEncode({'token': credential, 'device': FakeHost('PC').device}));
       } else {
         request.response.write(jsonEncode({'sessions': [session()]}));
       }
       await request.response.close();
     });
     addTearDown(server.close);
-    final book = DeviceBook()..foreground(false);
+    final book = DeviceBook(pairingBody: fixturePairingBody)..foreground(false);
     addTearDown(book.dispose);
     await book.restore();
     final monitor = await book.pair(jsonEncode({
@@ -802,6 +965,7 @@ void main() {
       addTearDown(local.close);
       final device = {
         'name': 'Test desktop',
+        'accessPolicy': fixtureAccessPolicy(channel: 'remote', permission: 'read'),
         'projects': [
           {'id': 'same-project', 'name': 'Shadow'}
         ],
@@ -825,6 +989,7 @@ void main() {
       addTearDown(remote.close);
       final native = _TunnelFixture(remote.port)..current = IrohPath.relay;
       final book = DeviceBook(
+        pairingBody: fixturePairingBody,
         buildApi: (pair) => MonitorApi(pair, transport: native),
       )..foreground(false);
       addTearDown(book.dispose);
@@ -836,10 +1001,10 @@ void main() {
       expect(native.peers, [_peer]);
       expect(local.requests, isEmpty);
       expect(remote.requests, [
-        (Uri.parse('/v2/pair/remote'), null),
+        (Uri.parse('/v2/pair'), null),
         (Uri.parse('/v2/sessions'), 'Bearer $credential'),
       ]);
-      expect(jsonDecode(remote.bodies.first), {'code': invitation});
+      expect(jsonDecode(remote.bodies.first), fixtureProof);
       expect(monitor.pairing!.remoteInvitation, isFalse);
       final restored = DeviceBook(
         buildApi: (pair) => MonitorApi(pair, transport: native),
@@ -885,12 +1050,12 @@ void main() {
         );
         try {
           await expectLater(
-            api.redeemRemoteInvitation(),
+            api.redeemRemoteInvitation(body: fixtureProof),
             throwsA(isA<RemotePairingError>()),
           );
-          await expectLater(api.redeemRemoteInvitation(), throwsStateError);
-          expect(remote.requests.single, (Uri.parse('/v2/pair/remote'), null));
-          expect(jsonDecode(remote.bodies.single), {'code': invitation});
+          await expectLater(api.redeemRemoteInvitation(body: fixtureProof), throwsStateError);
+          expect(remote.requests.single, (Uri.parse('/v2/pair'), null));
+          expect(jsonDecode(remote.bodies.single), fixtureProof);
           expect(local.requests, isEmpty);
           expect(native.peers, [_peer]);
         } finally {
@@ -914,7 +1079,7 @@ void main() {
       );
       addTearDown(api.close);
       await expectLater(
-        api.redeemRemoteInvitation(),
+        api.redeemRemoteInvitation(body: fixtureProof),
         throwsA(
           isA<RemotePairingError>().having(
             (e) => e.cause,

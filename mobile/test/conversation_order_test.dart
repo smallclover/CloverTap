@@ -1,3 +1,4 @@
+import 'chinese_test_app.dart';
 import 'package:agent_monitor/devices.dart';
 import 'package:agent_monitor/main.dart';
 import 'package:agent_monitor/monitor.dart';
@@ -6,7 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'device_book_test.dart' show FakeApi, FakeHost, a, invite;
+import 'device_book_test.dart' show FakeApi, FakeHost, fixturePairingBody, a, invite;
 
 const _onlyReply = 'clover-local-a-123e4567-e89b-42d3-a456-426614174001';
 const _nativeReply = 'clover-remote-a-123e4567-e89b-42d3-a456-426614174002';
@@ -101,7 +102,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     FlutterSecureStorage.setMockInitialValues({});
     final host = _Host();
-    final book = DeviceBook(
+    final book = DeviceBook(pairingBody: fixturePairingBody,
       buildApi: (pair) => _OrderApi(pair, host),
       cache: SessionCache(
         directory: () async => throw StateError('Fixture has no disk cache'),
@@ -109,12 +110,12 @@ void main() {
     )..foreground(false);
     addTearDown(book.dispose);
     await book.restore();
-    final monitor = await book.pair(invite(a, '192.0.2.10'));
+    final monitor = await book.pair(invite(a, '192.168.31.161'));
     await monitor.sync();
     final session = monitor.sessions.single;
     monitor.select(session);
     await monitor.sync();
-    await tester.pumpWidget(MaterialApp(
+    await tester.pumpWidget(ChineseTestApp(
       home: SessionDetail(book: book, monitor: monitor, session: session),
     ));
     await tester.pumpAndSettle();
@@ -193,7 +194,7 @@ void main() {
       message('request', turn: 'old'),
       older,
       message('progress', turn: 'old'),
-      find.text('Codex 未能完成这次追问。'),
+      find.textContaining('Codex 执行失败。'),
     ]);
     expect(tester.takeException(), isNull);
   });

@@ -1,3 +1,4 @@
+import { phoneKey, lanHost } from './pairing-fixture.ts';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
@@ -16,6 +17,7 @@ const now = 1796264005000;
 const sharedId = 'ses_cloverShared';
 const privateId = 'ses_cloverPrivate';
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jJZkAAAAASUVORK5CYII=';
+const hostAddress = lanHost();
 const main = fileURLToPath(new URL('../main.ts', import.meta.url));
 const basic = `Basic ${Buffer.from('opencode:clover-test').toString('base64')}`;
 
@@ -63,8 +65,8 @@ async function startClover(base: string, root: string, endpoint: string, cleanup
   const cmd = useWindowsLauncher ? 'powershell.exe' : process.execPath;
   const args = useWindowsLauncher
     ? ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, '-Port', String(port), '-StateDirectory', state,
-      '-CodexHome', home, '-ProjectRoot', root, '-OpenCodeUrl', endpoint, '-PrivateStdio']
-    : [main, '--port', String(port), '--state-dir', state, '--codex-home', home, '--project', root, '--opencode-url', endpoint, '--private-stdio'];
+      '-CodexHome', home, '-ProjectRoot', root, '-OpenCodeUrl', endpoint, '-PrivateStdio', '-LanAddress', hostAddress]
+    : [main, '--port', String(port), '--lan', hostAddress, '--state-dir', state, '--codex-home', home, '--project', root, '--opencode-url', endpoint, '--private-stdio'];
   const child = spawn(cmd, args,
     { env: { ...process.env, CLOVERTAP_OPENCODE_PASSWORD: 'clover-test', CLOVERTAP_OPENCODE_USERNAME: 'opencode' },
     stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
@@ -75,13 +77,13 @@ async function startClover(base: string, root: string, endpoint: string, cleanup
     await closed;
     output.close();
   });
-  let invite: string | undefined;
+  let invite: {code: string; pin: string} | undefined;
   let listening = false;
   let stderr = '';
   child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
   output.on('line', (line) => {
-    if (line.startsWith('{"v":1,')) invite = JSON.parse(line).code;
-    else if (line.includes(`https://127.0.0.1:${port}`)) listening = true;
+    if (line.startsWith('{"v":2,')) invite = JSON.parse(line);
+    else if (line.includes(`https://${hostAddress}:${port}`)) listening = true;
   });
   await waitFor(async () => {
     if (child.exitCode !== null) throw new Error(`CloverTap exited. ${stderr}`);
@@ -100,7 +102,7 @@ async function startClover(base: string, root: string, endpoint: string, cleanup
       const headers: Record<string, string | number> = {};
       if (auth) headers.authorization = `Bearer ${token}`;
       if (data) { headers['content-type'] = 'application/json'; headers['content-length'] = Buffer.byteLength(data); }
-      const req = request({ host: '127.0.0.1', port, path: route, ca: cert, checkServerIdentity: () => undefined,
+      const req = request({ host: hostAddress, port, path: route, ca: cert, checkServerIdentity: () => undefined,
         method: data ? 'POST' : 'GET', headers }, (res) => {
         const chunks: Buffer[] = [];
         res.on('data', (chunk) => chunks.push(chunk));
@@ -112,7 +114,7 @@ async function startClover(base: string, root: string, endpoint: string, cleanup
       req.on('error', reject);
       req.end(data);
     });
-  const pair = await call('/v2/pair', { auth: false, body: { code: invite } });
+  const pair = await call('/v2/pair', { auth: false, body: phoneKey().proof(invite) });
   assert.equal(pair.status, 200);
   token = pair.json().token;
   return call;
@@ -151,7 +153,7 @@ test('routes read-only OpenCode with canonical project ownership and preserves C
     { type: 'event_msg', payload: { type: 'task_complete', turn_id: 'codex-turn' } },
   ].map((row) => JSON.stringify({ timestamp: new Date(now).toISOString(), ...row })).join('\n') + '\n');
   const visible = { ...fixture(subdirectory, sharedId, 'OpenCode visible'), outcome: 'succeeded' };
-  const extra = fixture(shared, 'ses_other', 'Another OpenCode model');
+  const extra = fixture(shared, 'ses_other', '');
   const privateSession = fixture(excluded, privateId, 'OpenCode PRIVATE');
   const linkSession = fixture(link, 'ses_junction', 'OpenCode JUNCTION');
   const child = { ...fixture(shared, 'ses_child', 'Private agent subtask'), parentID: sharedId };
@@ -202,6 +204,8 @@ test('routes read-only OpenCode with canonical project ownership and preserves C
   health = '200';
   const healthy = await list('ready');
   assert.deepEqual(healthy.device.tools.map((tool: any) => tool.id), ['codex', 'opencode']);
+  assert.equal(healthy.sessions.find((row: any) => row.id === extra.id)?.titleKind, 'untitled');
+  assert.equal(healthy.sessions.find((row: any) => row.tool.id === 'opencode' && row.id === sharedId)?.titleKind, undefined);
   assert.deepEqual(healthy.sessions.map((item: any) => [item.tool.id, item.modelFamily]).sort(),
     [['codex', 'gpt'], ['opencode', 'deepseek'], ['opencode', 'gpt']]);
   assert.doesNotMatch(JSON.stringify(healthy), /PRIVATE|JUNCTION|subtask|shared-excluded/);

@@ -11,4 +11,10 @@ CloverTap 的原创源码、文档和资源按根目录 [MIT 许可证](LICENSE)
 | npm 依赖 | [package-lock.json](server/package-lock.json) 固定依赖与摘要。打包脚本收录 npm 依赖目录及其随附声明，包括 `sharp` 及其原生组件。 |
 | OpenSSL、MSVC CRT 及其他运行时 | 从官方或授权发行渠道获取。OpenSSL 的许可随 Windows 包归档。MSVC CRT 必须来自可再分发目录并遵守 Visual Studio 的相应条款。 |
 
-软件中的工具和模型名称用于说明来源或兼容性。应用图标、模型示意图及工具图标由 [资源脚本](tools/generate-art.mjs) 创建。脚本使用已锁定的 `sharp` 对几何图形进行栅格化，生成两端共用的模型和工具素材，以及启动器图标。源码中的 PNG、ICO 为脚本输出；常规编译直接使用这些文件。需要重建时运行 `npm.cmd ci --prefix server` 和 `node tools/generate-art.mjs`。
+## 应用和站点美术
+
+工具和模型名称用于说明来源或兼容性。三叶窗原创的品牌角色小叶报信、代班终端及原创图示按根目录 MIT 许可证授权。
+
+0.4.30 源码与 Android APK 随附的第三方模型立绘、工具卡头像、动图及其衍生版本适用各自的上游条款。ZipZipPipe 图集的相关画作要求署名和非商业使用。DeepSeek 二设及相应衍生图适用 CC BY-NC-SA 4.0，MiMo 作者声明采用 CC BY-NC（原声明未指定版本）。混元、OpenCode 和豆包等各有来源与使用说明。豆包角色和商标归豆包 / 字节跳动。再分发代码和构建产物时，请按每项素材的声明保留署名、遵守用途及再分发条件。[完整署名、图源与许可](mobile/assets/models/README.md)
+
+公开站点保留早期演示实拍与原有介绍插画。截图中的 GPT、Claude 立绘及网页 GPT 头像由 ZipZipPipe 创作，按原许可署名、作非商业展示。[站点素材出处与处理记录](site/assets/sources.txt)

@@ -4,21 +4,50 @@ const _appIconChannel = MethodChannel('clovertap/app_icon');
 
 const _appVersion = String.fromEnvironment(
   'CLOVERTAP_VERSION',
-  defaultValue: '0.4.16',
+  defaultValue: '0.4.30',
 );
 const _appBuild = String.fromEnvironment(
   'CLOVERTAP_BUILD_NUMBER',
-  defaultValue: '27',
+  defaultValue: '41',
 );
 
-void _openSettings(BuildContext context) {
+void _openSettings(BuildContext context, DeviceBook book) {
   Navigator.of(
     context,
-  ).push<void>(MaterialPageRoute(builder: (_) => const _SettingsPage()));
+  ).push<void>(MaterialPageRoute(builder: (_) => _SettingsPage(book)));
 }
 
 class _SettingsPage extends StatelessWidget {
-  const _SettingsPage();
+  const _SettingsPage(this.book);
+  final DeviceBook book;
+
+  String _languageName(BuildContext context, String preference) => switch (preference) {
+    'zh' => '简体中文',
+    'en' => 'English',
+    'ja' => '日本語',
+    _ => MobileCopy.followSystem.of(context),
+  };
+
+  Future<void> _chooseLanguage(BuildContext context, DeviceBook book) async {
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text(MobileCopy.appLanguage.of(context)),
+        children: [
+          for (final value in const ['system', 'zh', 'en', 'ja'])
+            ListTile(
+              title: Text(_languageName(context, value)),
+              selected: value == book.language,
+              trailing: value == book.language ? const Icon(Icons.check) : null,
+              onTap: () => Navigator.pop(context, value),
+            ),
+        ],
+      ),
+    );
+    if (choice != null && context.mounted) {
+      await _showFailure(context, book.setLanguage(choice), MobileCopy.couldNotSaveLanguageSettings.of(context));
+    }
+  }
 
   String _cacheSize(int bytes) => switch (bytes) {
         < 1024 => '$bytes B',
@@ -38,25 +67,25 @@ class _SettingsPage extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('本机会话缓存', style: Theme.of(context).textTheme.titleLarge),
+              Text(MobileCopy.localSessionCache.of(context), style: Theme.of(context).textTheme.titleLarge),
               const SizedBox(height: 8),
               FutureBuilder<int>(
                 future: usage,
                 builder: (context, size) => _meta(
                   context,
                   size.hasError
-                      ? '暂时无法统计占用'
+                      ? MobileCopy.storageUsageUnavailable.of(context)
                       : size.hasData
-                          ? '已占用 ${_cacheSize(size.data!)}'
-                          : '正在统计占用',
+                          ? MobileCopy.storageUsed.of(context, [_cacheSize(size.data!)])
+                          : MobileCopy.calculatingStorageUsage.of(context),
                 ),
               ),
               const SizedBox(height: 8),
-              const Text('缓存用于离线查看已经读到的会话内容。'),
+               Text(MobileCopy.cacheHelp.of(context)),
               const SizedBox(height: 12),
               OutlinedButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('清除本机会话缓存'),
+                child: Text(MobileCopy.clearLocalSessionCache.of(context)),
               ),
             ],
           ),
@@ -69,9 +98,9 @@ class _SettingsPage extends StatelessWidget {
         if (context.mounted) {
           ScaffoldMessenger.of(
             context,
-          ).showSnackBar(const SnackBar(content: Text('本机会话缓存已清除')));
+          ).showSnackBar( SnackBar(content: Text(MobileCopy.localSessionCacheCleared.of(context))));
         }
-      }(), '本机会话缓存清除失败');
+      }(), MobileCopy.couldNotClearLocalSessionCache.of(context));
     }
   }
 
@@ -91,10 +120,10 @@ class _SettingsPage extends StatelessWidget {
   String? _notificationStatus(SessionFollows follows) {
     if (!follows.ready) return null;
     final status = follows.capabilities;
-    if (!status.enabled) return '已关闭';
+    if (!status.enabled) return MobileCopy.off.current;
     return status.runningEnabled && status.completedEnabled
-        ? '已允许'
-        : '已允许 · 有类别关闭';
+        ? MobileCopy.allowed.current
+        : MobileCopy.allowedSomeCategoriesOff.current;
   }
 
   @override
@@ -103,28 +132,35 @@ class _SettingsPage extends StatelessWidget {
         ? _FollowScope.of(context)
         : null;
     return Scaffold(
-      appBar: AppBar(title: const Text('设置')),
+      appBar: AppBar(title: Text(MobileCopy.settings.of(context))),
       body: SafeArea(
         child: ListenableBuilder(
-          listenable: Listenable.merge([follows]),
+          listenable: Listenable.merge([follows, book]),
           builder: (context, _) {
             final notificationStatus =
                 follows == null ? null : _notificationStatus(follows);
             return ListView(
               padding: const EdgeInsets.only(bottom: 20),
               children: [
+                ListTile(
+                    leading: const Icon(Icons.language),
+                    title: Text(MobileCopy.appLanguage.of(context)),
+                    subtitle: Text(_languageName(context, book.language)),
+                    onTap: book.loading || book.loadFailed ? null : () => _chooseLanguage(context, book),
+                  ),
                 if (Theme.of(context).platform == TargetPlatform.android) ...[
-                  _groupTitle(context, '外观'),
-                  const AppIconSetting(
+                  _groupTitle(context, MobileCopy.appearance.of(context)),
+                   AppIconSetting(
                     channel: _appIconChannel,
-                    scope: '手机桌面',
+                    scope: MobileCopy.phoneHomeScreen.of(context),
+                    previewAssetPrefix: 'assets/branding/launcher_',
                   ),
                   const Divider(),
                 ],
                 if (follows != null) ...[
-                  _groupTitle(context, '通知'),
+                  _groupTitle(context, MobileCopy.notifications.of(context)),
                   ListTile(
-                    title: const Text('系统通知'),
+                    title: Text(MobileCopy.systemNotifications.of(context)),
                     subtitle: notificationStatus == null
                         ? null
                         : Text(notificationStatus),
@@ -132,20 +168,20 @@ class _SettingsPage extends StatelessWidget {
                     onTap: () => _showFailure(
                       context,
                       follows.notices.openSettings(),
-                      '系统通知设置无法打开',
+                      MobileCopy.couldNotOpenNotificationSettings.of(context),
                     ),
                   ),
                   const Divider(),
                 ],
-                _groupTitle(context, '数据与版本'),
+                _groupTitle(context, MobileCopy.dataAndVersion.of(context)),
                 ListTile(
-                  title: const Text('本机会话缓存'),
+                  title: Text(MobileCopy.localSessionCache.of(context)),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => _manageCache(context),
                 ),
                 ListTile(
-                  title: const Text('关于三叶窗'),
-                  subtitle: const Text('$_appVersion · 版本号 $_appBuild'),
+                  title: Text(MobileCopy.aboutClovertap.of(context)),
+                  subtitle: Text(MobileCopy.buildVersion.of(context, [_appVersion, _appBuild])),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => Navigator.of(context).push<void>(
                     MaterialPageRoute(

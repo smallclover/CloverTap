@@ -1,23 +1,25 @@
-# CloverTap quick start
+# Get started with CloverTap
 
 [简体中文](USAGE.md) · **English** · [日本語](QUICKSTART.ja.md)
 
-CloverTap lets an Android phone read Codex, OpenCode and DeepSeek Harness sessions shared by a Windows PC.
+These instructions cover the Android release and Windows source version **0.4.30 (41)**. CloverTap lets you read the sessions your PC shares from Codex, OpenCode and DeepSeek Harness. [Android 0.4.30 APK](https://github.com/smallclover/CloverTap/releases/download/v0.4.30/CloverTap-v0.4.30.apk)
 
-## Start with the public source · 0.4.23 (34)
+## Choose a language
 
-1. Build the Android app and the Windows manager from this repository, or run the Node service on the PC. Open **本机工具** (local tools) in the Windows manager, add a source and select the projects to share. Keep the service running. [Build instructions (中文)](BUILD.md)
-2. For a first connection over Wi-Fi, put the phone and PC on the same LAN. On the PC, select the LAN address and show the pairing code. On Android, open **我的设备 → 配对电脑 → 扫描二维码** and scan it. The code pairs one phone within five minutes. This version has separate setup steps for LAN, USB and Iroh. [Connection options (中文)](USAGE.md)
-3. Open the paired PC, then a tool and a session. New pairings are read-only by default. The PC can grant an individual phone **可追问（纯文字）** for text follow-ups in shared, idle Codex sessions. OpenCode and DeepSeek Harness are read-only.
+Open **Settings → Language** on the device you want to change. Choose **简体中文**, **English**, **日本語**, or **Follow system**. The interface changes immediately and remembers your choice after a restart. Windows and Android save separate preferences.
 
-## Choose a language · development preview 0.4.29 (40)
+On first launch, or when you choose to follow the system, CloverTap checks the device’s preferred languages in order. The first Chinese, English or Japanese entry wins. Every Chinese variant uses Simplified Chinese. If the list is empty or contains none of these languages, the app uses English. While following the system, the interface updates when the language order changes. Messages, model IDs and tool output keep their original text.
 
-The language selector is a **0.4.29 development feature**. The public 0.4.23 source uses a Chinese interface.
+## Pair your phone and read a session
 
-On the device you want to change, open **Settings → Language**. Choose **简体中文**, **English** or **日本語** for an immediate change that persists after restart. Windows and Android remember their choices independently. Session text, model IDs and tool output keep their original wording.
+1. Open CloverTap on Windows. In the tools view, add a source and select the projects or workspaces to share. Check that the service is running in the overview. Keep the PC on and connected.
+2. Open the phone pairing code on the PC. In the Android app, open the devices view, choose the pairing action and scan the code. One code pairs one phone within five minutes. If the phone is already paired, open the existing PC entry.
+3. Open the PC on your phone, check the active connection and its permission, then choose a tool and session. The phone prefers the LAN and tries Iroh when the LAN is out of reach. Both direct and relayed Iroh connections use the remote permission.
 
-The default follows the system. CloverTap checks the preferred languages in order and uses the first Chinese, English or Japanese entry. All Chinese variants display Simplified Chinese. An empty list or a list with no supported language falls back to English. When following the system, changing its language order updates the app.
+## Control what the phone can do
 
-The preview uses one pairing code for LAN and Iroh. Each phone has separate permissions for the two routes. New pairings allow read/write on the LAN and read-only access remotely. Both direct and relayed Iroh connections use the remote permission. To send a task remotely to a shared Codex session, grant that phone remote read/write access in the Windows overview.
+New pairings start with read/write access on the LAN and read-only access remotely. To send a task over mobile data, open the paired phone in the Windows overview and grant that phone remote read/write access. The grant applies to shared Codex sessions. OpenCode and DeepSeek Harness sessions are read-only. You can restore remote read-only access in the same menu.
 
-[Project home](../README.md) · [Data and privacy (中文)](PRIVACY.md)
+Type in the multiline composer and tap **Send**. CloverTap first tries to start an interactive turn on the phone when the session is idle and unowned, carrying forward a plan setting when Codex reports one. A running or desktop-owned session uses the native queue when it can accept the message. The status next to the original message distinguishes a queued request from one accepted by Codex. The session record shows how the turn ended. Use **Check status** after a lost receipt and **Needs your attention** to respond to a phone approval or question. A desktop-owned session handles requests in its Codex window.
+
+[Build from source (中文)](BUILD.md) · [Windows setup and troubleshooting (中文)](../server/QUICKSTART-Windows.md) · [Project home (中文)](../README.md)

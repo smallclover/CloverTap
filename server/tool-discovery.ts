@@ -9,12 +9,13 @@ import { canonical, journalFiles, journalHeader, project, within } from './proje
 import type { Project } from './projects.ts';
 import { configuredTools, codexHome, harnessHome, toolCatalog } from './tool-sources.ts';
 import type { ToolConfig } from './tool-sources.ts';
-import type { Turn } from './turns.ts';
+import { sessionTitle } from './turns.ts';
+import type { SessionTitle, Turn } from './turns.ts';
 
 type Input = { op: 'discover' | 'preview'; stateDir: string; codexHome?: string; tool?: Partial<ToolConfig>;
   tools?: Partial<ToolConfig>[]; projectId?: string; offset?: number; summaryOnly?: boolean };
 type Row = { id: string; root: string; title?: string; updatedAt: string; file?: string };
-type PreviewSession = { id: string; title: string; updatedAt: string; projectId: string; preview?: string };
+type PreviewSession = SessionTitle & { id: string; updatedAt: string; projectId: string; preview?: string };
 
 function sortedProjects(roots: string[]) {
   return roots.map(project).sort((a, b) => b.root.length - a.root.length);
@@ -92,7 +93,7 @@ async function fileOrApiPreview(id: string, local: { url?: string; home?: string
     if (!owned.has(key) || owned.get(key)!.row.updatedAt < row.updatedAt) owned.set(key, { row, owner });
   }
   const ordered = [...owned.values()].sort((a, b) => b.row.updatedAt.localeCompare(a.row.updatedAt));
-  const sessions = ordered.map(({ row, owner }) => ({ id: row.id, title: row.title?.trim() || '未命名会话',
+  const sessions = ordered.map(({ row, owner }) => ({ id: row.id, ...sessionTitle(row.title?.trim() || undefined),
     updatedAt: row.updatedAt, projectId: owner.id }));
   const sample = ordered.find(({ owner }) => owner.id === selected);
   let preview: string | undefined;
@@ -168,7 +169,8 @@ export async function inspectTools(input: Input) {
         ...(registered ? { projectMode: 'workspaces' } : {}) };
     }
     const sample = (row: typeof data.sessions[number], withExcerpt: boolean): PreviewSession => ({
-      id: row.id, title: row.title, projectId: row.projectId, updatedAt: row.updatedAt,
+      id: row.id, title: row.title, ...(row.titleKind ? { titleKind: row.titleKind } : {}),
+      projectId: row.projectId, updatedAt: row.updatedAt,
       ...(withExcerpt && data.preview ? { preview: data.preview } : {}),
     });
     if (registered) {

@@ -71,7 +71,7 @@ class _Portrait extends StatelessWidget {
                 .ceil());
     return Semantics(
       image: true,
-      label: '${work.name}头像',
+      label: MobileCopy.avatar.of(context, [work.name]),
       child: Image(
         image: _providerFor(asset, cacheWidth: decodeWidth),
         width: size,
@@ -94,7 +94,7 @@ class _Portrait extends StatelessWidget {
           return _cropFace(child, Size.square(size), crop);
         },
         errorBuilder: (context, error, stackTrace) =>
-            const _AvatarSymbol(Icons.broken_image_outlined, '图片暂不可用'),
+             _AvatarSymbol(Icons.broken_image_outlined, MobileCopy.imageUnavailable.of(context)),
       ),
     );
   }
@@ -157,7 +157,7 @@ class _TerminalAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Semantics(
         image: true,
-        label: '$name · 代班终端',
+        label: MobileCopy.standInTerminalMessage.of(context, [name]),
         excludeSemantics: true,
         child: const ColoredBox(
           color: _terminalBody,
@@ -190,14 +190,14 @@ class _DutyTerminal extends StatelessWidget {
           color: _terminalBody,
           borderRadius: BorderRadius.circular(14),
         ),
-        child: const Padding(
+        child: Padding(
           padding: EdgeInsets.symmetric(vertical: 20),
           child: Column(
             children: [
               ExcludeSemantics(child: _TerminalScreen()),
               SizedBox(height: 10),
               Text(
-                '代班终端',
+                MobileCopy.standInTerminal.of(context),
                 style: TextStyle(
                   color: _terminalGreen,
                   fontWeight: FontWeight.w600,
@@ -286,8 +286,9 @@ class _FullArtworkState extends State<_FullArtwork> {
     final standing = model?.format != _WorkFormat.avatar;
     final height = standing ? widget.standingHeight : widget.avatarHeight;
     final label = model == null
-        ? '${_defaultRobotName}立绘'
-        : '${model.name}${standing ? '全身立绘' : '官方头像'}';
+        ? MobileCopy.portraitLabel.of(context, [_defaultRobotName])
+        : MobileCopy.modelArtLabel.of(context, [model.name,
+            (standing ? MobileCopy.fullLengthPortrait : MobileCopy.officialAvatar).of(context)]);
     final colors = Theme.of(context).colorScheme;
     return ClipRRect(
       borderRadius: BorderRadius.circular(12),
@@ -323,7 +324,7 @@ class _FullArtworkState extends State<_FullArtwork> {
                       right: 0,
                       top: 0,
                       child: IconButton(
-                        tooltip: '查看大图',
+                        tooltip: MobileCopy.viewFullImage.of(context),
                         onPressed: onView,
                         style: IconButton.styleFrom(
                           foregroundColor: colors.primary,
@@ -340,7 +341,7 @@ class _FullArtworkState extends State<_FullArtwork> {
               color: colors.surfaceContainerHighest,
               child: SizedBox(
                 height: height,
-                child: const Center(child: Text('正在读取形象…')),
+                child: Center(child: Text(MobileCopy.loadingArtwork.of(context))),
               ),
             );
           },
@@ -356,10 +357,10 @@ class _FullArtworkState extends State<_FullArtwork> {
                     children: [
                       const Icon(Icons.broken_image_outlined),
                       const SizedBox(height: 8),
-                      const Text('图片暂不可用', textAlign: TextAlign.center),
+                       Text(MobileCopy.imageUnavailable.of(context), textAlign: TextAlign.center),
                       TextButton(
                         onPressed: () => _retry(provider),
-                        child: const Text('重试图片'),
+                        child: Text(MobileCopy.retryImage.of(context)),
                       ),
                     ],
                   ),

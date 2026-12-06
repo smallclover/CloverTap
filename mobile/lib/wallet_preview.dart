@@ -1,37 +1,40 @@
 part of 'main.dart';
 
 class _WalletPortraitLayer extends StatelessWidget {
-  const _WalletPortraitLayer({required this.portrait});
+  const _WalletPortraitLayer({required this.portrait, required this.animate});
 
   final String portrait;
+  final bool animate;
 
   @override
   Widget build(BuildContext context) => Stack(
-        fit: StackFit.expand,
-        children: [
-          FractionallySizedBox(
-            widthFactor: .66,
-            heightFactor: .91,
-            alignment: Alignment.bottomRight,
-            child: CloverToolBackdrop(
-              toolId: portrait,
-              fallbackToTerminal: true,
-            ),
-          ),
-          const DecoratedBox(decoration: BoxDecoration(gradient: _artTextFade)),
-        ],
-      );
+    fit: StackFit.expand,
+    children: [
+      FractionallySizedBox(
+        widthFactor: .66,
+        heightFactor: .91,
+        alignment: Alignment.bottomRight,
+        child: CloverToolBackdrop(
+          toolId: portrait,
+          fallbackToTerminal: true,
+          softenWalletCrop: true,
+          animatePortrait: animate,
+        ),
+      ),
+      const DecoratedBox(decoration: BoxDecoration(gradient: _artTextFade)),
+    ],
+  );
 }
 
 class _CharacterGallery extends StatefulWidget {
   const _CharacterGallery({
     this.initialFamily,
     this.onBack,
-    this.backLabel = '返回',
+    this.backLabel,
   });
   final String? initialFamily;
   final VoidCallback? onBack;
-  final String backLabel;
+  final String? backLabel;
 
   @override
   State<_CharacterGallery> createState() => _CharacterGalleryState();
@@ -44,61 +47,59 @@ class _CharacterGalleryState extends State<_CharacterGallery> {
 
   @override
   Widget build(BuildContext context) => Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
-            child: SegmentedButton<bool>(
-              segments: const [
-                ButtonSegment(
-                  value: false,
-                  icon: Icon(Icons.collections_outlined),
-                  label: Text('角色立绘'),
-                ),
-                ButtonSegment(
-                  value: true,
-                  icon: Icon(Icons.style_outlined),
-                  label: Text('动态卡包'),
-                ),
-              ],
-              selected: {_deck},
-              showSelectedIcon: false,
-              onSelectionChanged: (choice) => setState(() {
-                _entry = _current;
-                _deck = choice.single;
-              }),
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+        child: SegmentedButton<bool>(
+          segments: [
+            ButtonSegment(
+              value: false,
+              icon: Icon(Icons.collections_outlined),
+              label: Text(MobileCopy.portraits.of(context)),
             ),
-          ),
-          Expanded(
-            child: _deck
-                ? _WalletPreview(
-                    initialFamily: _entry,
-                    onFamilyChanged: (id) => _current = id,
-                  )
-                : _entry == 'opencode'
-                    ? SingleChildScrollView(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          children: [
-                            const CloverToolArtwork(
-                                toolId: 'opencode', compact: false),
-                            TextButton(
-                              onPressed: () =>
-                                  setState(() => _entry = _current = 'gpt'),
-                              child: const Text('浏览其他角色'),
-                            ),
-                          ],
-                        ),
-                      )
-                    : CloverGalleryContent(
-                        initialFamily:
-                            _entry == 'terminal' ? 'unknown' : _entry,
-                        onFamilyChanged: (id) => _current = id,
-                        onBack: widget.onBack,
-                        backLabel: widget.backLabel,
-                      ),
-          ),
-        ],
-      );
+            ButtonSegment(
+              value: true,
+              icon: Icon(Icons.style_outlined),
+              label: Text(MobileCopy.cardDeck.of(context)),
+            ),
+          ],
+          selected: {_deck},
+          showSelectedIcon: false,
+          onSelectionChanged: (choice) => setState(() {
+            _entry = _current;
+            _deck = choice.single;
+          }),
+        ),
+      ),
+      Expanded(
+        child: _deck
+            ? _WalletPreview(
+                initialFamily: _entry,
+                onFamilyChanged: (id) => _current = id,
+              )
+            : _entry == 'opencode'
+            ? SingleChildScrollView(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  children: [
+                    const CloverToolArtwork(toolId: 'opencode', compact: false),
+                    TextButton(
+                      onPressed: () =>
+                          setState(() => _entry = _current = 'gpt'),
+                      child: Text(MobileCopy.browseOtherCharacters.of(context)),
+                    ),
+                  ],
+                ),
+              )
+            : CloverGalleryContent(
+                initialFamily: _entry == 'terminal' ? 'unknown' : _entry,
+                onFamilyChanged: (id) => _current = id,
+                onBack: widget.onBack,
+                backLabel: widget.backLabel,
+              ),
+      ),
+    ],
+  );
 }
 
 class _WalletPreview extends StatefulWidget {
@@ -114,10 +115,10 @@ class _WalletPreview extends StatefulWidget {
 
 class _WalletPreviewState extends State<_WalletPreview>
     with SingleTickerProviderStateMixin {
-  static const _portraits = {
+  static Map<String, String> get _portraits => {
     ...cloverModelFamilyNames,
     'opencode': 'OpenCode',
-    'terminal': '代班终端',
+    'terminal': MobileCopy.standInTerminal.current,
   };
   static final _ids = _portraits.keys.toList(growable: false);
   late final _deal = AnimationController(
@@ -174,60 +175,61 @@ class _WalletPreviewState extends State<_WalletPreview>
 
   int _indexAtDepth(int depth) => (_selected + depth) % _ids.length;
 
-  Widget _card(int i, {required bool compact}) {
+  Widget _card(int i, {required bool compact, bool flying = false}) {
     final id = _ids[i];
     return _PreviewCard(
       key: ValueKey('preview-${compact ? 'choice' : 'cover'}-$id'),
       id: id,
-      name: id == 'gpt' ? 'Codex · GPT' : _portraits[id]!,
+      name: id == 'gpt' ? 'Codex · GPT' : cloverModelFamilyName(id, MobileCopy.activeLocale) ?? _portraits[id]!,
       count: _ids.length,
       compact: compact,
       selected: i == _selected,
+      animate: !flying && !compact && i == _selected,
       onTap: compact ? () => _toggle(false, selection: i) : () => _toggle(true),
     );
   }
 
   Widget _back(int i) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: Color(
-            _DevicePalette.forModel(_ids[i], _ToolModelEffect.neutral).end,
-          ),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: const Color(0xffc9c1cc)),
-        ),
-      );
+    decoration: BoxDecoration(
+      color: Color(
+        _DevicePalette.forModel(_ids[i], _ToolModelEffect.neutral).end,
+      ),
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: const Color(0xffc9c1cc)),
+    ),
+  );
 
   Widget _folded(_DealLayout layout) => SingleChildScrollView(
-        controller: _deckScroll,
-        child: GestureDetector(
-          excludeFromSemantics: true,
-          onTap: () => _toggle(true),
-          child: SizedBox(
-            height: layout.pile(0).bottom + 16,
-            child: Stack(
-              children: [
-                for (final depth in [2, 1])
-                  Positioned.fromRect(
-                    rect: layout.pile(depth),
-                    child: Transform.rotate(
-                      angle: layout.tilt(depth),
-                      child: _back(_indexAtDepth(depth)),
-                    ),
-                  ),
-                Positioned.fromRect(
-                  rect: layout.pile(0),
-                  child: _PreviewPager(
-                    initialPage: _selected,
-                    count: _ids.length,
-                    onPageChanged: (i) => setState(() => _select(i)),
-                    itemBuilder: (context, i) => _card(i, compact: false),
-                  ),
+    controller: _deckScroll,
+    child: GestureDetector(
+      excludeFromSemantics: true,
+      onTap: () => _toggle(true),
+      child: SizedBox(
+        height: layout.pile(0).bottom + 16,
+        child: Stack(
+          children: [
+            for (final depth in [2, 1])
+              Positioned.fromRect(
+                rect: layout.pile(depth),
+                child: Transform.rotate(
+                  angle: layout.tilt(depth),
+                  child: _back(_indexAtDepth(depth)),
                 ),
-              ],
+              ),
+            Positioned.fromRect(
+              rect: layout.pile(0),
+              child: _PreviewPager(
+                initialPage: _selected,
+                count: _ids.length,
+                onPageChanged: (i) => setState(() => _select(i)),
+                itemBuilder: (context, i) => _card(i, compact: false),
+              ),
             ),
-          ),
+          ],
         ),
-      );
+      ),
+    ),
+  );
 
   Widget _flight(_DealLayout layout, Size viewport) {
     final layers = <Widget>[];
@@ -246,8 +248,7 @@ class _WalletPreviewState extends State<_WalletPreview>
         from,
         to,
         t,
-      )!
-          .shift(Offset(0, -10 * math.sin(math.pi * t)));
+      )!.shift(Offset(0, -10 * math.sin(math.pi * t)));
       if (!rect.overlaps((Offset.zero & viewport).inflate(16))) continue;
       final reveal = (t / .55).clamp(0.0, 1.0);
       layers.add(
@@ -266,7 +267,7 @@ class _WalletPreviewState extends State<_WalletPreview>
                       child: SizedBox(
                         width: from.width,
                         height: from.height,
-                        child: _card(i, compact: false),
+                        child: _card(i, compact: false, flying: true),
                       ),
                     )
                   else
@@ -279,7 +280,7 @@ class _WalletPreviewState extends State<_WalletPreview>
                       child: SizedBox(
                         width: to.width,
                         height: to.height,
-                        child: _card(i, compact: true),
+                        child: _card(i, compact: true, flying: true),
                       ),
                     ),
                   ),
@@ -296,74 +297,73 @@ class _WalletPreviewState extends State<_WalletPreview>
 
   @override
   Widget build(BuildContext context) => Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 800),
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '${_ids.length} 张卡片',
-                        style: Theme.of(context).textTheme.labelLarge,
-                      ),
-                    ),
-                    TextButton.icon(
-                      onPressed: () => _toggle(!_opening),
-                      icon: Icon(
-                        _opening ? Icons.layers_outlined : Icons.unfold_more,
-                        size: 17,
-                      ),
-                      label: Text(_opening ? '收起' : '展开'),
-                    ),
-                  ],
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 800),
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    MobileCopy.deckCount.of(context, [_ids.length]),
+                    style: Theme.of(context).textTheme.labelLarge,
+                  ),
                 ),
-              ),
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, bounds) {
-                    final layout = _DealLayout(
-                      bounds.maxWidth,
-                      MediaQuery.textScalerOf(context),
-                      Directionality.of(context),
-                    );
-                    final grid = GridView.builder(
-                      key: const ValueKey('preview-grid'),
-                      controller: _gridScroll,
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: layout.columns,
-                        crossAxisSpacing: 10,
-                        mainAxisSpacing: 10,
-                        mainAxisExtent: layout.tileHeight,
-                      ),
-                      itemCount: _ids.length,
-                      itemBuilder: (context, i) => _card(i, compact: true),
-                    );
-                    return AnimatedBuilder(
-                      animation: _deal,
-                      child: grid,
-                      builder: (context, grid) {
-                        if (_deal.isDismissed) return _folded(layout);
-                        return Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            Offstage(offstage: !_deal.isCompleted, child: grid),
-                            if (!_deal.isCompleted)
-                              _flight(layout, bounds.biggest),
-                          ],
-                        );
-                      },
+                TextButton.icon(
+                  onPressed: () => _toggle(!_opening),
+                  icon: Icon(
+                    _opening ? Icons.layers_outlined : Icons.unfold_more,
+                    size: 17,
+                  ),
+                  label: Text(_opening ? MobileCopy.collapse.of(context) : MobileCopy.expand.of(context)),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, bounds) {
+                final layout = _DealLayout(
+                  bounds.maxWidth,
+                  MediaQuery.textScalerOf(context),
+                  Directionality.of(context),
+                );
+                final grid = GridView.builder(
+                  key: const ValueKey('preview-grid'),
+                  controller: _gridScroll,
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: layout.columns,
+                    crossAxisSpacing: 10,
+                    mainAxisSpacing: 10,
+                    mainAxisExtent: layout.tileHeight,
+                  ),
+                  itemCount: _ids.length,
+                  itemBuilder: (context, i) => _card(i, compact: true),
+                );
+                return AnimatedBuilder(
+                  animation: _deal,
+                  child: grid,
+                  builder: (context, grid) {
+                    if (_deal.isDismissed) return _folded(layout);
+                    return Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Offstage(offstage: !_deal.isCompleted, child: grid),
+                        if (!_deal.isCompleted) _flight(layout, bounds.biggest),
+                      ],
                     );
                   },
-                ),
-              ),
-            ],
+                );
+              },
+            ),
           ),
-        ),
-      );
+        ],
+      ),
+    ),
+  );
 }
 
 // The moving cards and both resting layouts use the same logical coordinates.
@@ -372,8 +372,9 @@ class _DealLayout {
   final double width;
   final TextScaler scale;
   final TextDirection direction;
-  late final columns =
-      ((width - 22) / math.max(145, scale.scale(13) * 8)).floor().clamp(1, 4);
+  late final columns = ((width - 22) / math.max(145, scale.scale(13) * 8))
+      .floor()
+      .clamp(1, 4);
   late final tileWidth = (width - 32 - (columns - 1) * 10) / columns;
   late final tileHeight = tileWidth * .68 + 16 + scale.scale(14) * 1.5;
   late final pileWidth = math.min(width, 480.0);
@@ -398,13 +399,13 @@ class _DealLayout {
     final inset = depth == 0
         ? 24.0
         : depth == 1
-            ? 36.0
-            : 39.0;
+        ? 36.0
+        : 39.0;
     final top = depth == 0
         ? 35.0
         : depth == 1
-            ? 24.0
-            : 15.0;
+        ? 24.0
+        : 15.0;
     return Rect.fromLTWH(
       (width - pileWidth) / 2 + inset,
       top,
@@ -416,8 +417,8 @@ class _DealLayout {
   double tilt(int depth) => depth == 0
       ? 0
       : depth == 1
-          ? .035
-          : -.052;
+      ? .035
+      : -.052;
 }
 
 class _PreviewPager extends StatefulWidget {
@@ -447,11 +448,11 @@ class _PreviewPagerState extends State<_PreviewPager> {
 
   @override
   Widget build(BuildContext context) => PageView.builder(
-        controller: _controller,
-        onPageChanged: widget.onPageChanged,
-        itemCount: widget.count,
-        itemBuilder: widget.itemBuilder,
-      );
+    controller: _controller,
+    onPageChanged: widget.onPageChanged,
+    itemCount: widget.count,
+    itemBuilder: widget.itemBuilder,
+  );
 }
 
 class _PreviewCard extends StatelessWidget {
@@ -461,12 +462,13 @@ class _PreviewCard extends StatelessWidget {
     required this.name,
     required this.count,
     required this.compact,
+    required this.animate,
     required this.selected,
     required this.onTap,
   });
   final String id, name;
   final int count;
-  final bool compact, selected;
+  final bool compact, selected, animate;
   final VoidCallback onTap;
 
   @override
@@ -474,8 +476,8 @@ class _PreviewCard extends StatelessWidget {
     const ink = Color(0xff352e3b);
     return Semantics(
       button: true,
-      selected: selected,
-      label: compact ? name : '$name，展开全部 $count 张卡片',
+      selected: compact ? selected : null,
+      label: compact ? name : MobileCopy.expandAllCards.of(context, [name, count]),
       onTap: onTap,
       excludeSemantics: true,
       child: Card(
@@ -505,6 +507,7 @@ class _PreviewCard extends StatelessWidget {
                     child: CloverToolBackdrop(
                       toolId: id,
                       fallbackToTerminal: true,
+                      softenWalletCrop: true,
                       alignment: Alignment.bottomCenter,
                     ),
                   ),
@@ -530,7 +533,7 @@ class _PreviewCard extends StatelessWidget {
                 ],
               )
             else ...[
-              _WalletPortraitLayer(portrait: id),
+              _WalletPortraitLayer(portrait: id, animate: animate),
               Padding(
                 padding: const EdgeInsets.all(14),
                 child: Column(
@@ -540,7 +543,7 @@ class _PreviewCard extends StatelessWidget {
                       children: [
                         const _WalletChip(),
                         const Spacer(),
-                        Text('$count 张', style: const TextStyle(color: ink)),
+                        Text(MobileCopy.cardCountShort.of(context, [count]), style: const TextStyle(color: ink)),
                       ],
                     ),
                     const Spacer(),
@@ -553,12 +556,12 @@ class _PreviewCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 5),
-                    const Row(
+                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(Icons.unfold_more, size: 16, color: ink),
                         SizedBox(width: 4),
-                        Text('展开全部', style: TextStyle(color: ink)),
+                        Text(MobileCopy.expandAll.of(context), style: TextStyle(color: ink)),
                       ],
                     ),
                   ],

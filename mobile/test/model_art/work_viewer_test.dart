@@ -1,3 +1,4 @@
+import '../chinese_test_app.dart';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -23,7 +24,7 @@ void main() {
       final open = find.byTooltip('查看大图');
       await tester.runAsync(() async {
         await tester.pumpWidget(
-          MaterialApp(
+          ChineseTestApp(
             theme: ThemeData(brightness: brightness),
             home: const CloverGallery(initialFamily: 'gpt'),
             builder: (context, child) => RepaintBoundary(
@@ -107,7 +108,7 @@ void main() {
       await tester.tap(details);
       await tester.pumpAndSettle();
       expect(find.text('人物设定'), findsOneWidget);
-      expect(find.text('随应用提供的中性图示'), findsOneWidget);
+      expect(find.text('原作'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }

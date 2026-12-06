@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
@@ -22,6 +23,7 @@ class SavedDevice {
           'online' => Connection.online,
           'offline' => Connection.offline,
           'revoked' => Connection.revoked,
+          'bindingExpired' => Connection.bindingExpired,
           'identityChanged' => Connection.identityChanged,
           _ => null,
         },
@@ -50,7 +52,9 @@ class DeviceBook extends ChangeNotifier {
     FlutterSecureStorage? storage,
     MonitorApi Function(Pairing)? buildApi,
     SessionCache? cache,
-  })  : _storage = storage ?? const FlutterSecureStorage(),
+    Future<Json> Function(Pairing)? pairingBody,
+  })  : _pairingBody = pairingBody ?? MonitorApi.pairingBody,
+        _storage = storage ?? const FlutterSecureStorage(),
         _cache = cache ?? SessionCache.instance,
         _buildApi = buildApi ?? MonitorApi.new;
 
@@ -60,12 +64,16 @@ class DeviceBook extends ChangeNotifier {
   final FlutterSecureStorage _storage;
   final SessionCache _cache;
   final MonitorApi Function(Pairing) _buildApi;
+  final Future<Json> Function(Pairing) _pairingBody;
+  ({String pin, String code, Json body, DateTime until})? _pendingPairProof;
   final Map<String, Monitor> _devices = {};
   Map<String, SavedDevice> _saved = {};
   Future<void> _pending = Future.value();
   final Set<String> _checkpointing = {};
+  String _language = 'system';
+  String get language => _language;
   CloverTheme _theme = CloverTheme.moe;
-  bool _active = true;
+  bool _active = true, _cellularOnly = false;
   bool _disposed = false;
   bool _restoring = false;
 
@@ -102,6 +110,9 @@ class DeviceBook extends ChangeNotifier {
           (item) => SavedDevice.from(item as Json),
         );
         _saved = {for (final item in saved) item.pairing.pin: item};
+        _language = switch (data['language']) {
+          'en' => 'en', 'ja' => 'ja', 'zh' => 'zh', _ => 'system',
+        };
         _theme = data['theme'] == CloverTheme.minimal.name
             ? CloverTheme.minimal
             : CloverTheme.moe;
@@ -163,13 +174,15 @@ class DeviceBook extends ChangeNotifier {
 
   Future<void> _write(
     Map<String, SavedDevice> devices,
-    CloverTheme theme,
-  ) =>
+    CloverTheme theme, {
+    String? language,
+  }) =>
       _storage.write(
         key: storageKey,
         value: jsonEncode({
           'devices': devices.values.map((item) => item.toJson()).toList(),
           'theme': theme.name,
+          'language': language ?? _language,
         }),
       );
 
@@ -191,8 +204,24 @@ class DeviceBook extends ChangeNotifier {
       lastConnection: saved.lastConnection,
       info: info ?? saved.info,
       connectedApi: connectedApi,
+      cellularOnly: _cellularOnly,
     );
     monitor.foreground(_active);
+  }
+
+  Future<Json> _proofFor(Pairing invite) async {
+    if (_pendingPairProof case final pending?
+        when pending.pin == invite.pin && pending.code == invite.key &&
+            DateTime.now().isBefore(pending.until)) {
+      return pending.body;
+    }
+    _pendingPairProof = null;
+    final body = await _pairingBody(invite);
+    if (invite.unifiedInvitation) {
+      _pendingPairProof = (pin: invite.pin, code: invite.key, body: body,
+          until: DateTime.now().add(const Duration(minutes: 5)));
+    }
+    return body;
   }
 
   Future<Monitor> pair(String input) async =>
@@ -200,31 +229,30 @@ class DeviceBook extends ChangeNotifier {
 
   Future<Monitor> pairInvitation(Pairing invite) => _serialize(() async {
         final api = _buildApi(invite);
+        if (_cellularOnly) api.networkChanged(cellularOnly: true);
         var adopted = false;
         try {
-          final remote = invite.remoteInvitation;
-          final body = await MonitorApi.pairingBody(invite.key);
-          final answer = remote
-              ? await api.redeemRemoteInvitation(body: body)
-              : await _pairLocal(api, body);
+          final body = await _proofFor(invite);
+          final (answer, channel) = await api.redeemInvitation(body);
           final info = answer['device'] is Json
               ? DeviceInfo.from(answer['device'] as Json)
               : null;
-          if (remote && info == null)
-            throw const FormatException('Missing paired device');
+          final policy = info?.accessPolicy;
+          if (policy == null ||
+              policy.channel != channel ||
+              policy.deviceId != sha256.convert(base64Url.decode(
+                base64Url.normalize(body['pairPublicKey'] as String),
+              )).toString()) {
+            throw const FormatException('Invalid paired device identity');
+          }
           final previous = _saved[invite.pin];
-          final pairing = Pairing.parse(
-            Pairing(
-              invite.base,
-              invite.pin,
-              answer['token'] as String,
-              iroh: remote
-                  ? invite.iroh
-                  : info?.iroh ?? invite.iroh ?? previous?.pairing.iroh,
-            ).save(),
-            saved: true,
-          );
-          if (remote) api.adoptRemotePairing(pairing);
+          var pairing = invite.credential(answer['token'] as String)
+              .withIroh(info?.iroh ?? invite.iroh ?? previous?.pairing.iroh);
+          if (info?.lanUrls case final urls? when urls.isNotEmpty || pairing.iroh != null) {
+            pairing = pairing.withLanUrls(urls);
+          }
+          pairing = Pairing.parse(pairing.save(), saved: true);
+          api.adoptPairing(pairing, channel);
           final entry = SavedDevice(
             pairing,
             name: info?.name ?? previous?.name,
@@ -240,32 +268,15 @@ class DeviceBook extends ChangeNotifier {
           await _write(next, _theme);
           if (_disposed) throw StateError('Device book disposed');
           _saved = next;
-          _attach(entry, info: info, connectedApi: remote ? api : null);
-          adopted = remote;
+          _attach(entry, info: info, connectedApi: api);
+          adopted = true;
+          _pendingPairProof = null;
           notifyListeners();
           return _devices[pairing.pin]!;
-        } catch (error) {
-          if (invite.remoteInvitation && error is! RemotePairingError) {
-            throw RemotePairingError(error);
-          }
-          rethrow;
         } finally {
           if (!adopted) api.close();
         }
       });
-
-  Future<Json> _pairLocal(MonitorApi api, Json body) async {
-    try {
-      return await api.fetch(
-        '/v2/pair',
-        body: body,
-        authorized: false,
-      );
-    } on ApiError catch (error) {
-      if (error.status != 401 && error.status != 404) rethrow;
-      return api.fetch('/v1/pair', body: {'code': body['code']}, authorized: false);
-    }
-  }
 
   Future<void> remove(String host, {required bool localOnly}) =>
       _serialize(() async {
@@ -280,6 +291,16 @@ class DeviceBook extends ChangeNotifier {
         _devices.remove(host)?.dispose();
         notifyListeners();
         await _cache.removeDevice(host);
+      });
+
+  Future<void> setLanguage(String value) => _serialize(() async {
+        if (!const {'system', 'zh', 'en', 'ja'}.contains(value)) {
+          throw ArgumentError.value(value, 'language');
+        }
+        if (value == _language) return;
+        await _write(_saved, _theme, language: value);
+        _language = value;
+        if (!_disposed) notifyListeners();
       });
 
   Future<void> setTheme(CloverTheme theme) => _serialize(() async {
@@ -313,7 +334,7 @@ class DeviceBook extends ChangeNotifier {
             jsonEncode(current.info?.toJson());
     if (name == current.name &&
         !infoChanged &&
-        pairing.iroh == current.pairing.iroh &&
+        pairing.save() == current.pairing.save() &&
         monitor.lastConfirmedConnection == current.lastConnection &&
         (synced == null ||
             synced == old ||
@@ -347,10 +368,11 @@ class DeviceBook extends ChangeNotifier {
     );
   }
 
-  void networkChanged() {
+  void networkChanged({bool? cellularOnly}) {
     if (_disposed) return;
+    _cellularOnly = cellularOnly ?? _cellularOnly;
     for (final monitor in _devices.values) {
-      monitor.networkChanged();
+      monitor.networkChanged(cellularOnly: _cellularOnly);
     }
   }
 

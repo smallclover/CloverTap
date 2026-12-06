@@ -31,19 +31,35 @@ def invitation(process):
         # A second invitation invalidates the first, including one still in
         # stdout while Node is starting. Keep exactly one private request in flight.
         if not awaiting_reply:
-            process.stdin.write("pair-remote\n")
+            process.stdin.write("pair\n")
             process.stdin.flush()
             awaiting_reply = True
         try:
             reply = replies.get(timeout=0.7)
-            if reply.get("pairVia") == "iroh" and reply.get("iroh", {}).get("relayUrl"):
+            if reply.get("v") == 2 and reply.get("iroh", {}).get("relayUrl"):
                 return reply
-            if reply.get("pairVia") == "iroh" or reply.get("type") == "pairing_error":
+            if reply.get("v") == 2 or reply.get("type") == "pairing_error":
                 awaiting_reply = False
         except queue.Empty:
             pass
         time.sleep(0.2)
     raise RuntimeError("Packaged Iroh server did not register with a relay")
+
+
+def signed_pairing(node, invite):
+    script = """
+        import { readFileSync } from 'node:fs';
+        import { generateKeyPairSync, sign } from 'node:crypto';
+        const { code, pin } = JSON.parse(readFileSync(0, 'utf8'));
+        const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+        const bytes = Buffer.from(JSON.stringify(['clovertap-pair-v2', pin, code]));
+        console.log(JSON.stringify({ code,
+          pairPublicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url'),
+          pairSignature: sign('sha256', bytes, privateKey).toString('base64url') }));
+    """
+    result = subprocess.run([node, '--input-type=module', '-e', script],
+                            input=json.dumps(invite), capture_output=True, text=True, check=True)
+    return json.loads(result.stdout)
 
 
 def request(port, pin, method, target, body=None, token=None):
@@ -101,7 +117,7 @@ def main(package, client):
                 try:
                     assert request(tunnel, qr["pin"], "GET", "/v2/sessions")[0] == 401
                     if token is None:
-                        status, result = request(tunnel, qr["pin"], "POST", "/v2/pair/remote", {"code": qr["code"]})
+                        status, result = request(tunnel, qr["pin"], "POST", "/v2/pair", signed_pairing(node, qr))
                         assert status == 200
                         token = result["token"]
                     status, result = request(tunnel, qr["pin"], "GET", "/v2/sessions", token=token)

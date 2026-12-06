@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CloverTap</string>
+    <string name="watch_channel_running">フォロー中のターン</string>
+    <string name="watch_channel_completed">ターンの完了</string>
+    <string name="watch_private_running">バックグラウンドでセッションをフォロー中</string>
+    <string name="watch_private_completed">フォロー中のターンに結果があります</string>
+    <string name="watch_pause">バックグラウンド更新を一時停止</string>
+    <string name="watch_running">実行中</string>
+    <string name="watch_background">CloverTap · バックグラウンド更新</string>
+    <string name="watch_turn_running">ターン実行中</string>
+    <string name="watch_waiting_tool">ツールをフォロー中。新しいセッションを待っています</string>
+    <string name="watch_sync_sessions">フォロー中の %1$d 件のセッションを同期中</string>
+    <string name="watch_sync">セッションを同期し、ターンの結果を待っています</string>
+    <string name="watch_view">タップしてターンを表示</string>
+</resources>

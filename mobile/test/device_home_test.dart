@@ -1,3 +1,4 @@
+import 'chinese_test_app.dart';
 import 'dart:convert';
 
 import 'package:agent_monitor/devices.dart';
@@ -12,7 +13,7 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'device_book_test.dart' show FakeApi, FakeHost, a, access, b, invite, session;
+import 'device_book_test.dart' show FakeApi, FakeHost, fixturePairingBody, a, access, b, invite, session;
 
 class _ToolHost extends FakeHost {
   _ToolHost(this.toolId, this.toolName) : super('$toolName desktop');
@@ -140,7 +141,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
     FlutterSecureStorage.setMockInitialValues({});
-    final book = DeviceBook()..foreground(false);
+    final book = DeviceBook(pairingBody: fixturePairingBody, )..foreground(false);
     addTearDown(book.dispose);
     await book.restore();
     await tester.pumpWidget(_themedHome(book, textScale: 1.35));
@@ -153,16 +154,9 @@ void main() {
     await tester.pumpAndSettle();
     final grid = find.byKey(const ValueKey('preview-grid'));
     expect(grid, findsNothing);
-    String front() {
-      final cover = find.descendant(
-        of: find.byType(PageView),
-        matching: find.byWidgetPredicate((widget) =>
-            widget is Semantics && widget.properties.selected == true),
-      );
-      return tester.widget<CloverToolBackdrop>(find.descendant(
-        of: cover, matching: find.byType(CloverToolBackdrop),
-      )).toolId;
-    }
+    String front() => tester.widget<CloverToolBackdrop>(find.byWidgetPredicate(
+      (w) => w is CloverToolBackdrop && w.animatePortrait,
+    )).toolId;
     expect(front(), 'gpt');
     await tester.fling(find.byType(PageView), const Offset(-250, 0), 900);
     await tester.pumpAndSettle();
@@ -181,7 +175,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('preview-cover-claude')));
     await tester.pumpAndSettle();
     expect(tester.widget<GridView>(grid).childrenDelegate.estimatedChildCount, 17);
-    expect(find.byType(PageView), findsNothing);
+    expect(find.byWidgetPredicate((w) => w is CloverToolBackdrop && w.animatePortrait), findsNothing);
     await tester.tap(find.text('收起'));
     await tester.pumpAndSettle();
     expect(front(), 'claude');
@@ -219,13 +213,15 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
     FlutterSecureStorage.setMockInitialValues({});
+    tester.binding.platformDispatcher.localesTestValue = const [Locale('zh', 'CN')];
+    addTearDown(tester.binding.platformDispatcher.clearLocalesTestValue);
     await tester.pumpWidget(const CloverTapApp());
     await tester.pumpAndSettle();
     final host = _MixedToolsHost();
-    final book = DeviceBook(buildApi: (pair) => FakeApi(pair, host))..foreground(false);
+    final book = DeviceBook(pairingBody: fixturePairingBody, buildApi: (pair) => FakeApi(pair, host))..foreground(false);
     addTearDown(book.dispose);
     await book.restore();
-    await (await book.pair(invite(a, '192.0.2.10'))).sync();
+    await (await book.pair(invite(a, '192.168.31.161'))).sync();
     // The navigator is under the app's real inherited notification scope.
     tester.state<NavigatorState>(find.byType(Navigator).first).push<void>(
       MaterialPageRoute(builder: (_) => ListenableBuilder(
@@ -272,12 +268,12 @@ void main() {
         'tool': {'id': 'opencode', 'name': 'OpenCode'},
       },
     ]);
-    final book = DeviceBook(buildApi: (pair) => FakeApi(pair, host),
+    final book = DeviceBook(pairingBody: fixturePairingBody, buildApi: (pair) => FakeApi(pair, host),
       cache: _BannerCache(),
     )..foreground(false);
     addTearDown(book.dispose);
     await book.restore();
-    final monitor = await book.pair(invite(a, '192.0.2.10'));
+    final monitor = await book.pair(invite(a, '192.168.31.161'));
     await monitor.sync();
     final reducedMotion = ValueNotifier(true);
     addTearDown(reducedMotion.dispose);
@@ -406,14 +402,14 @@ void main() {
       });
     }
     final other = _GridHost('另一台电脑', 'OpenCode');
-    final book = DeviceBook(
+    final book = DeviceBook(pairingBody: fixturePairingBody,
       buildApi: (pair) => FakeApi(pair, pair.pin == a ? host : other),
       cache: _BannerCache(),
     )..foreground(false);
     addTearDown(book.dispose);
     await book.restore();
-    await (await book.pair(invite(a, '192.0.2.10'))).sync();
-    await (await book.pair(invite(b, '192.0.2.11'))).sync();
+    await (await book.pair(invite(a, '192.168.31.161'))).sync();
+    await (await book.pair(invite(b, '192.168.31.162'))).sync();
     await tester.pumpWidget(_themedHome(book));
     await tester.pumpAndSettle();
     expect(find.text('记录 43'), findsNothing);
@@ -456,14 +452,14 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       FlutterSecureStorage.setMockInitialValues({});
       final host = _FilterHost()..includeOtherTool = true;
-      final book = DeviceBook(
+      final book = DeviceBook(pairingBody: fixturePairingBody,
         buildApi: (pair) => FakeApi(pair, host),
         cache: _BannerCache(),
       )..foreground(false);
       addTearDown(book.dispose);
       await book.restore();
       await book.setTheme(theme);
-      final monitor = await book.pair(invite(a, '192.0.2.10'));
+      final monitor = await book.pair(invite(a, '192.168.31.161'));
       await monitor.sync();
       await tester.pumpWidget(_themedHome(book, textScale: 1.4));
       await tester.pumpAndSettle();
@@ -538,15 +534,15 @@ void main() {
   testWidgets('a tool bell toggles once without opening the card and offers system notification settings', (tester) async {
     FlutterSecureStorage.setMockInitialValues({});
     final host = FakeHost('电脑');
-    final book = DeviceBook(buildApi: (pair) => FakeApi(pair, host))..foreground(false);
+    final book = DeviceBook(pairingBody: fixturePairingBody, buildApi: (pair) => FakeApi(pair, host))..foreground(false);
     addTearDown(book.dispose);
     await book.restore();
-    final monitor = await book.pair(invite(a, '192.0.2.10'));
+    final monitor = await book.pair(invite(a, '192.168.31.161'));
     await monitor.sync();
     final follows = SessionFollows(book, _BlockedNotices());
     addTearDown(follows.dispose);
     int opens = 0;
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: InkWell(
+    await tester.pumpWidget(ChineseTestApp(home: Scaffold(body: InkWell(
       onTap: () => opens++,
       child: ToolWatchButton(follows: follows, monitor: monitor, tool: monitor.tools.single),
     ))));
@@ -609,11 +605,11 @@ void main() {
         addTearDown(tester.view.resetDevicePixelRatio);
         FlutterSecureStorage.setMockInitialValues({});
         final host = _ToolHost(toolId, toolName);
-        final book = DeviceBook(buildApi: (pair) => FakeApi(pair, host))
+        final book = DeviceBook(pairingBody: fixturePairingBody, buildApi: (pair) => FakeApi(pair, host))
           ..foreground(false);
         addTearDown(book.dispose);
         await book.restore();
-        final monitor = await book.pair(invite(a, '192.0.2.10'));
+        final monitor = await book.pair(invite(a, '192.168.31.161'));
         await monitor.sync();
         await tester.pumpWidget(_themedHome(book));
         await tester.pumpAndSettle();
@@ -691,7 +687,7 @@ void main() {
         'activity': false,
         'completion': false,
       };
-    final book = DeviceBook(
+    final book = DeviceBook(pairingBody: fixturePairingBody,
       buildApi: (pair) => FakeApi(pair, host),
       cache: SessionCache(
         directory: () async => throw StateError('Test has no cache directory'),
@@ -699,7 +695,7 @@ void main() {
     )..foreground(false);
     addTearDown(book.dispose);
     await book.restore();
-    final monitor = await book.pair(invite(a, '192.0.2.10'));
+    final monitor = await book.pair(invite(a, '192.168.31.161'));
     await monitor.sync();
     await tester.pumpWidget(_themedHome(book));
     await tester.pumpAndSettle();
@@ -721,7 +717,7 @@ void main() {
     final storage = const FlutterSecureStorage();
     FlutterSecureStorage.setMockInitialValues({
       DeviceBook.storageKey: jsonEncode({
-        'devices': [SavedDevice(access(a, '192.0.2.10')).toJson()],
+        'devices': [SavedDevice(access(a, '192.168.31.161')).toJson()],
         'theme': 'moe',
         'startup': {'host': a, 'tool': 'codex'},
         'pinned': [
@@ -736,7 +732,7 @@ void main() {
       host.row('Vision', 'p-one', 'qwen/qwen3-vl'),
       host.row('Unreported', 'p-one'),
     ]);
-    final book = DeviceBook(
+    final book = DeviceBook(pairingBody: fixturePairingBody,
       buildApi: (pair) => FakeApi(pair, host),
       cache: _BannerCache(),
     )..foreground(false);
@@ -751,9 +747,9 @@ void main() {
     expect(find.text('已固定的会话'), findsNothing);
     await book.setTheme(CloverTheme.minimal);
     final saved = jsonDecode((await storage.read(key: DeviceBook.storageKey))!) as Json;
-    expect(saved.keys, unorderedEquals(['theme', 'devices']));
+    expect(saved.keys, unorderedEquals(['theme', 'devices', 'language']));
     expect(saved['theme'], 'minimal');
-    expect(book.device(a)?.pairing?.key, access(a, '192.0.2.10').key);
+    expect(book.device(a)?.pairing?.key, access(a, '192.168.31.161').key);
     await book.setTheme(CloverTheme.moe);
     await tester.pumpAndSettle();
     await _enterTool(tester, a);
@@ -801,19 +797,26 @@ void main() {
     ]);
 
     final cache = _BannerCache();
-    DeviceBook book() => DeviceBook(
+    DeviceBook book() => DeviceBook(pairingBody: fixturePairingBody,
       buildApi: (pair) => FakeApi(pair, host), cache: cache,
     )..foreground(false);
     final original = book();
     addTearDown(original.dispose);
     await original.restore();
-    final monitor = await original.pair(invite(a, '192.0.2.10'));
+    final monitor = await original.pair(invite(a, '192.168.31.161'));
     await monitor.sync();
     await tester.pumpWidget(_themedHome(original));
     await tester.pumpAndSettle();
-    String portrait() => tester.widget<CloverToolBackdrop>(find.descendant(
+    final backdrop = find.descendant(
       of: _banner(a), matching: find.byType(CloverToolBackdrop),
-    )).toolId;
+    );
+    String portrait() => tester.widget<CloverToolBackdrop>(backdrop).toolId;
+    String portraitAsset() {
+      final image = tester.widget<Image>(
+        find.descendant(of: backdrop, matching: find.byType(Image)),
+      );
+      return (image.image as AssetImage).assetName;
+    }
     expect(portrait(), 'claude');
     expect(find.text('claude-sonnet-5-5'), findsOneWidget);
 
@@ -841,7 +844,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(portrait(), isEmpty);
     expect(find.text('model-z'), findsOneWidget);
-    host.rows.add(row('unreported', null, null, 7, openCode: true));
+    expect(portraitAsset(), 'assets/models/terminal-device-portrait.webp');
+
+    host.rows.add(row('doubao', 'doubao-current', 'doubao', 7));
+    await live.sync();
+    await tester.pumpAndSettle();
+    expect(portrait(), 'doubao');
+    expect(portraitAsset(), 'assets/models/doubao-device-portrait.webp');
+
+    host.rows.add(row('unreported', null, null, 8, openCode: true));
     await live.sync();
     await tester.pumpAndSettle();
     expect(portrait(), 'opencode');
@@ -864,14 +875,14 @@ void main() {
     final first = _GridHost('刚才在线', 'Codex');
     final second = _GridHost('还未探测', 'OpenCode');
     final cache = _BannerCache();
-    DeviceBook create() => DeviceBook(
+    DeviceBook create() => DeviceBook(pairingBody: fixturePairingBody,
       buildApi: (pair) => FakeApi(pair, pair.pin == a ? first : second),
       cache: cache,
     )..foreground(false);
     final original = create();
     await original.restore();
-    await (await original.pair(invite(a, '192.0.2.10'))).sync();
-    await original.pair(invite(b, '192.0.2.11'));
+    await (await original.pair(invite(a, '192.168.31.161'))).sync();
+    await original.pair(invite(b, '192.168.31.162'));
     await original.setTheme(CloverTheme.moe);
     original.dispose();
 
@@ -925,7 +936,7 @@ void main() {
       a: _GridHost(longName, 'Codex'),
       b: _GridHost('书房电脑', 'OpenCode'),
     };
-    final book = DeviceBook(
+    final book = DeviceBook(pairingBody: fixturePairingBody,
       buildApi: (pair) => FakeApi(pair, hosts[pair.pin]!),
       cache: SessionCache(directory: () async => throw StateError('No native cache in this fixture')),
     )..foreground(false);
@@ -1017,7 +1028,7 @@ void main() {
       FlutterSecureStorage.setMockInitialValues({});
       final host1 = FakeHost('First host');
       final host2 = FakeHost('Second host');
-      final book = DeviceBook(
+      final book = DeviceBook(pairingBody: fixturePairingBody,
         buildApi: (pair) => FakeApi(pair, pair.pin == a ? host1 : host2),
         cache: SessionCache(
             directory: () async =>
@@ -1025,8 +1036,8 @@ void main() {
       )..foreground(false);
       addTearDown(book.dispose);
       await book.restore();
-      final first = await book.pair(invite(a, '192.0.2.10'));
-      final second = await book.pair(invite(b, '192.0.2.11'));
+      final first = await book.pair(invite(a, '192.168.31.161'));
+      final second = await book.pair(invite(b, '192.168.31.162'));
       await first.sync();
       await second.sync();
       host1.offline = true;
@@ -1050,7 +1061,7 @@ void main() {
       expect(find.text('离线设备'), findsOneWidget);
       expect(find.text('在线设备'), findsOneWidget);
       expect(find.text('Saved conversation'), findsNothing);
-      await tester.tap(find.byTooltip('配对电脑'));
+      await tester.tap(find.byTooltip('配对手机'));
       await tester.pumpAndSettle();
       expect(find.text('扫描二维码'), findsOneWidget);
       tester.state<NavigatorState>(find.byType(Navigator).first).pop();
@@ -1175,7 +1186,7 @@ Widget _themedHome(DeviceBook book, {
   double textScale = 1,
 }) => ListenableBuilder(
   listenable: book,
-  builder: (context, _) => MaterialApp(
+  builder: (context, _) => ChineseTestApp(
     theme: cloverThemeData(book.theme),
     home: MonitorHome(book: book),
     builder: (context, child) => ListenableBuilder(

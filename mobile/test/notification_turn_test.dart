@@ -1,14 +1,14 @@
+import 'chinese_test_app.dart';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:agent_monitor/devices.dart';
 import 'package:agent_monitor/main.dart';
 import 'package:agent_monitor/monitor.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'device_book_test.dart' show FakeApi, FakeHost, a, access, invite;
+import 'device_book_test.dart' show FakeApi, FakeHost, fixturePairingBody, a, access, invite;
 
 const target = 'target-signal-21';
 const newer = 'following-weather-22';
@@ -52,7 +52,7 @@ Future<(FocusApi, DeviceBook, Monitor, Session)> setup(
   FlutterSecureStorage.setMockInitialValues({
     if (legacyShortcuts)
       DeviceBook.storageKey: jsonEncode({
-        'devices': [SavedDevice(access(a, '192.0.2.10')).toJson()],
+        'devices': [SavedDevice(access(a, '192.168.31.161')).toJson()],
         'theme': 'minimal',
         'startup': {'host': a, 'tool': 'opencode'},
         'pinned': [],
@@ -60,11 +60,11 @@ Future<(FocusApi, DeviceBook, Monitor, Session)> setup(
   });
   late FocusApi api;
   final book =
-      DeviceBook(buildApi: (p) => api = FocusApi(p, FakeHost('Window')))
+      DeviceBook(pairingBody: fixturePairingBody, buildApi: (p) => api = FocusApi(p, FakeHost('Window')))
         ..foreground(false);
   await book.restore();
   final monitor =
-      book.device(a) ?? await book.pair(invite(a, '192.0.2.10'));
+      book.device(a) ?? await book.pair(invite(a, '192.168.31.161'));
   await monitor.sync();
   final session = monitor.sessions.single;
   return (api, book, monitor, session);
@@ -76,7 +76,7 @@ void main() {
       (tester) async {
     final (_, book, _, session) = await setup(legacyShortcuts: true);
     addTearDown(book.dispose);
-    await tester.pumpWidget(MaterialApp(home: MonitorHome(book: book)));
+    await tester.pumpWidget(ChineseTestApp(home: MonitorHome(book: book)));
     await tester.pumpAndSettle();
     expect(find.text('我的设备'), findsOneWidget);
     expect(find.byType(SessionDetail), findsNothing);
@@ -106,7 +106,7 @@ void main() {
           historyPage: false);
     live.fromCache = true;
     api.failure = const SocketException('network switch');
-    await tester.pumpWidget(MaterialApp(
+    await tester.pumpWidget(ChineseTestApp(
         home: SessionDetail(
             book: book,
             monitor: monitor,
@@ -136,7 +136,7 @@ void main() {
         .history(session)
         .apply(page([turn(target, 0), turn(newer, 1)]), historyPage: false);
     api.failure = const ApiError(404, 'not_found');
-    await tester.pumpWidget(MaterialApp(
+    await tester.pumpWidget(ChineseTestApp(
         home: SessionDetail(
             book: book,
             monitor: monitor,

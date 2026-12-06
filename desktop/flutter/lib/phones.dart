@@ -1,21 +1,8 @@
 part of 'main.dart';
 
 extension PhoneManagement on _Desk {
-  String networkLabel(Json adapter) {
-    final ip = adapter['ip'];
-    if (ip == null) return '仅本机与远程 · USB 和远程连接仍可用';
-    final kind = switch (adapter['kind']) {
-      'wifi' => 'Wi-Fi',
-      'ethernet' => '以太网',
-      _ => '网络',
-    };
-    final name = adapter['name'];
-    final label = name == null || name == kind ? kind : '$kind · $name';
-    return '$label · $ip:${info['port'] ?? 47831}';
-  }
-
   List<Widget> phoneSettings(BuildContext context) => [
-    group('已配对手机'),
+    group(l.pairedPhones),
     Card(
       child: Column(
         children: [
@@ -26,77 +13,117 @@ extension PhoneManagement on _Desk {
               leading: const Icon(Icons.smartphone),
               title: Text(
                 !running
-                    ? '启动本机服务后可管理手机'
-                    : phonesError ?? (phones == null ? '正在读取绑定' : '还没有配对手机'),
+                    ? l.startToManage
+                    : (phonesError == null
+                              ? null
+                              : l.diagnostic(phonesError!)) ??
+                          (phones == null ? l.loadingPhones : l.noPhones),
               ),
             ),
           ListTile(
             leading: const Icon(Icons.qr_code_2),
-            title: const Text('配对新手机'),
-            subtitle: const Text('在手机上扫描远程配对二维码'),
+            title: Text(l.pair),
+            subtitle: Text(l.pairHint),
             onTap: canEdit ? requestPair : null,
           ),
         ],
       ),
     ),
     if (running && phones != null)
-      Align(
-        alignment: Alignment.centerLeft,
-        child: TextButton(
-          onPressed: canEdit
-              ? () async {
-                  if (await confirm(
-                    context,
-                    '撤销全部手机授权？',
-                    '所有手机将失去读取和追问权限，待用配对码也会失效。手机已缓存的内容仍可离线阅读。',
-                    accept: '撤销授权',
-                  )) {
-                    await action('revokePhones');
-                  }
-                }
-              : null,
-          child: const Text('撤销全部手机授权'),
+      Card(
+        child: Column(
+          children: [
+            ListTile(
+              leading: const Icon(Icons.block),
+              title: Text(l.revokeAll),
+              subtitle: Text(l.revokeAllHint),
+              onTap: canEdit && phones!.isNotEmpty
+                  ? () async {
+                      if (await confirm(
+                        context,
+                        (l) => l.revokeAllQuestion,
+                        (l) => l.revokeAllBody,
+                        accept: (l) => l.revoke,
+                      ))
+                        await action('revokePhones');
+                    }
+                  : null,
+            ),
+            ListTile(
+              leading: const Icon(Icons.link_off),
+              title: Text(l.unpairAll),
+              subtitle: Text(l.unpairAllHint),
+              onTap: canEdit
+                  ? () async {
+                      if (await confirm(
+                        context,
+                        (l) => l.unpairAllQuestion,
+                        (l) => l.unpairAllBody,
+                        accept: (l) => l.unpair,
+                      ))
+                        await action('unbindPhones');
+                    }
+                  : null,
+            ),
+          ],
         ),
       ),
   ];
 
+  String permissionLabel(Object? permission) => switch (permission) {
+    'readWrite' => l.readWrite,
+    'read' => l.readOnly,
+    _ => l.revoked,
+  };
+
   Widget phoneTile(BuildContext context, Json phone) {
     final id = phone['id'] as String;
-    final name = phone['name'] as String;
-    final permission = phone['permission'];
-    final suffix = id.substring(id.length - 8).toUpperCase();
-    final label = switch (permission) {
-      'text' => '可追问（纯文字）',
-      'legacy' => '可提交 Codex 任务（高级）',
-      _ => '只读',
-    };
+    final suffix =
+        phone['shortId'] ?? id.substring(id.length - 4).toUpperCase();
+    final name = phone['nameKind'] == 'generated'
+        ? l.generatedPhone(suffix)
+        : phone['name'] as String;
+    final permissions = phone['permissions'] as Json? ?? const {};
+    final connection = phone['lastConnection'] as Json?;
+    final date = DateTime.tryParse(
+      connection?['at']?.toString() ?? '',
+    )?.toLocal();
+    final localizations = MaterialLocalizations.of(context);
+    final last = date == null
+        ? l.neverConnected
+        : l.lastConnection(
+            connection?['channel'] == 'remote' ? l.remote : l.lan,
+            localizations.formatCompactDate(date),
+            localizations.formatTimeOfDay(
+              TimeOfDay.fromDateTime(date),
+              alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(
+                context,
+              ),
+            ),
+          );
     return ListTile(
       key: ValueKey(id),
       leading: const Icon(Icons.smartphone),
       title: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis),
       subtitle: Text(
-        name == '手机 · $suffix' ? '已配对 · $label' : '已配对 · $label\n绑定编号 $suffix',
+        l.phoneDetail(
+          suffix,
+          last,
+          permissionLabel(permissions['lan']),
+          permissionLabel(permissions['remote']),
+        ),
       ),
       trailing: PopupMenuButton<String>(
-        tooltip: '管理 $name',
+        tooltip: l.managePhone(name),
         enabled: canEdit && running,
-        onSelected: (operation) =>
-            managePhone(context, id, name, permission, operation),
+        onSelected: (op) => managePhone(context, id, name, permissions, op),
         itemBuilder: (_) => [
-          CheckedPopupMenuItem(
-            value: 'read',
-            checked: permission == 'read',
-            child: const Text('只读'),
-          ),
-          CheckedPopupMenuItem(
-            value: 'text',
-            checked: permission == 'text',
-            child: const Text('可追问（纯文字）'),
-          ),
-          const PopupMenuItem(value: 'rename', child: Text('本机改名')),
-          const PopupMenuItem(value: 'legacy', child: Text('高级权限…')),
-          const PopupMenuDivider(),
-          const PopupMenuItem(value: 'remove', child: Text('解除配对…')),
+          PopupMenuItem(value: 'lan', child: Text(l.lanPermissions)),
+          PopupMenuItem(value: 'remote', child: Text(l.remotePermissions)),
+          PopupMenuItem(value: 'rename', child: Text(l.renameLocally)),
+          PopupMenuDivider(),
+          PopupMenuItem(value: 'revoke', child: Text(l.revokeMenu)),
+          PopupMenuItem(value: 'remove', child: Text(l.unpairMenu)),
         ],
       ),
     );
@@ -106,14 +133,52 @@ extension PhoneManagement on _Desk {
     BuildContext context,
     String id,
     String name,
-    Object? permission,
+    Json permissions,
     String op,
   ) async {
     final phone = {'phoneId': id};
     switch (op) {
-      case 'read':
-      case 'text':
-        await action('setPhonePermission', {...phone, 'permission': op});
+      case 'lan':
+      case 'remote':
+        final permission = await showDialog<String>(
+          context: context,
+          builder: (ctx) {
+            final l = DesktopStrings(Localizations.localeOf(ctx));
+            return SimpleDialog(
+              title: Text(
+                l.channelPermission(name, op == 'lan' ? l.lan : l.remote),
+              ),
+              children: [
+                for (final value in const ['none', 'read', 'readWrite'])
+                  SimpleDialogOption(
+                    onPressed: () => Navigator.pop(ctx, value),
+                    child: Text(
+                      permissions[op] == value
+                          ? l.current(permissionLabel(value))
+                          : permissionLabel(value),
+                    ),
+                  ),
+              ],
+            );
+          },
+        );
+        if (permission == null ||
+            permission == permissions[op] ||
+            !context.mounted)
+          return;
+        if (permission == 'readWrite' &&
+            !await confirm(
+              context,
+              (l) => l.grantQuestion(name, op == 'lan' ? l.lan : l.remote),
+              (l) => l.allowWritesBody,
+              accept: (l) => l.allowWrites,
+            ))
+          return;
+        await action('setPhonePermission', {
+          ...phone,
+          'channel': op,
+          'permission': permission,
+        });
       case 'rename':
         final renamed = await showDialog<String>(
           context: context,
@@ -121,29 +186,22 @@ extension PhoneManagement on _Desk {
         );
         if (renamed != null)
           await action('renamePhone', {...phone, 'name': renamed});
+      case 'revoke':
+        if (await confirm(
+          context,
+          (l) => l.revokeQuestion(name),
+          (l) => l.revokeBody,
+          accept: (l) => l.revoke,
+        ))
+          await action('revokePhone', phone);
       case 'remove':
         if (await confirm(
           context,
-          '解除 $name 的配对？',
-          '这份绑定将失去读取和追问权限。再次连接时需要重新配对。',
-          accept: '解除配对',
-        )) {
+          (l) => l.unpairQuestion(name),
+          (l) => l.unpairBody,
+          accept: (l) => l.unpair,
+        ))
           await action('removePhone', phone);
-        }
-      case 'legacy':
-        if (permission == 'legacy') {
-          announce('这台手机可通过同一网络或 USB 提交 Codex 任务。切换为只读或纯文字可撤销高级权限。');
-          return;
-        }
-        if (permission == 'text') {
-          announce('请先把这台手机切换为只读，再在此生成六位授权码。');
-          return;
-        }
-        await showDialog<void>(
-          context: context,
-          builder: (_) =>
-              _FollowupPairingDialog(bridge: bridge, phoneId: id, name: name),
-        );
     }
   }
 }
@@ -171,20 +229,20 @@ class _RenamePhoneDialogState extends State<_RenamePhoneDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('在本机重命名'),
+    title: Text(l.renameTitle),
     content: TextField(
       controller: input,
       autofocus: true,
       maxLength: 64,
-      decoration: const InputDecoration(labelText: '手机名称'),
+      decoration: InputDecoration(labelText: l.phoneName),
       onSubmitted: (_) => save(),
     ),
     actions: [
       TextButton(
         onPressed: () => Navigator.pop(context),
-        child: const Text('取消'),
+        child: Text(l.cancel),
       ),
-      FilledButton(onPressed: save, child: const Text('保存')),
+      FilledButton(onPressed: save, child: Text(l.save)),
     ],
   );
 }

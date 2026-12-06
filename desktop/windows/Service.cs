@@ -75,10 +75,13 @@ namespace CloverTap {
         private readonly object statusLock = new object();
         private DateTime lastStatus, nextPoll;
         private bool iroh, relay;
+        private string remoteState;
+        private string[] lanUrls = new string[0];
         public string Failure { get; private set; }
         public bool Running { get; private set; }
         public bool Foreign { get; private set; }
-        public string IP { get; private set; }
+        public string[] LanUrls { get { lock (statusLock) return Running ? lanUrls : new string[0]; } }
+        public string RemoteState { get { lock (statusLock) return Running ? remoteState : Child!=null ? "starting" : "stopped"; } }
         public bool IrohReady { get { lock (statusLock) return Running && iroh && (DateTime.UtcNow - lastStatus).TotalSeconds < 7; } }
         public bool RelayKnown { get { lock (statusLock) return IrohReady && relay; } }
         public Service(Options options) { this.options = options; }
@@ -121,13 +124,21 @@ namespace CloverTap {
                 StandardOutputEncoding=Encoding.UTF8, StandardErrorEncoding=Encoding.UTF8
             };
         }
-        public void Start(string ip) {
+        public static ProcessStartInfo RelayProbeCommand(string origin) {
+            string root = Root();
+            return new ProcessStartInfo(Node(root), Quote(Path.Combine(root, "server", "iroh.ts")) +
+                " --probe-relay" + (origin.Length > 0 ? " " + Quote(origin) : "")) {
+                WorkingDirectory=root, UseShellExecute=false, CreateNoWindow=true,
+                RedirectStandardOutput=true, RedirectStandardError=true,
+                StandardOutputEncoding=Encoding.UTF8, StandardErrorEncoding=Encoding.UTF8
+            };
+        }
+        public void Start() {
             Poll();
-            if (Foreign || Child != null) return;
+            if (Child != null) return;
             string root = Root();
             var args = new List<string> { Path.Combine(root, "server", "main.ts"), "--state-dir", options.State,
-                "--port", options.Port.ToString(), "--iroh", "--private-stdio" };
-            if (ip != null) args.AddRange(new [] { "--lan", ip });
+                "--port", options.Port.ToString(), "--private-stdio", "--auto-lan", "--iroh" };
             if (options.CodexHome != null) args.AddRange(new [] { "--codex-home", options.CodexHome });
             if (options.OpenCodeUrl != null) args.AddRange(new [] { "--opencode-url", options.OpenCodeUrl });
             var settings = new ProcessStartInfo(Node(root), string.Join(" ", args.Select(Quote))) {
@@ -140,6 +151,7 @@ namespace CloverTap {
                 settings.EnvironmentVariables["AGENT_MONITOR_OPENSSL"] = Path.Combine(openssl, "openssl.exe");
                 settings.EnvironmentVariables["OPENSSL_CONF"] = Path.Combine(openssl, "openssl.cnf");
             }
+            if (language != null) settings.EnvironmentVariables["CLOVERTAP_UI_LANGUAGE"] = language;
             if (Configure != null) Configure(settings);
             var child = new Process { StartInfo = settings };
             child.OutputDataReceived += delegate(object sender, DataReceivedEventArgs e) { ReadStatus(child, e.Data); };
@@ -150,7 +162,7 @@ namespace CloverTap {
                 lock (statusLock) { Child = child; lastStatus = DateTime.MinValue; iroh = relay = false; }
                 child.BeginOutputReadLine();
                 child.BeginErrorReadLine();
-                Failure = null; IP = ip;
+                Failure = null;
             } catch {
                 try { if (!child.HasExited) child.Kill(); } catch (InvalidOperationException) {}
                 Release();
@@ -162,27 +174,28 @@ namespace CloverTap {
             if (line == null) return;
             bool desktopRead = line.Length <= 40 * 1024 * 1024 &&
                 line.StartsWith("{\"type\":\"desktop-read\",", StringComparison.Ordinal);
-            bool followupPairing = line.Length <= 4096 &&
-                line.StartsWith("{\"type\":\"followup-pairing\",", StringComparison.Ordinal);
-            bool revocation = line.Length <= 4096 && line.StartsWith("{\"type\":\"revoke-phones\",", StringComparison.Ordinal);
             bool phoneManagement = line.Length <= 1024 * 1024 &&
                 line.StartsWith("{\"type\":\"manage-phones\",", StringComparison.Ordinal);
-            if (DesktopResponse != null && (desktopRead || followupPairing || revocation || phoneManagement)) {
+            if (DesktopResponse != null && (desktopRead || phoneManagement)) {
                 try {
                     var answer = new JavaScriptSerializer { MaxJsonLength = 40 * 1024 * 1024 }.Deserialize<Dictionary<string, object>>(line);
                     lock (statusLock) { if (Child == origin && DesktopResponse != null) DesktopResponse(answer); }
                 } catch (ArgumentException) {} catch (InvalidOperationException) {}
                 return;
             }
-            if (line.Length > 150 || !line.StartsWith("{\"type\":\"desktop-status\",", StringComparison.Ordinal)) return;
+            if (line.Length > 1024 || !line.StartsWith("{\"type\":\"desktop-status\",", StringComparison.Ordinal)) return;
             try {
                 var data = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(line);
-                object ready, hasRelay;
+                object ready, hasRelay, urls, rawState;
                 if (!data.TryGetValue("iroh", out ready) || !(ready is bool) ||
-                    !data.TryGetValue("relay", out hasRelay) || !(hasRelay is bool)) return;
+                    !data.TryGetValue("relay", out hasRelay) || !(hasRelay is bool) ||
+                    !data.TryGetValue("lanUrls", out urls) || !(urls is System.Collections.IList) ||
+                    !data.TryGetValue("remoteState", out rawState) || !(rawState is string)) return;
+                var addresses = ((System.Collections.IList)urls).Cast<object>().OfType<string>().Take(4).ToArray();
                 lock (statusLock) {
                     if (Child != origin) return;
                     iroh = (bool)ready; relay = (bool)hasRelay; lastStatus = DateTime.UtcNow;
+                    lanUrls = addresses; remoteState = (string)rawState;
                 }
             } catch (ArgumentException) {} catch (InvalidOperationException) {}
         }
@@ -192,9 +205,11 @@ namespace CloverTap {
                 Release();
             }
             var pids = LocalTcp.ListeningPids(options.Port);
-            Running = Child != null && pids.Contains(Child.Id);
+            lock (statusLock) {
+                Running = Child != null && (DateTime.UtcNow - lastStatus).TotalSeconds < 7;
+            }
             Foreign = pids.Any(pid => Child == null || pid != Child.Id);
-            if (Running && DateTime.UtcNow >= nextPoll) {
+            if (Child != null && DateTime.UtcNow >= nextPoll) {
                 nextPoll = DateTime.UtcNow.AddSeconds(2);
                 Write("desktop-status");
             }
@@ -205,12 +220,15 @@ namespace CloverTap {
             try { child.StandardInput.WriteLine(command); child.StandardInput.Flush(); return true; }
             catch (IOException) { return false; } catch (InvalidOperationException) { return false; }
         }
+        string language;
+        public void SetLanguage(string value) {
+            language = value;
+            if (Child != null) Write("ui-locale " + value);
+        }
         public bool Pair() { return Running && Write("pair-window"); }
         public bool QueuePair() { return Write("pair-window"); }
         public bool DesktopRead(string json) { return Running && Write("desktop-read " + json); }
-        public bool FollowupPairing(string json) { return Running && Write("followup-pairing " + json); }
         public bool ManagePhones(string json) { return Running && Write("manage-phones " + json); }
-        public bool RevokePhones(string json) { return Running && Write("revoke-phones " + json); }
         public void Stop() {
             if (Child != null) {
                 Write("quit");
@@ -226,7 +244,7 @@ namespace CloverTap {
             lock (statusLock) { Child = null; iroh = relay = false; }
             if (job != null) { job.Dispose(); job = null; }
             if (child != null) child.Dispose();
-            Running = false; IP = null;
+            Running = false;
         }
         public void Dispose() { Stop(); }
     }

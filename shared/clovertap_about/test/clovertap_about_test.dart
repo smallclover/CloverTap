@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:clovertap_about/clovertap_about.dart';
+import 'package:clovertap_about/clover_locale.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -23,9 +25,13 @@ void main() {
   ) async {
     await tester.pumpWidget(
       const MaterialApp(
+        locale: Locale('zh', 'CN'),
+        supportedLocales: cloverSupportedLocales,
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
         home: CloverAboutPage(version: '0.4.0', buildNumber: '8'),
       ),
     );
+    await tester.pumpAndSettle();
     expect(find.text('关于三叶窗'), findsOneWidget);
     expect(find.text('三叶窗'), findsOneWidget);
     expect(find.text('CloverTap'), findsOneWidget);
@@ -33,10 +39,93 @@ void main() {
     expect(find.textContaining('Codex'), findsOneWidget);
 
     await tester.pumpWidget(
-      const MaterialApp(home: CloverAboutPage(version: '0.4.0')),
+      const MaterialApp(
+        locale: Locale('zh', 'CN'),
+        supportedLocales: cloverSupportedLocales,
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: CloverAboutPage(version: '0.4.0'),
+      ),
     );
     expect(find.text('版本 0.4.0'), findsOneWidget);
     expect(find.textContaining('构建'), findsNothing);
+  });
+
+  testWidgets(
+    'open notices, artwork and license titles follow language changes',
+    (tester) async {
+      final language = ValueNotifier(const Locale('en'));
+      addTearDown(language.dispose);
+      final bundle = _HostAssets({_defaultCatalog: catalog});
+      await tester.pumpWidget(
+        DefaultAssetBundle(
+          bundle: bundle,
+          child: ValueListenableBuilder<Locale>(
+            valueListenable: language,
+            builder: (_, locale, __) => MaterialApp(
+              locale: locale,
+              supportedLocales: cloverSupportedLocales,
+              localizationsDelegates: GlobalMaterialLocalizations.delegates,
+              home: const CloverAboutPage(version: '0.4.29', buildNumber: '40'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Version 0.4.29 · Build 40'), findsOneWidget);
+      await _tapVisible(tester, find.text('Credits and licenses'));
+      expect(find.text('Hunyuan'), findsOneWidget);
+      expect(
+        find.text('Artist · 上善无形 (original design) · ZipZipPipe (adaptation)'),
+        findsOneWidget,
+      );
+      expect(find.text('The artist specifies CC BY-NC.'), findsOneWidget);
+      language.value = const Locale('ja');
+      await tester.pumpAndSettle();
+      expect(find.text('クレジットとライセンス'), findsOneWidget);
+      expect(find.text('OpenCode の擬人化イラスト'), findsOneWidget);
+      expect(find.text('作者は CC BY-NC を指定しています。'), findsOneWidget);
+      await _tapVisible(tester, find.text('Iroh 1.6.0'));
+      await _tapVisible(tester, find.text('MIT ライセンス全文'));
+      language.value = const Locale('zh', 'CN');
+      await tester.pumpAndSettle();
+      expect(find.text('MIT 许可全文'), findsOneWidget);
+      final original = find.byWidgetPredicate(
+        (widget) =>
+            widget is SelectableText &&
+            (widget.data?.contains('Permission is hereby granted') ?? false),
+      );
+      await tester.runAsync(() => _waitFor(tester, original));
+      expect(original, findsOneWidget);
+    },
+  );
+
+  testWidgets('updated catalog credits remain visible verbatim',
+      (tester) async {
+    final bundle = _HostAssets({
+      _defaultCatalog: jsonEncode({
+        'models': [
+          {
+            'id': 'doubao',
+            'name': 'Archive edition',
+            'author': '作者 Ω',
+            'usage': 'Terms revised by the artist',
+          },
+        ],
+      }),
+    });
+    await tester.pumpWidget(DefaultAssetBundle(
+      bundle: bundle,
+      child: const MaterialApp(
+        locale: Locale('ja'),
+        supportedLocales: cloverSupportedLocales,
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: CloverNoticesPage(version: '0.4.29'),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Archive edition'), findsOneWidget);
+    expect(find.text('作者 · 作者 Ω'), findsOneWidget);
+    expect(find.text('Terms revised by the artist'), findsOneWidget);
   });
 
   testWidgets('all bundled credits are readable on a narrow offline screen', (
@@ -72,7 +161,25 @@ void main() {
           );
         }
 
-        expect(find.textContaining('由 CloverTap 的资源脚本生成'), findsOneWidget);
+        final deepSeek = find.widgetWithText(Card, 'DeepSeek');
+        expect(
+          find.descendant(of: deepSeek, matching: find.text('许可条款')),
+          findsOneWidget,
+        );
+        final mimo = find.widgetWithText(Card, 'MiMo');
+        expect(
+          find.descendant(of: mimo, matching: find.text('作者声明 CC BY-NC')),
+          findsOneWidget,
+        );
+        final openCode = find.widgetWithText(Card, 'OpenCode 工具拟人');
+        await tester.ensureVisible(openCode);
+        await tester.pump();
+        expect(openCode.hitTestable(), findsOneWidget);
+        expect(
+          find.descendant(of: openCode, matching: find.text('作者 · ZipZipPipe')),
+          findsOneWidget,
+        );
+        expect(find.textContaining('随包角色素材用于个人非商业展示'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
       createHttpClient: (_) {
@@ -84,20 +191,9 @@ void main() {
   });
 
   testWidgets(
-    'a catalog link uses the host opener and can be copied when opening fails',
+    'OpenCode uses the host opener and copies a link when opening fails',
     (tester) async {
-      final fixture = jsonEncode({
-        'models': [
-          {
-            'name': '样例终端',
-            'author': '示例',
-            'usage': '测试图示',
-            'source': 'https://example.org/source',
-            'notice': 'https://example.org/notice'
-          },
-        ],
-      });
-      final bundle = _HostAssets({'assets/credits/custom.json': fixture});
+      final bundle = _HostAssets({'assets/credits/custom.json': catalog});
       final opened = <Uri>[];
       var openSucceeds = true;
       String? copied;
@@ -125,14 +221,14 @@ void main() {
         ),
       );
       expect(bundle.catalogRequests, ['assets/credits/custom.json']);
-      final openCode = find.widgetWithText(Card, '样例终端');
+      final openCode = find.widgetWithText(Card, 'OpenCode 工具拟人');
       await _tapVisible(
         tester,
         find.descendant(of: openCode, matching: find.text('原作')),
       );
       expect(
         opened.single,
-        Uri.parse('https://example.org/source'),
+        Uri.parse('https://www.bilibili.com/opus/1233069202138464289'),
       );
       expect(find.byType(AlertDialog), findsNothing);
 
@@ -142,7 +238,7 @@ void main() {
         find.descendant(of: openCode, matching: find.text('作者声明')),
       );
       final url = opened.last.toString();
-      expect(url, 'https://example.org/notice');
+      expect(url, 'https://www.bilibili.com/video/BV1bARXBYEZz/');
       expect(find.widgetWithText(SelectableText, url), findsOneWidget);
       await _tapVisible(tester, find.text('复制链接'));
       expect(copied, url);
@@ -218,17 +314,18 @@ void main() {
       await tester.runAsync(() => _waitFor(tester, contents));
       expect(contents, findsOneWidget);
       expect(bundle.licenseRequests, contains('$_packageLicensePath$file'));
-      await tester.pageBack();
+      await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
     }
   });
 
   testWidgets(
-    'a missing catalog leaves software licenses readable',
+    'a missing catalog leaves software licenses and verified OpenCode credits readable',
     (tester) async {
       await _openNotices(tester, _HostAssets({}));
       expect(find.text('无法读取随包模型图鉴资料。'), findsOneWidget);
       expect(find.text('Flutter 组件许可'), findsOneWidget);
+      expect(find.text('OpenCode 工具拟人'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -277,6 +374,9 @@ Future<void> _openNotices(
     DefaultAssetBundle(
       bundle: bundle,
       child: MaterialApp(
+        locale: const Locale('zh', 'CN'),
+        supportedLocales: cloverSupportedLocales,
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
         theme: theme,
         home: page,
         builder: (context, child) => MediaQuery(
@@ -288,6 +388,7 @@ Future<void> _openNotices(
       ),
     ),
   );
+  await tester.pumpAndSettle();
   await _tapVisible(tester, find.text('版权、素材与许可'));
 }
 

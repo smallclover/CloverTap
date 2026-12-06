@@ -1,3 +1,4 @@
+import 'mobile_copy.dart';
 import 'package:flutter/services.dart';
 
 import 'monitor.dart';
@@ -188,20 +189,20 @@ class AndroidFollowNotices implements FollowNotices {
     'confirmedRunning': confirmedRunning,
     'followedCount': followedCount,
     'toolWatch': target.isTool,
-    'title': '三叶窗 · 实时关注',
+    'title': MobileCopy.clovertapLiveUpdates.current,
     'body': switch (status) {
-      TaskStatus.running when confirmedRunning => '电脑刚确认本轮仍在运行，点按查看。',
-      TaskStatus.completed => '最近同步的轮次已完成，点按查看。',
-      TaskStatus.failed => '最近同步的轮次失败，点按查看。',
-      TaskStatus.interrupted => '最近同步的轮次已中断，点按查看。',
-      _ => '正在关注 · 等待电脑确认本轮结果',
+      TaskStatus.running when confirmedRunning => MobileCopy.noticeTurnRunning.current,
+      TaskStatus.completed => MobileCopy.noticeTurnCompleted.current,
+      TaskStatus.failed => MobileCopy.noticeTurnFailed.current,
+      TaskStatus.interrupted => MobileCopy.noticeTurnInterrupted.current,
+      _ => MobileCopy.noticeTurnUnconfirmed.current,
     },
   });
 
   @override
   Future<NoticeCapabilities> showCompleted(NoticeTarget target) => _capability(
     'showCompleted',
-    {...target.toJson(), 'title': '三叶窗 · 有一轮已完成', 'body': '点按查看相应会话的结果。'},
+    {...target.toJson(), 'title': MobileCopy.clovertapTurnCompleted.current, 'body': MobileCopy.openCompletedTurn.current},
   );
 
   @override

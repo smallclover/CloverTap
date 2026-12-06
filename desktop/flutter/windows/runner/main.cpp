@@ -39,7 +39,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   bool pair = false;
   for (int i=1; i<count; ++i) {
     if (wcscmp(argv[i], L"--state-dir")==0 && i+1<count) state=argv[++i];
-    else if (wcscmp(argv[i],L"--pair-remote")==0) pair=true;
+    else if (wcscmp(argv[i],L"--pair")==0 || wcscmp(argv[i],L"--pair-remote")==0) pair=true;
   }
   LocalFree(argv);
   auto key=std::filesystem::absolute(state).lexically_normal().wstring();
@@ -69,7 +69,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   FlutterWindow window(project, state);
   Win32Window::Point origin(64, 48);
   Win32Window::Size size(1120, 760);
-  if (!window.Create(L"三叶窗 · CloverTap", origin, size)) {
+  if (!window.Create(L"CloverTap", origin, size)) {
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);

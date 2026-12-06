@@ -125,7 +125,7 @@ try {
     Write-Output 'Verified add via Windows folder picker, staged remove, atomic share settings and restart with zero shares.'
     Click $window '收起到托盘'
     Until { -not [CloverDesktopSmoke]::IsWindowVisible($window) } 'Tray action failed.' | Out-Null
-    $again = Start-Process -FilePath $exe -ArgumentList ($launchArgs + '--pair-remote') -PassThru
+    $again = Start-Process -FilePath $exe -ArgumentList ($launchArgs + '--pair') -PassThru
     if (!$again.WaitForExit(7000)) { throw 'Duplicate manager did not exit.' }
     Until { [CloverDesktopSmoke]::IsWindowVisible($window) } 'Existing manager did not restore.' | Out-Null
     $qr = Until {
@@ -133,7 +133,7 @@ try {
         foreach ($child in $family) {
             $next = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($child.ProcessId)")
             foreach ($item in $next) {
-                $h = [CloverDesktopSmoke]::Window($item.ProcessId, '三叶窗 · 远程手机配对')
+                $h = [CloverDesktopSmoke]::Window($item.ProcessId, '三叶窗 · 配对手机')
                 if ($h.ToInt64()) { return $h }
             }
         }

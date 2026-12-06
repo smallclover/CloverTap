@@ -1,17 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'src/clover_text.dart';
+
 class AppIconSetting extends StatefulWidget {
   const AppIconSetting({
     super.key,
     required this.channel,
     required this.scope,
     this.onChanged,
+    this.previewAssetPrefix,
   });
 
   final MethodChannel channel;
+
+  /// Localized description of the host surfaces that use the selected icon.
   final String scope;
   final ValueChanged<bool>? onChanged;
+  final String? previewAssetPrefix;
 
   @override
   State<AppIconSetting> createState() => _AppIconSettingState();
@@ -45,8 +51,8 @@ class _AppIconSettingState extends State<AppIconSetting> {
   Widget _preview(bool dark, double size) => ClipRRect(
     borderRadius: BorderRadius.circular(size * .18),
     child: Image.asset(
-      'assets/icons/${dark ? 'black' : 'white'}.png',
-      package: 'clovertap_about',
+      "${widget.previewAssetPrefix ?? 'assets/icons/'}${dark ? 'black' : 'white'}.png",
+      package: widget.previewAssetPrefix == null ? 'clovertap_about' : null,
       width: size,
       height: size,
       excludeFromSemantics: true,
@@ -63,12 +69,14 @@ class _AppIconSettingState extends State<AppIconSetting> {
     final selected = await showDialog<bool>(
       context: context,
       builder: (context) => SimpleDialog(
-        title: const Text('应用图标'),
+        title: Text(CloverText.icon.of(context)),
         children: [
           for (final dark in [false, true])
             ListTile(
               leading: _preview(dark, 48),
-              title: Text(dark ? '黑底' : '白底'),
+              title: Text(
+                (dark ? CloverText.black : CloverText.white).of(context),
+              ),
               selected: dark == _dark,
               trailing: dark == _dark ? const Icon(Icons.check) : null,
               onTap: () => Navigator.pop(context, dark),
@@ -86,9 +94,9 @@ class _AppIconSettingState extends State<AppIconSetting> {
       }
     } on Exception {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('图标切换失败，请重试')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(CloverText.iconError.of(context))),
+        );
       }
       await _read();
     } finally {
@@ -101,11 +109,11 @@ class _AppIconSettingState extends State<AppIconSetting> {
     leading: _dark == null
         ? const Icon(Icons.apps_outlined)
         : _preview(_dark!, 40),
-    title: const Text('应用图标'),
+    title: Text(CloverText.icon.of(context)),
     subtitle: Text(
       _dark == null
-          ? (_busy ? '正在读取' : '无法读取，点按重试')
-          : '${_dark! ? '黑底' : '白底'} · ${widget.scope}',
+          ? (_busy ? CloverText.iconLoading : CloverText.iconRetry).of(context)
+          : '${(_dark! ? CloverText.black : CloverText.white).of(context)} · ${widget.scope}',
     ),
     trailing: const Icon(Icons.chevron_right),
     onTap: _busy ? null : _choose,

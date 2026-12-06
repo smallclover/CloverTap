@@ -1,7 +1,8 @@
 part of 'main.dart';
 
 class _RelayDialog extends StatefulWidget {
-  const _RelayDialog({required this.current});
+  const _RelayDialog({required this.current, required this.bridge});
+  final DesktopBridge bridge;
   final String current;
   @override
   State<_RelayDialog> createState() => _RelayDialogState();
@@ -10,12 +11,13 @@ class _RelayDialog extends StatefulWidget {
 class _RelayDialogState extends State<_RelayDialog> {
   late bool custom = widget.current.isNotEmpty;
   late String address = widget.current;
-  String? error;
+  bool invalidAddress = false;
+  String Function(DesktopStrings)? result;
+  bool testing = false;
 
-  void save() {
+  String? origin() {
     if (!custom) {
-      Navigator.pop(context, '');
-      return;
+      return '';
     }
     final value = address.trim();
     final url = Uri.tryParse(value);
@@ -30,15 +32,44 @@ class _RelayDialogState extends State<_RelayDialog> {
         InternetAddress.tryParse(url.host) != null ||
         url.port < 1 ||
         url.port > 65535) {
-      setState(() => error = '请输入 HTTPS 域名，可带端口');
-      return;
+      setState(() => invalidAddress = true);
+      return null;
     }
-    Navigator.pop(context, value);
+    return value;
+  }
+
+  void save() {
+    final value = origin();
+    if (value != null) Navigator.pop(context, value);
+  }
+
+  Future<void> testRelay() async {
+    final value = origin();
+    if (value == null) return;
+    setState(() {
+      testing = true;
+      invalidAddress = false;
+      result = null;
+    });
+    try {
+      final response = await widget.bridge.call('testRelay', {'url': value});
+      if (!mounted) return;
+      setState(
+        () => result = (l) => response is Json && response['ok'] == true
+            ? l.relayResponse(response['host'])
+            : l.relayFailed,
+      );
+    } catch (_) {
+      if (mounted) setState(() => result = (l) => l.relayTestFailed);
+    } finally {
+      if (mounted) setState(() => testing = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('远程中继'),
+    scrollable: true,
+    title: Text(l.relayTitle),
     content: SizedBox(
       width: 380,
       child: Column(
@@ -46,40 +77,60 @@ class _RelayDialogState extends State<_RelayDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SegmentedButton<bool>(
-            segments: const [
-              ButtonSegment(value: false, label: Text('Iroh 官方')),
-              ButtonSegment(value: true, label: Text('自建 Iroh')),
+            segments: [
+              ButtonSegment(value: false, label: Text(l.officialIroh)),
+              ButtonSegment(value: true, label: Text(l.customIroh)),
             ],
             selected: {custom},
-            onSelectionChanged: (s) => setState(() {
-              custom = s.first;
-              error = null;
-            }),
+            onSelectionChanged: testing
+                ? null
+                : (s) => setState(() {
+                    custom = s.first;
+                    invalidAddress = false;
+                    result = null;
+                  }),
           ),
           const SizedBox(height: 16),
           if (custom)
             TextFormField(
               initialValue: address,
               autofocus: true,
-              onChanged: (v) => address = v,
-              onFieldSubmitted: (_) => save(),
+              enabled: !testing,
+              onChanged: (v) => setState(() {
+                address = v;
+                invalidAddress = false;
+                result = null;
+              }),
+              onFieldSubmitted: (_) {
+                if (!testing) save();
+              },
               decoration: InputDecoration(
-                labelText: 'Iroh 中继地址',
+                labelText: l.relayAddress,
                 hintText: 'https://relay.example.com',
-                errorText: error,
+                errorMaxLines: 3,
+                errorText: invalidAddress ? l.httpsDomain : null,
               ),
             ),
           const SizedBox(height: 12),
-          const Text('保存后会重新连接。已绑定手机可在局域网刷新，或重新扫码获取新地址。'),
+          Text(l.relayReconnect),
+          if (result != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(result!(l), key: const ValueKey('relayTestResult')),
+            ),
         ],
       ),
     ),
     actions: [
       TextButton(
         onPressed: () => Navigator.pop(context),
-        child: const Text('取消'),
+        child: Text(l.cancel),
       ),
-      FilledButton(onPressed: save, child: const Text('保存')),
+      OutlinedButton(
+        onPressed: testing ? null : testRelay,
+        child: Text(testing ? l.testing : l.testConnection),
+      ),
+      FilledButton(onPressed: testing ? null : save, child: Text(l.save)),
     ],
   );
 }
@@ -99,41 +150,43 @@ final _toolEntryStyle =
       ),
     );
 
-String toolName(String? id) => switch (id) {
-  'codex' => 'Codex',
-  'opencode' => 'OpenCode',
-  'deepseek-harness' => 'DeepSeek Harness',
-  'claude-code' || 'claudecode' => 'Claude Code',
-  _ => id ?? '未知工具',
-};
-String stateName(dynamic state) => switch (state) {
-  'ready' => '可用',
-  'empty' => '暂无会话',
-  'unavailable' => '暂不可用',
-  'auth' => '认证失败',
-  'indexing' => '读取中',
-  'disabled' => '已停用',
-  _ => '等待检测',
-};
+extension _ToolNames on DesktopStrings {
+  String toolName(String? id) => switch (id) {
+    'codex' => 'Codex',
+    'opencode' => 'OpenCode',
+    'deepseek-harness' => 'DeepSeek Harness',
+    'claude-code' || 'claudecode' => 'Claude Code',
+    _ => id ?? unknownTool,
+  };
+  String stateName(dynamic state) => switch (state) {
+    'ready' => ready,
+    'empty' => empty,
+    'unavailable' => unavailable,
+    'auth' => authFailed,
+    'indexing' => indexing,
+    'disabled' => disabled,
+    _ => pending,
+  };
+}
 
 extension Management on _Desk {
   String toolSource(Json tool) =>
       (tool['url'] ??
               tool['home'] ??
               switch (tool['id']) {
-                'opencode' => '本机 OpenCode API',
-                'deepseek-harness' => '本机 DeepSeek Harness 数据目录',
-                'codex' => '本机 Codex 数据目录',
-                _ => '本机数据源',
+                'opencode' => l.localOpenCode,
+                'deepseek-harness' => l.localDeepSeek,
+                'codex' => l.localCodex,
+                _ => l.localSource,
               })
           .toString();
 
   String toolScope(Json tool) => tool['projectIds'] is List
-      ? '共享 ${(tool['projectIds'] as List).length} 个项目或工作区'
-      : '沿用共享项目范围';
+      ? l.scopeCount((tool['projectIds'] as List).length)
+      : l.inheritScope;
 
   Widget toolGrid(BuildContext c) {
-    if (tools.isEmpty) return boxText('尚未添加工具。');
+    if (tools.isEmpty) return boxText(l.noTools);
     return LayoutBuilder(
       builder: (ctx, box) {
         final width = box.maxWidth > 620
@@ -180,8 +233,8 @@ extension Management on _Desk {
                                   toolLabel(id, size: 18),
                                   Text(
                                     enabled
-                                        ? '已启用 · ${stateName(status)}'
-                                        : '已停用',
+                                        ? l.enabledStatus(l.stateName(status))
+                                        : l.disabled,
                                   ),
                                   Text(
                                     toolSource(t),
@@ -195,7 +248,7 @@ extension Management on _Desk {
                             if (canEdit)
                               TextButton(
                                 onPressed: () => editTool(c, original: t),
-                                child: const Text('配置'),
+                                child: Text(l.configure),
                               ),
                           ],
                         ),
@@ -218,7 +271,7 @@ extension Management on _Desk {
       const SizedBox(width: 7),
       Flexible(
         child: Text(
-          toolName(id),
+          l.toolName(id),
           style: TextStyle(fontSize: size, fontWeight: FontWeight.w700),
         ),
       ),
@@ -231,13 +284,13 @@ extension Management on _Desk {
       child: FilledButton.icon(
         onPressed: canEdit ? () => editTool(c) : null,
         icon: const Icon(Icons.add),
-        label: const Text('添加工具'),
+        label: Text(l.addTool),
       ),
     ),
     if (tools.isEmpty)
       Padding(
         padding: const EdgeInsets.only(top: 14),
-        child: boxText('添加工具后，可以选择要共享的项目或工作区。'),
+        child: boxText(l.afterAdd),
       ),
     for (final t in tools)
       Padding(
@@ -263,8 +316,12 @@ extension Management on _Desk {
                       ),
                       Text(
                         t['enabled'] == true
-                            ? '已启用 · ${stateName((device['sourceStatus'] as Json?)?[t['id']])}'
-                            : '已停用',
+                            ? l.enabledStatus(
+                                l.stateName(
+                                  (device['sourceStatus'] as Json?)?[t['id']],
+                                ),
+                              )
+                            : l.disabled,
                       ),
                       Text(
                         toolScope(t),
@@ -275,11 +332,11 @@ extension Management on _Desk {
                 ),
                 TextButton(
                   onPressed: canEdit ? () => editTool(c, original: t) : null,
-                  child: const Text('配置'),
+                  child: Text(l.configure),
                 ),
                 TextButton(
                   onPressed: canEdit ? () => testTool(t) : null,
-                  child: const Text('测试连接'),
+                  child: Text(l.testConnection),
                 ),
                 TextButton(
                   onPressed: canEdit
@@ -293,17 +350,17 @@ extension Management on _Desk {
                               .toList(),
                         )
                       : null,
-                  child: Text(t['enabled'] == true ? '停用' : '启用'),
+                  child: Text(t['enabled'] == true ? l.disable : l.enable),
                 ),
                 IconButton(
-                  tooltip: '移除 ${toolName(t['id'])}',
+                  tooltip: l.removeTool(l.toolName(t['id'])),
                   icon: const Icon(Icons.delete_outline),
                   onPressed: canEdit
                       ? () async {
                           if (await confirm(
                             c,
-                            '移除 ${toolName(t['id'])}？',
-                            '手机将停止显示这个工具。',
+                            (l) => l.removeToolQuestion(l.toolName(t['id'])),
+                            (l) => l.removeToolBody,
                           )) {
                             await saveTools(
                               tools.where((a) => a['id'] != t['id']).toList(),
@@ -318,14 +375,16 @@ extension Management on _Desk {
         ),
       ),
     group(
-      '共享项目',
+      l.sharedProjects,
       action: TextButton.icon(
-        onPressed: canEdit ? () => action('addProject') : null,
+        onPressed: canEdit
+            ? () => action('addProject', {'title': l.sharedFolderTitle})
+            : null,
         icon: const Icon(Icons.create_new_folder_outlined),
-        label: const Text('添加目录'),
+        label: Text(l.addFolder),
       ),
     ),
-    if (roots.isEmpty) boxText('还没有共享目录。选择项目后，手机可以查看其中的会话。'),
+    if (roots.isEmpty) boxText(l.noFolders),
     for (final p in roots)
       Card(
         child: ListTile(
@@ -336,11 +395,11 @@ extension Management on _Desk {
           ),
           subtitle: Text(p),
           trailing: IconButton(
-            tooltip: '移除共享目录',
+            tooltip: l.removeFolder,
             icon: const Icon(Icons.remove_circle_outline),
             onPressed: canEdit
                 ? () async {
-                    if (await confirm(c, '停止共享这个目录？', p))
+                    if (await confirm(c, (l) => l.stopSharing, (_) => p))
                       await action('removeProject', {'path': p});
                   }
                 : null,
@@ -350,26 +409,30 @@ extension Management on _Desk {
   ];
   Future<bool> confirm(
     BuildContext c,
-    String title,
-    String message, {
-    String accept = '确认',
+    String Function(DesktopStrings) title,
+    String Function(DesktopStrings) message, {
+    String Function(DesktopStrings)? accept,
   }) async =>
       await showDialog<bool>(
         context: c,
-        builder: (ctx) => AlertDialog(
-          title: Text(title),
-          content: Text(message),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(accept),
-            ),
-          ],
-        ),
+        builder: (ctx) {
+          final l = DesktopStrings(Localizations.localeOf(ctx));
+          return AlertDialog(
+            scrollable: true,
+            title: Text(title(l)),
+            content: Text(message(l)),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(l.cancel),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(accept?.call(l) ?? l.confirm),
+              ),
+            ],
+          );
+        },
       ) ??
       false;
   Future<void> saveTools(List<Json> updated, {Json? auth}) => action('tools', {
@@ -384,9 +447,9 @@ extension Management on _Desk {
         'url': t['url'],
         'home': t['home'],
       });
-      announce('${toolName(t['id'])} · ${stateName(status)}');
+      announce('${l.toolName(t['id'])} · ${l.stateName(status)}');
     } catch (e) {
-      announce(clean(e));
+      announce(l.diagnostic(clean(e)));
     }
   }
 
@@ -415,9 +478,47 @@ extension Management on _Desk {
     }
   }
 
+  String languageName(String value) => switch (value) {
+    'zh' => '简体中文',
+    'en' => 'English',
+    'ja' => '日本語',
+    _ => l.system,
+  };
+
   List<Widget> settingsPage(BuildContext c) => [
+    Card(
+      child: ListTile(
+        key: const ValueKey('desktopLanguage'),
+        leading: const Icon(Icons.language),
+        title: Text(l.language),
+        subtitle: Text(languageName(preference)),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: savingLanguage
+            ? null
+            : () async {
+                final next = await showDialog<String>(
+                  context: c,
+                  builder: (ctx) => SimpleDialog(
+                    title: Text(l.language),
+                    children: [
+                      for (final value in const ['system', 'zh', 'en', 'ja'])
+                        ListTile(
+                          title: Text(languageName(value)),
+                          selected: preference == value,
+                          trailing: preference == value
+                              ? const Icon(Icons.check)
+                              : null,
+                          onTap: () => Navigator.pop(ctx, value),
+                        ),
+                    ],
+                  ),
+                );
+                if (next != null && mounted) await chooseLanguage(next);
+              },
+      ),
+    ),
     ...phoneSettings(c),
-    group('外观'),
+    group(l.appearance),
     Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -426,18 +527,18 @@ extension Management on _Desk {
           runSpacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            const Text('界面主题'),
+            Text(l.theme),
             SegmentedButton<bool>(
-              segments: const [
+              segments: [
                 ButtonSegment(
                   value: false,
                   icon: Icon(Icons.eco_outlined),
-                  label: Text('萌主题'),
+                  label: Text(l.playful),
                 ),
                 ButtonSegment(
                   value: true,
                   icon: Icon(Icons.contrast),
-                  label: Text('极简黑白'),
+                  label: Text(l.minimal),
                 ),
               ],
               selected: {minimal},
@@ -447,7 +548,7 @@ extension Management on _Desk {
                   await bridge.call('theme', {'minimal': next});
                   update(() => minimal = next);
                 } catch (e) {
-                  announce(clean(e));
+                  announce(l.diagnostic(clean(e)));
                 }
               },
             ),
@@ -459,77 +560,60 @@ extension Management on _Desk {
     Card(
       child: AppIconSetting(
         channel: channel,
-        scope: '窗口、系统托盘和品牌区',
+        scope: l.iconScope,
         onChanged: (value) {
           if (value != darkIcon) update(() => darkIcon = value);
         },
       ),
     ),
-    group('连接与服务'),
+    group(l.connections),
     Card(
       child: Column(
         children: [
           ListTile(
             leading: const Icon(Icons.lan_outlined),
-            title: const Text('同一网络连接'),
+            title: Text(l.lan),
             subtitle: Text(
-              '${networkLabel(rows(info['adapters']).where((a) => a['ip'] == info['ip']).firstOrNull ?? {'ip': info['ip']})}\n'
-              '手机和电脑连接同一路由器时使用。通常沿用当前选择，有多个网络或连不上时再调整。',
+              lanAddresses.isEmpty
+                  ? l.noLanAddress
+                  : lanAddresses.join('  ·  '),
+            ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.alt_route),
+            title: Text(l.remote),
+            subtitle: Text(remoteStatus),
+          ),
+          ListTile(
+            leading: const Icon(Icons.tune),
+            title: Text(l.relaySettings),
+            subtitle: Text(
+              "${modelField(info['relayUrl']) ?? l.defaultRelay}\n"
+              "${l.relayExplanation}",
             ),
             trailing: const Icon(Icons.chevron_right),
             onTap: canEdit
                 ? () async {
-                    final picked = await showDialog<Json>(
+                    final url = await showDialog<String>(
                       context: c,
-                      builder: (ctx) => SimpleDialog(
-                        title: const Text('选择同一网络连接'),
-                        children: [
-                          for (final a in rows(info['adapters']))
-                            SimpleDialogOption(
-                              onPressed: () => Navigator.pop(ctx, a),
-                              child: Text(
-                                '${a['ip'] == info['ip'] ? '当前 · ' : ''}${networkLabel(a)}',
-                              ),
-                            ),
-                        ],
+                      builder: (_) => _RelayDialog(
+                        bridge: bridge,
+                        current: modelField(info['relayUrl']) ?? '',
                       ),
                     );
-                    if (picked != null)
-                      await action('lan', {'ip': picked['ip']});
+                    if (url != null) await action('relay', {'url': url});
                   }
                 : null,
-          ),
-          ExpansionTile(
-            leading: const Icon(Icons.tune),
-            title: const Text('高级连接设置'),
-            children: [
-              ListTile(
-                leading: const Icon(Icons.alt_route),
-                title: const Text('远程中继'),
-                subtitle: Text(modelField(info['relayUrl']) ?? 'Iroh 官方中继（默认）'),
-                onTap: canEdit
-                    ? () async {
-                        final url = await showDialog<String>(
-                          context: c,
-                          builder: (_) => _RelayDialog(
-                            current: modelField(info['relayUrl']) ?? '',
-                          ),
-                        );
-                        if (url != null) await action('relay', {'url': url});
-                      }
-                    : null,
-              ),
-            ],
           ),
         ],
       ),
     ),
-    group('关于'),
+    group(l.about),
     Card(
       child: ListTile(
         leading: const Icon(Icons.info_outline),
-        title: const Text('关于三叶窗'),
-        subtitle: const Text('版本 $_desktopVersion · 作者、版权与开源许可'),
+        title: Text(l.aboutApp),
+        subtitle: Text(l.aboutVersion(_desktopVersion)),
         trailing: const Icon(Icons.chevron_right),
         onTap: () => nav.currentState!.push(
           MaterialPageRoute(
@@ -550,9 +634,9 @@ extension Management on _Desk {
       alignment: Alignment.centerLeft,
       child: TextButton.icon(
         icon: const Icon(Icons.exit_to_app),
-        label: const Text('退出三叶窗'),
+        label: Text(l.exitApp),
         onPressed: () async {
-          if (await confirm(c, '退出三叶窗？', '此电脑的监控服务会停止。')) {
+          if (await confirm(c, (l) => l.exitQuestion, (l) => l.exitBody)) {
             timer?.cancel();
             await bridge.close();
             await channel.invokeMethod('exit');
@@ -566,7 +650,7 @@ extension Management on _Desk {
     nav.currentState!.push(
       MaterialPageRoute(
         builder: (ctx) => Scaffold(
-          appBar: AppBar(title: const Text('Windows 第三方许可')),
+          appBar: AppBar(title: Text(l.notices)),
           body: FutureBuilder<List<File>>(
             future: () async {
               final files = <File>[];
@@ -585,14 +669,16 @@ extension Management on _Desk {
               return files..sort((a, b) => a.path.compareTo(b.path));
             }(),
             builder: (ctx, snapshot) {
+              if (snapshot.hasError)
+                return Center(child: Text(l.licenseFailed));
               if (!snapshot.hasData)
                 return const Center(child: CircularProgressIndicator());
               return ListView(
                 children: [
                   ListTile(
-                    title: const Text('Flutter 与 Dart 依赖'),
+                    title: Text(l.dependencies),
                     onTap: () =>
-                        showLicensePage(context: ctx, applicationName: '三叶窗'),
+                        showLicensePage(context: ctx, applicationName: l.brand),
                   ),
                   for (final f in snapshot.data!)
                     ListTile(
@@ -609,7 +695,9 @@ extension Management on _Desk {
                                 padding: const EdgeInsets.all(20),
                                 child: SelectableText(
                                   data.data ??
-                                      (data.hasError ? '无法读取该许可文件。' : '正在读取…'),
+                                      (data.hasError
+                                          ? l.licenseFailed
+                                          : l.loading),
                                 ),
                               ),
                             ),
@@ -623,147 +711,6 @@ extension Management on _Desk {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _FollowupPairingDialog extends StatefulWidget {
-  const _FollowupPairingDialog({
-    required this.bridge,
-    required this.phoneId,
-    required this.name,
-  });
-
-  final DesktopBridge bridge;
-  final String phoneId, name;
-
-  @override
-  State<_FollowupPairingDialog> createState() => _FollowupPairingDialogState();
-}
-
-class _FollowupPairingDialogState extends State<_FollowupPairingDialog> {
-  String? _code, _message;
-  DateTime? _expiresAt;
-  Timer? _expiry;
-  bool _loading = false;
-
-  Future<void> _generate() async {
-    _expiry?.cancel();
-    setState(() {
-      _loading = true;
-      _code = null;
-      _expiresAt = null;
-      _message = null;
-    });
-    final Json? result;
-    try {
-      result =
-          await widget.bridge.call('createFollowupPairingCode', {
-                'phoneId': widget.phoneId,
-              })
-              as Json?;
-    } catch (_) {
-      if (mounted) _finish('无法生成授权码，请确认本机服务已启动后重试。');
-      return;
-    }
-    if (!mounted) return;
-    final code = result?['code'];
-    final rawExpiry = result?['expiresAt'];
-    final expiresAt = rawExpiry is String ? DateTime.tryParse(rawExpiry) : null;
-    if (code is! String ||
-        !RegExp(r'^[0-9]{6}$').hasMatch(code) ||
-        expiresAt == null) {
-      _finish(switch (result?['error']) {
-        'no_paired_device' => '这份手机绑定已不存在。',
-        'followup_unavailable' => '请先启用 Codex 并共享至少一个项目。',
-        'service_not_ready' => '请先启动本机服务。',
-        'request_timeout' => '生成授权码超时，请重试。',
-        _ => '无法生成授权码，请重试。',
-      });
-      return;
-    }
-    final remaining = expiresAt.difference(DateTime.now());
-    if (remaining <= Duration.zero) {
-      _finish('授权码已过期，请重新生成。');
-      return;
-    }
-    setState(() {
-      _loading = false;
-      _code = code;
-      _expiresAt = expiresAt.toLocal();
-    });
-    _expiry = Timer(remaining, () {
-      setState(() {
-        _code = null;
-        _expiresAt = null;
-        _message = '授权码已过期，请重新生成。';
-      });
-    });
-  }
-
-  void _finish(String message) => setState(() {
-    _loading = false;
-    _message = message;
-  });
-
-  @override
-  void dispose() {
-    _expiry?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final code = _code, expiresAt = _expiresAt, message = _message;
-    final expiryTime = expiresAt == null
-        ? null
-        : MaterialLocalizations.of(context).formatTimeOfDay(
-            TimeOfDay.fromDateTime(expiresAt),
-            alwaysUse24HourFormat: true,
-          );
-    return AlertDialog(
-      title: Text('授权 ${widget.name} 提交任务'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              '输入六位码后，这台手机可通过同一网络或 USB 向原 Codex 会话提交任务，并沿用该会话的工具权限。纯文字追问权限可在手机菜单中单独设置。',
-            ),
-            const SizedBox(height: 8),
-            const Text('手机通过局域网或 USB 连接这台电脑后，在 Codex 会话中点「输入授权码」。'),
-            const SizedBox(height: 8),
-            const Text('授权码绑定到这份配对，五分钟内可用一次。'),
-            if (_loading) ...[
-              const SizedBox(height: 16),
-              const Text('正在生成授权码…'),
-            ],
-            if (code != null && expiryTime != null) ...[
-              const SizedBox(height: 16),
-              SelectableText(
-                code,
-                style: Theme.of(context).textTheme.headlineLarge,
-              ),
-              Text('有效至 $expiryTime（本机时间）'),
-            ],
-            if (message != null) ...[
-              const SizedBox(height: 16),
-              Semantics(liveRegion: true, child: Text(message)),
-            ],
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('关闭'),
-        ),
-        FilledButton(
-          onPressed: _loading ? null : _generate,
-          child: Text(code == null ? '生成授权码' : '重新生成'),
-        ),
-      ],
     );
   }
 }

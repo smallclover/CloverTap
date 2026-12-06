@@ -27,7 +27,7 @@ class _SetupState extends State<ToolSetup> {
   Json? chosen, original, preview;
   int step = 0;
   bool working = false, credentials = false, scopeInitialized = false;
-  String? problem;
+  String Function(DesktopStrings)? problem;
   Set<String> selected = {};
   final location = TextEditingController(),
       user = TextEditingController(text: 'opencode'),
@@ -98,7 +98,7 @@ class _SetupState extends State<ToolSetup> {
       }
       if (mounted) setState(() => catalog = map.values.toList());
     } catch (e) {
-      if (mounted) setState(() => problem = '自动发现暂时不可用，可以手动选择来源。');
+      if (mounted) setState(() => problem = (l) => l.discoverFailed);
     } finally {
       if (mounted) {
         setState(() => working = false);
@@ -128,11 +128,11 @@ class _SetupState extends State<ToolSetup> {
     });
   }
 
-  String? validation() {
+  String Function(DesktopStrings)? validation() {
     final v = location.text.trim();
     if (!api) {
       if (v.isNotEmpty && !RegExp(r'^[A-Za-z]:[\\/]').hasMatch(v))
-        return '请输入本机绝对目录，或留空使用默认位置。';
+        return (l) => l.absoluteFolder;
       return null;
     }
     final u = Uri.tryParse(v);
@@ -145,7 +145,7 @@ class _SetupState extends State<ToolSetup> {
         (u.path.isNotEmpty && u.path != '/') ||
         u.port < 1 ||
         u.port > 65535)
-      return '请输入本机回环 HTTP 地址，例如 http://127.0.0.1:4096。';
+      return (l) => l.loopbackAddress;
     return null;
   }
 
@@ -199,7 +199,11 @@ class _SetupState extends State<ToolSetup> {
       });
     } catch (e) {
       if (mounted)
-        setState(() => problem = e.toString().replaceFirst('Bad state: ', ''));
+        setState(
+          () =>
+              problem = (l) =>
+                  l.diagnostic(e.toString().replaceFirst('Bad state: ', '')),
+        );
     } finally {
       if (mounted) setState(() => working = false);
     }
@@ -220,7 +224,11 @@ class _SetupState extends State<ToolSetup> {
       if (mounted) Navigator.pop(context, updated);
     } catch (e) {
       if (mounted)
-        setState(() => problem = e.toString().replaceFirst('Bad state: ', ''));
+        setState(
+          () =>
+              problem = (l) =>
+                  l.diagnostic(e.toString().replaceFirst('Bad state: ', '')),
+        );
     } finally {
       if (mounted) setState(() => working = false);
     }
@@ -233,16 +241,16 @@ class _SetupState extends State<ToolSetup> {
         leading: Icon(
           source['kind'] == 'api' ? Icons.lan_outlined : Icons.folder_outlined,
         ),
-        title: Text(source['name'] ?? toolName(source['id'])),
+        title: Text(source['name'] ?? l.toolName(source['id'])),
         subtitle: Text(
           [
             switch (source['status']) {
-              'found' => '本机已发现',
-              'missing' => '默认位置未发现',
-              'manual' => '可手动配置',
-              _ => '可手动配置',
+              'found' => l.found,
+              'missing' => l.missing,
+              'manual' => l.manual,
+              _ => l.manual,
             },
-            if (widget.configured.any((t) => t['id'] == source['id'])) '已添加',
+            if (widget.configured.any((t) => t['id'] == source['id'])) l.added,
           ].join(' · '),
         ),
         trailing: const Icon(Icons.chevron_right),
@@ -256,7 +264,7 @@ class _SetupState extends State<ToolSetup> {
     final projectCount = known.where((p) => p['kind'] != 'ungrouped').length;
     return [
       Text(
-        chosen!['name'] ?? toolName(id),
+        chosen!['name'] ?? l.toolName(id),
         style: Theme.of(context).textTheme.titleLarge,
       ),
       const SizedBox(height: 14),
@@ -265,27 +273,39 @@ class _SetupState extends State<ToolSetup> {
         controller: location,
         onChanged: (_) => changed(),
         decoration: InputDecoration(
-          labelText: api ? '本机 API 地址' : '数据目录（可选）',
+          labelText: api ? l.apiAddress : l.optionalFolder,
           hintText: defaultPath.isEmpty || original?['home'] != null
-              ? '默认数据目录'
+              ? l.defaultFolder
               : defaultPath,
+          helperMaxLines: 4,
           helperText: api
-              ? '仅连接本机回环 HTTP 地址。'
+              ? l.loopbackHint
               : (defaultPath.isEmpty || original?['home'] != null
-                    ? '留空使用工具的默认位置。'
-                    : '默认位置：$defaultPath'),
+                    ? l.defaultHint
+                    : l.defaultLocation(defaultPath)),
           suffixIcon: api
               ? null
               : IconButton(
-                  tooltip: '浏览数据目录',
+                  tooltip: l.browseFolder,
                   icon: const Icon(Icons.folder_open),
                   onPressed: working
                       ? null
                       : () async {
-                          final path = await widget.bridge.call('pickHome');
-                          if (path is String && mounted) {
-                            location.text = path;
-                            changed();
+                          try {
+                            final path = await widget.bridge.call('pickHome', {
+                              'title': l.toolFolderTitle,
+                            });
+                            if (path is String && mounted) {
+                              location.text = path;
+                              changed();
+                            }
+                          } catch (e) {
+                            if (mounted)
+                              setState(
+                                () => problem = (l) => l.diagnostic(
+                                  e.toString().replaceFirst('Bad state: ', ''),
+                                ),
+                              );
                           }
                         },
                 ),
@@ -294,7 +314,7 @@ class _SetupState extends State<ToolSetup> {
       if (api) ...[
         CheckboxListTile(
           contentPadding: EdgeInsets.zero,
-          title: const Text('设置本机认证'),
+          title: Text(l.authentication),
           value: credentials,
           onChanged: working
               ? null
@@ -307,14 +327,14 @@ class _SetupState extends State<ToolSetup> {
           TextField(
             enabled: !working,
             controller: user,
-            decoration: const InputDecoration(labelText: '用户名'),
+            decoration: InputDecoration(labelText: l.username),
             onChanged: (_) => changed(),
           ),
           TextField(
             enabled: !working,
             controller: password,
             obscureText: true,
-            decoration: const InputDecoration(labelText: '密码'),
+            decoration: InputDecoration(labelText: l.password),
             onChanged: (_) => changed(),
           ),
         ],
@@ -325,38 +345,42 @@ class _SetupState extends State<ToolSetup> {
         child: OutlinedButton.icon(
           onPressed: working ? null : inspect,
           icon: const Icon(Icons.search),
-          label: Text(preview == null ? '检测来源' : '重新检测'),
+          label: Text(preview == null ? l.checkSource : l.recheck),
         ),
       ),
       if (preview != null) ...[
         const Divider(height: 28),
         Text(
-          '${stateName(preview!['status'])} · $projectCount 个项目 · $count 个会话'
-          '${ungrouped == null ? '' : '（${ungrouped['sessionCount']} 个未分组）'}',
+          '${l.stateName(preview!['status'])} · ${l.projectCount(projectCount)} · ${l.sessionCount(count)}'
+          '${ungrouped == null ? '' : l.ungroupedCount(ungrouped['sessionCount'])}',
         ),
       ],
     ];
   }
 
   List<Widget> scopeView() => [
-    Text('选择允许 ${toolName(id)} 在手机上显示的项目。'),
+    Text(l.chooseScope(l.toolName(id))),
     if (projects.isEmpty)
-      const Padding(
-        padding: EdgeInsets.symmetric(vertical: 18),
-        child: Text('尚未发现项目。可以先保存工具，稍后添加共享目录并在这里勾选。'),
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 18),
+        child: Text(l.noProjects),
       ),
     for (final p in projects)
       CheckboxListTile(
         contentPadding: EdgeInsets.zero,
         controlAffinity: ListTileControlAffinity.leading,
         value: selected.contains(p['id']),
-        title: Text(p['name'] ?? p['root']),
+        title: Text(
+          p['kind'] == 'ungrouped' ? l.ungrouped : p['name'] ?? p['root'],
+        ),
         subtitle: Text(
           p['kind'] == 'ungrouped'
-              ? 'DeepSeek Harness 未归入工作区的会话'
+              ? l.ungroupedHelp
               : p['kind'] == 'workspace'
-              ? '${p['root']} · ${p['sessionCount']} 个会话'
-              : '${p['root']}${shared.contains(p['id']) ? ' · 已共享' : ''}',
+              ? '${p['root']} · ${l.sessionCount(p['sessionCount'])}'
+              : shared.contains(p['id'])
+              ? l.alreadyShared(p['root'])
+              : p['root'],
         ),
         onChanged: working
             ? null
@@ -366,13 +390,13 @@ class _SetupState extends State<ToolSetup> {
       ),
     if (projects.isNotEmpty)
       Text(
-        '已选择 ${selected.length} 个项目',
+        l.selectedCount(selected.length),
         style: Theme.of(context).textTheme.bodySmall,
       ),
   ];
   @override
   Widget build(BuildContext c) => AlertDialog(
-    title: Text(['选择工具', '预览来源', '共享项目'][step]),
+    title: Text([l.chooseTool, l.previewSource, l.sharedProjects][step]),
     content: SizedBox(
       width: 535,
       height: 400,
@@ -384,7 +408,7 @@ class _SetupState extends State<ToolSetup> {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Text(
-                problem!,
+                problem!(l),
                 style: TextStyle(color: Theme.of(c).colorScheme.error),
               ),
             ),
@@ -404,7 +428,7 @@ class _SetupState extends State<ToolSetup> {
     actions: [
       TextButton(
         onPressed: working ? null : () => Navigator.pop(c),
-        child: const Text('取消'),
+        child: Text(l.cancel),
       ),
       if (step > 0)
         TextButton(
@@ -414,22 +438,22 @@ class _SetupState extends State<ToolSetup> {
                   step--;
                   problem = null;
                 }),
-          child: const Text('上一步'),
+          child: Text(l.back),
         ),
       if (step == 0)
         TextButton(
           onPressed: working ? null : discover,
-          child: const Text('重新发现'),
+          child: Text(l.rediscover),
         ),
       if (step == 1)
         FilledButton(
           onPressed: working || preview == null
               ? null
               : () => setState(() => step = 2),
-          child: const Text('选择共享项目'),
+          child: Text(l.chooseProjects),
         ),
       if (step == 2)
-        FilledButton(onPressed: working ? null : save, child: const Text('保存')),
+        FilledButton(onPressed: working ? null : save, child: Text(l.save)),
     ],
   );
 }

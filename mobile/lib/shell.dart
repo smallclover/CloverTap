@@ -58,9 +58,9 @@ PreferredSizeWidget _previewBar(BuildContext context, DeviceBook book, {Widget? 
                 SizedBox(
                   width: 38,
                   child: IconButton(
-                    tooltip: '设置',
+                    tooltip: MobileCopy.settings.of(context),
                     padding: EdgeInsets.zero,
-                    onPressed: () => _openSettings(context),
+                    onPressed: () => _openSettings(context, book),
                     icon: const Icon(Icons.settings_outlined, size: 19),
                   ),
                 ),
@@ -129,8 +129,8 @@ class _ThemeSegments extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             for (final (choice, label) in [
-              (CloverTheme.moe, '萌主题'),
-              (CloverTheme.minimal, '极简'),
+              (CloverTheme.moe, MobileCopy.moe.of(context)),
+              (CloverTheme.minimal, MobileCopy.minimal.of(context)),
             ])
               _segment(context, choice, label),
           ],
@@ -159,7 +159,7 @@ class _ThemeSegments extends StatelessWidget {
           borderRadius: radius,
           onTap: book.loading || book.loadFailed
               ? null
-              : () => _showFailure(context, book.setTheme(choice), '主题保存失败'),
+              : () => _showFailure(context, book.setTheme(choice), MobileCopy.couldNotSaveTheme.of(context)),
           child: Container(
             constraints: const BoxConstraints(minHeight: 26),
             padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -204,7 +204,7 @@ Widget? _previewNav(
               flex: 8,
               child: _navButton(
                 context,
-                '设备',
+                MobileCopy.devices.of(context),
                 Icons.desktop_windows_outlined,
                 !gallery,
                 onHome,
@@ -215,7 +215,7 @@ Widget? _previewNav(
               flex: 8,
               child: _navButton(
                 context,
-                '角色图鉴',
+                MobileCopy.gallery.of(context),
                 Icons.collections_outlined,
                 gallery,
                 onGallery,
@@ -254,14 +254,14 @@ Widget _navButton(
             children: [
               Icon(icon, color: selected ? sk.accent : sk.muted, size: 17),
               const SizedBox(width: 7),
-              Text(
+              Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(
                 label,
                 style: TextStyle(
                   color: selected ? sk.accent : sk.muted,
                   fontSize: 13,
                   fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                 ),
-              ),
+              ))),
             ],
           ),
         ),
@@ -378,10 +378,10 @@ class _TaskStatusTag extends StatelessWidget {
     );
     return historical
         ? Tooltip(
-            message: '最近一次记录为运行中，本轮结果待确认。',
+            message: MobileCopy.lastRunningHelp.of(context),
             excludeFromSemantics: true,
             child: Semantics(
-              label: '运行中，上次同步记录，本轮结果待确认',
+              label: MobileCopy.lastRunningSemantics.of(context),
               excludeSemantics: true,
               child: badge,
             ),

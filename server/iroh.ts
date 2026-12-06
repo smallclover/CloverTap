@@ -10,7 +10,7 @@ export type LaunchIroh = (state: string, port: number, relay?: string) => ChildP
 
 const executable = fileURLToPath(new URL('../dist/clover-iroh.exe', import.meta.url));
 const supervisor = fileURLToPath(import.meta.url);
-const localAccess = 'USB 和局域网仍可使用。';
+const localAccess = '已配置的局域网入口仍可使用。';
 
 export const launchIroh: LaunchIroh = (state, port, relay) => spawn(process.execPath,
   [supervisor, state, String(port), ...(relay ? [relay] : [])], { windowsHide: true, stdio: 'pipe' });
@@ -59,9 +59,50 @@ export function superviseIroh(start: () => ChildProcessWithoutNullStreams) {
   });
 }
 
+// The official relay map bundled with the Iroh 1.6 transport.
+const officialRelays = ['aps1-1', 'euc1-1', 'use1-1', 'usw1-1']
+  .map(region => 'https://' + region + '.relay.n0.iroh.link/');
+
+export async function probeRelay(origins: string[]) {
+  const abort = new AbortController();
+  const check = (origin: string) => new Promise<string>((resolve, reject) => {
+    const https = new URL(origin);
+    if (https.protocol !== 'https:' || https.username || https.password || https.pathname !== '/' || https.search || https.hash) {
+      return reject(new Error('Invalid HTTPS relay origin'));
+    }
+    const url = new URL('/relay', https);
+    url.protocol = 'wss:';
+    const socket = new WebSocket(url, ['iroh-relay-v3', 'iroh-relay-v2']);
+    let settled = false;
+    const timer = setTimeout(() => finish(false), 5000);
+    const cancel = () => finish(false);
+    function finish(ok: boolean) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      abort.signal.removeEventListener('abort', cancel);
+      socket.close();
+      if (ok) resolve(https.hostname);
+      else reject(new Error('Iroh relay handshake failed'));
+    }
+    abort.signal.addEventListener('abort', cancel, { once: true });
+    socket.addEventListener('error', () => finish(false), { once: true });
+    socket.addEventListener('close', () => finish(false), { once: true });
+    socket.addEventListener('message', event => finish(
+      typeof event.data !== 'string' && /^iroh-relay-v[23]$/.test(socket.protocol)), { once: true });
+  });
+  try { return await Promise.any(origins.map(check)); }
+  finally { abort.abort(); }
+}
+
 if (import.meta.main ?? (process.argv[1] && path.resolve(process.argv[1]) === supervisor)) {
   const [, , state, port, relay] = process.argv;
-  superviseIroh(() => spawn(executable, ['serve', '--state-dir', state, '--port', port, ...(relay ? ['--relay', relay] : [])],
+  if (state === '--probe-relay') {
+    probeRelay(port ? [port] : officialRelays).then(
+      host => console.log(JSON.stringify({ ok: true, host })),
+      () => console.log(JSON.stringify({ ok: false })),
+    );
+  } else superviseIroh(() => spawn(executable, ['serve', '--state-dir', state, '--port', port, ...(relay ? ['--relay', relay] : [])],
     { windowsHide: true, stdio: 'pipe' }));
 }
 

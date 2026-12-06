@@ -134,7 +134,7 @@ try {
     }
     [void][DesktopWindowSmoke]::PostMessage($window,16,[IntPtr]::Zero,[IntPtr]::Zero)
     Await { ![DesktopWindowSmoke]::IsWindowVisible($window) } 'X did not hide the window.' | Out-Null
-    $next=Start-Process -FilePath $exe -ArgumentList ($params+'--pair-remote') -PassThru
+    $next=Start-Process -FilePath $exe -ArgumentList ($params+'--pair') -PassThru
     if(!$next.WaitForExit(7000)){throw 'Duplicate Flutter instance remained alive.'}
     Await { [DesktopWindowSmoke]::IsWindowVisible($window) } 'Duplicate launch did not restore the manager.' | Out-Null
     $pair=Await {
@@ -142,7 +142,7 @@ try {
         for($depth=0;$depth -lt 4;$depth++){
             $children=@(foreach($id in $parents){Get-CimInstance Win32_Process -Filter "ParentProcessId=$id"})
             foreach($child in $children){
-                $h=[DesktopWindowSmoke]::Find($child.ProcessId,'三叶窗 · 远程手机配对')
+                $h=[DesktopWindowSmoke]::Find($child.ProcessId,'三叶窗 · 配对手机')
                 if($h.ToInt64()){return $h}
             }
             $parents=@($children|ForEach-Object ProcessId)

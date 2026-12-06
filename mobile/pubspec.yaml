@@ -1,7 +1,7 @@
 name: agent_monitor
 description: Android session monitor with local Codex follow-ups.
 publish_to: none
-version: 0.4.23+34
+version: 0.4.30+41
 environment:
   sdk: '>=3.6.0 <4.0.0'
 
@@ -34,3 +34,4 @@ flutter:
   assets:
     - assets/models/
     - assets/tools/
+    - assets/branding/

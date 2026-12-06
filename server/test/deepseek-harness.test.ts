@@ -147,7 +147,7 @@ test('registered desktop groups replay historical workspace and ungrouped journa
   await write(['archived']);
   const records=[line('turn/start',1,{turn:17}),user(2,'public query'),answer(3,17,'public response'),
     line('turn/end',4,{turn:17,reason:{kind:'completed'}}),line('session/title',5,{title:'Initial title'}),
-    line('session/title',6,{title:'Renamed title'})];
+    line('session/title',6,{title:'新会话'})];
   await f.write('chat',offline,records,0); await f.write('blank',offline,[],3);
   await f.write('archived',offline,records); await f.write('sub',offline,records,4,false,{origin:'subagent',delegationDepth:1});
   await f.write('forged',stray,records); await f.write('out',stray,records);
@@ -159,9 +159,10 @@ test('registered desktop groups replay historical workspace and ungrouped journa
   const visible=adapter.list();
   assert.deepEqual(visible.map(r=>r.id).sort(),['blank','chat','out','unassigned-in-same-directory']);
   const chat=visible.find(r=>r.id==='chat')!;
-  assert.equal(chat.title,'Renamed title');assert.equal(chat.project,'Display project');
+  assert.equal(chat.title,'新会话');assert.equal(chat.titleKind,undefined);assert.equal(chat.project,'Display project');
   assert.equal(chat.updatedAt,new Date(start+20).toISOString());
   assert.equal(visible.find(r=>r.id==='blank')?.title,'新会话');
+  assert.equal(visible.find(r=>r.id==='blank')?.titleKind,'new');
   assert.equal(visible.find(r=>r.id==='out')?.projectId,HARNESS_UNGROUPED_ID);
   assert.deepEqual((await adapter.detail(chat.projectId,'chat'))?.turns[0].messages.map(m=>m.text),['public query','public response']);
   assert.equal(await adapter.detail(HARNESS_UNGROUPED_ID,'chat'),undefined);

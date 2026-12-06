@@ -1,14 +1,48 @@
 #include "flutter_window.h"
 
 #include <optional>
+#include <fstream>
+#include <string>
+#include <vector>
 #include <shellapi.h>
 #include "resource.h"
+#include "utils.h"
 
 #include "flutter/generated_plugin_registrant.h"
 
+namespace {
+bool IsPreference(const std::string& value) {
+  return value == "system" || value == "zh" || value == "en" || value == "ja";
+}
+
+flutter::EncodableList PreferredLanguages() {
+  ULONG count = 0, size = 0;
+  flutter::EncodableList result;
+  if (GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &count, nullptr, &size) && size) {
+    std::vector<wchar_t> tags(size);
+    if (GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &count, tags.data(), &size)) {
+      for (const wchar_t* tag = tags.data(); *tag; tag += wcslen(tag) + 1) {
+        result.emplace_back(Utf8FromUtf16(tag));
+      }
+    }
+  }
+  return result;
+}
+
+std::wstring WideLabel(const std::string& text) {
+  const int size = MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, nullptr, 0);
+  if (!size) return {};
+  std::wstring wide(size, wchar_t{});
+  MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, wide.data(), size);
+  wide.resize(size - 1);
+  return wide;
+}
+}  // namespace
+
 FlutterWindow::FlutterWindow(const flutter::DartProject& project,
                              const std::filesystem::path& state_dir)
-    : dark_icon_file_(state_dir / L"desktop-icon-black"), project_(project) {}
+    : dark_icon_file_(state_dir / L"desktop-icon-black"),
+      language_file_(state_dir / L"desktop-language.txt"), project_(project) {}
 
 FlutterWindow::~FlutterWindow() {}
 
@@ -35,6 +69,41 @@ bool FlutterWindow::OnCreate() {
   channel_->SetMethodCallHandler([this](const auto& call, auto result) {
     if (call.method_name()=="ready") {
       dart_ready_=true; result->Success(flutter::EncodableValue(queued_pair_)); queued_pair_=false;
+    } else if (call.method_name() == "getLanguages") {
+      std::ifstream input(language_file_);
+      std::string value;
+      std::getline(input, value);
+      flutter::EncodableMap settings;
+      settings[flutter::EncodableValue("preference")] = IsPreference(value) ? value : std::string("system");
+      settings[flutter::EncodableValue("locales")] = PreferredLanguages();
+      result->Success(flutter::EncodableValue(settings));
+    } else if (call.method_name() == "saveLanguage") {
+      const auto* value = call.arguments() ? std::get_if<std::string>(call.arguments()) : nullptr;
+      if (!value || !IsPreference(*value)) { result->Error("language", "Invalid language"); return; }
+      std::error_code error;
+      std::filesystem::create_directories(language_file_.parent_path(), error);
+      auto temporary = language_file_;
+      temporary += L".tmp";
+      std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
+      output << *value;
+      output.close();
+      if (error || !output || !MoveFileExW(temporary.c_str(), language_file_.c_str(),
+                                           MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        result->Error("language_save", "Could not save language preference");
+        return;
+      }
+      result->Success();
+    } else if (call.method_name() == "setLabels") {
+      const auto* labels = call.arguments() ? std::get_if<flutter::EncodableList>(call.arguments()) : nullptr;
+      if (!labels || labels->size() != labels_.size()) { result->Error("labels", "Invalid labels"); return; }
+      for (size_t i = 0; i < labels_.size(); ++i) {
+        const auto* label = std::get_if<std::string>(&(*labels)[i]);
+        if (!label) { result->Error("labels", "Expected text"); return; }
+        labels_[i] = WideLabel(*label);
+      }
+      SetWindowTextW(GetHandle(), labels_[0].c_str());
+      UpdateTray(NIM_MODIFY);
+      result->Success();
     } else if (call.method_name() == "getDarkIcon") {
       result->Success(flutter::EncodableValue(dark_icon_));
     } else if (call.method_name() == "setDarkIcon") {
@@ -125,7 +194,7 @@ void FlutterWindow::UpdateTray(DWORD operation) {
   NOTIFYICONDATAW n{}; n.cbSize=sizeof(n); n.hWnd=GetHandle(); n.uID=1;
   n.uFlags=NIF_ICON|NIF_MESSAGE|NIF_TIP; n.uCallbackMessage=WM_APP+91;
   n.hIcon=LoadAppIcon(true);
-  wcscpy_s(n.szTip,L"三叶窗 · CloverTap");
+  wcsncpy_s(n.szTip, labels_[0].c_str(), _TRUNCATE);
   Shell_NotifyIconW(operation,&n);
 }
 void FlutterWindow::Restore(bool pair) {
@@ -142,6 +211,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
   static const UINT taskbar=RegisterWindowMessageW(L"TaskbarCreated");
+  if (message == WM_SETTINGCHANGE && channel_) channel_->InvokeMethod("languagesChanged", nullptr);
   if(message==taskbar) {UpdateTray(NIM_ADD); return 0;}
   if(message==WM_CLOSE || (message==WM_SYSCOMMAND && (wparam&0xfff0)==SC_MINIMIZE)) {ShowWindow(hwnd,SW_HIDE); return 0;}
   if(message==WM_APP+90) {Restore(wparam!=0); return 0;}
@@ -149,9 +219,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   if(message==WM_APP+91) {
     if(lparam==WM_LBUTTONDBLCLK) Restore(false);
     if(lparam==WM_RBUTTONUP) {
-      HMENU menu=CreatePopupMenu(); AppendMenuW(menu,MF_STRING,1,L"打开三叶窗");
-      AppendMenuW(menu,MF_STRING,2,L"远程配对"); AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
-      AppendMenuW(menu,MF_STRING,3,L"退出三叶窗");
+      HMENU menu=CreatePopupMenu(); AppendMenuW(menu,MF_STRING,1,labels_[1].c_str());
+      AppendMenuW(menu,MF_STRING,2,labels_[2].c_str()); AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
+      AppendMenuW(menu,MF_STRING,3,labels_[3].c_str());
       POINT p{}; GetCursorPos(&p); SetForegroundWindow(hwnd);
       int selected=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,p.x,p.y,0,hwnd,nullptr);
       DestroyMenu(menu);

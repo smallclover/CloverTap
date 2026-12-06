@@ -140,12 +140,13 @@ test('projects only public journal items, resumes after a partial line, pages an
   await writeFile(hidden, meta('hidden', `${root}-sibling`) + message('private', 'visible', 'hidden'));
   await writeFile(path.join(directory, 'rollout-junction.jsonl'), meta('hidden-junction', junction) + message('private', 'visible', 'hidden'));
   await writeFile(path.join(directory, 'rollout-child.jsonl'), meta('hidden-child', root, { subagent: 'review' }));
-  await writeFile(path.join(home, 'session_index.jsonl'), JSON.stringify({ id: 'demo-a', thread_name: '演示会话' }) + '\n');
+  await writeFile(path.join(home, 'session_index.jsonl'), JSON.stringify({ id: 'demo-a', thread_name: '未命名会话' }) + '\n');
 
   const sessions = new LocalSessions(home, [root]);
   await sessions.refresh();
   assert.deepEqual(sessions.list().map(({ id, status }) => [id, status]), [['demo-a', 'lastRunning'], ['demo-b', 'interrupted']]);
-  assert.equal(sessions.list()[0].title, '演示会话');
+  assert.deepEqual(sessions.list().map(row => [row.title, row.titleKind]),
+    [['未命名会话', undefined], ['未命名会话', 'untitled']]);
   assert.equal(sessions.detail('demo-b')?.turns[0].messages[0].text, '单独的会话');
   assert.equal(sessions.detail('demo-b')?.turns[0].messages[0].phase, 'final');
   const start = sessions.detail('demo-a')!;

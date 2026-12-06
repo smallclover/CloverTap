@@ -1,3 +1,4 @@
+import 'mobile_copy.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -31,54 +32,65 @@ class Pairing {
     this.key, {
     this.iroh,
     this.remoteInvitation = false,
-  });
+    this.unifiedInvitation = false,
+    List<Uri>? lanUrls,
+  }) : _lanUrls = lanUrls;
 
   factory Pairing.parse(String text, {required bool saved}) {
     final map = jsonDecode(text) as Json;
-    final url = Uri.tryParse(map['url'] as String? ?? '');
+    final version = map['v'];
     final pin = map['pin'];
     final key = map[saved ? 'token' : 'code'];
-    if (map['v'] != 1 ||
-        url == null ||
-        url.scheme != 'https' ||
-        InternetAddress.tryParse(url.host)?.type != InternetAddressType.IPv4 ||
-        !url.hasPort ||
-        url.port < 1024 ||
-        url.userInfo.isNotEmpty ||
-        url.path.isNotEmpty ||
-        url.hasQuery ||
-        url.hasFragment ||
-        pin is! String ||
-        !RegExp(r'^[0-9a-f]{64}$').hasMatch(pin) ||
-        key is! String ||
-        !RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(key)) {
+    if ((version != 1 && version != 2) ||
+        pin is! String || !RegExp(r'^[0-9a-f]{64}$').hasMatch(pin) ||
+        key is! String || !RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(key)) {
       throw const FormatException('配对码格式不正确');
     }
+    final remote = map['iroh'];
+    final iroh = IrohPeer.from(remote);
+    final invalidRelay = iroh == null && remote is Json && remote.containsKey('customRelay');
+    if (version == 2) {
+      if (invalidRelay) throw const FormatException('配对码的中继地址格式不正确');
+      final urls = _lanAddresses(map['lanUrls']);
+      if (map.containsKey('pairVia') || urls == null || urls.isEmpty && iroh == null) {
+        throw const FormatException('配对码中没有有效的电脑连接地址');
+      }
+      return Pairing(urls.firstOrNull, pin, key,
+        iroh: iroh, lanUrls: urls, unifiedInvitation: !saved);
+    }
+    final url = _lanAddress(map['url'], allowLoopback: true);
+    if (url == null) throw const FormatException('配对码格式不正确');
     final hasRoute = !saved && map.containsKey('pairVia');
     if (hasRoute && map['pairVia'] != 'iroh') {
       throw const FormatException('无法识别配对方式');
     }
-    final remote = map['iroh'];
-    final iroh = IrohPeer.from(remote);
     if (hasRoute && iroh == null) throw const MissingRemoteIdentity();
-    if (iroh == null && remote is Json && remote.containsKey('customRelay')) {
-      throw const FormatException('配对码的中继地址格式不正确');
-    }
+    if (invalidRelay) throw const FormatException('配对码的中继地址格式不正确');
     return Pairing(url, pin, key, iroh: iroh, remoteInvitation: hasRoute);
   }
 
-  final Uri base;
+  final Uri? base;
   final String pin;
   final String key;
   final IrohPeer? iroh;
-  final bool remoteInvitation;
+  final bool remoteInvitation, unifiedInvitation;
+  final List<Uri>? _lanUrls;
+  List<Uri> get lanUrls => _lanUrls ?? [if (base case final url?) url];
+
+  Pairing withLanUrls(List<Uri> urls) => Pairing(urls.firstOrNull, pin, key,
+      iroh: iroh, lanUrls: List.unmodifiable(urls),
+      remoteInvitation: remoteInvitation, unifiedInvitation: unifiedInvitation);
 
   Pairing withIroh(IrohPeer? peer) =>
-      Pairing(base, pin, key, iroh: peer, remoteInvitation: remoteInvitation);
+      Pairing(base, pin, key, iroh: peer, lanUrls: _lanUrls,
+          remoteInvitation: remoteInvitation, unifiedInvitation: unifiedInvitation);
+
+  Pairing credential(String token) => Pairing(base, pin, token, iroh: iroh, lanUrls: _lanUrls);
 
   String save() => jsonEncode({
-        'v': 1,
-        'url': '$base',
+        'v': _lanUrls == null ? 1 : 2,
+        if (base != null) 'url': base.toString(),
+        if (_lanUrls != null) 'lanUrls': [for (final uri in lanUrls) uri.toString()],
         'pin': pin,
         'token': key,
         if (iroh != null) 'iroh': iroh!.toJson(),
@@ -100,6 +112,10 @@ class ApiError implements Exception {
   final String? code, requestId;
 }
 
+// DeepSeek Harness uses this reserved ID for its virtual ungrouped workspace.
+String _displayProject(String id, String name) =>
+    id == 'd5a000000000000000000001' ? MobileCopy.ungrouped.current : name;
+
 class SharedProject {
   SharedProject.from(Json data)
       : id = data['id'] as String,
@@ -107,19 +123,21 @@ class SharedProject {
         parent = data['parent'] as String? ?? '';
   const SharedProject(this.id, this.name, [this.parent = '']);
   final String id, name, parent;
+  String get displayName => _displayProject(id, name);
 
   Json toJson() => {'id': id, 'name': name, 'parent': parent};
 }
 
 enum ToolSourceStatus {
   unknown(null),
-  ready('可用'),
-  indexing('正在索引'),
-  empty('暂无会话'),
-  unavailable('来源不可用');
+  ready(MobileCopy.available),
+  indexing(MobileCopy.indexing),
+  empty(MobileCopy.noSessionsYet),
+  unavailable(MobileCopy.sourceUnavailable);
 
-  const ToolSourceStatus(this.label);
-  final String? label;
+  const ToolSourceStatus(this._copy);
+  final MobileCopy? _copy;
+  String? get label => _copy?.current;
 
   static ToolSourceStatus parse(Object? value) => values.firstWhere(
         (status) => status.name == value,
@@ -154,12 +172,12 @@ class AgentTool {
   bool get supportsActivity => _allows('activity', _oldTool);
   bool get supportsCompletion => _allows('completion', _oldTool);
   bool get supportsFollowup => id == 'codex' && _allows('followup', false);
-  bool get offersFollowupAuthorization =>
-      id == 'codex' && _allows('followupPairing', false);
-  bool get offersRemoteFollowupPairing =>
-      id == 'codex' && _allows('remoteFollowupPairing', false);
   bool get usesSafeFollowup =>
       id == 'codex' && _allows('safeFollowup', false);
+  bool get allowsCodexInteraction => id == 'codex' && _allows('codexInteractive', false);
+  bool get usesAutomaticFollowup => allowsCodexInteraction &&
+      usesCodexTasks && _allows('codexAutomaticFollowup', false);
+  bool get usesCodexTasks => id == 'codex' && _allows('codexTaskFollowup', false);
   final String? defaultModelFamily;
   final ToolSourceStatus status;
   static const codex = AgentTool('codex', 'Codex');
@@ -196,26 +214,74 @@ class ModelChoice {
 
   bool get reported => id != null || family != null;
 
+  String? get filterKey => id ?? family;
   String get label =>
-      id ?? cloverModelFamilyNames[family] ?? family ?? '模型未报告';
+      id ?? cloverModelFamilyName(family, MobileCopy.activeLocale) ?? family ?? MobileCopy.modelNotReported.current;
   String get sourceLabel => !reported
-      ? '模型未报告'
+      ? MobileCopy.modelNotReported.current
       : switch (origin) {
-          ModelOrigin.turn => '本轮模型',
-          ModelOrigin.session => '会话最近模型',
-          ModelOrigin.tool => '工具默认',
+          ModelOrigin.turn => MobileCopy.turnModel.current,
+          ModelOrigin.session => MobileCopy.latestSessionModel.current,
+          ModelOrigin.tool => MobileCopy.toolDefaultMessage.current,
         };
+}
+
+enum DeviceChannel {
+  lan(MobileCopy.lan),
+  remote(MobileCopy.remote);
+
+  const DeviceChannel(this._copy);
+  final MobileCopy _copy;
+  String get label => _copy.current;
+}
+
+enum DevicePermission {
+  none(MobileCopy.noAccess),
+  read(MobileCopy.readOnly),
+  readWrite(MobileCopy.readAndWrite);
+
+  const DevicePermission(this._copy);
+  final MobileCopy _copy;
+  String get label => _copy.current;
+}
+
+class DeviceAccessPolicy {
+  const DeviceAccessPolicy(this.channel, this.permission, this.deviceId);
+
+  static DeviceAccessPolicy? parse(Object? value) {
+    if (value is! Json) return null;
+    final channel = DeviceChannel.values
+        .where((item) => item.name == value['channel']).firstOrNull;
+    final permission = DevicePermission.values
+        .where((item) => item.name == value['permission']).firstOrNull;
+    final id = value['deviceId'];
+    if (channel == null || permission == null ||
+        id is! String || !RegExp(r'^[0-9a-f]{64}$').hasMatch(id)) return null;
+    return DeviceAccessPolicy(channel, permission, id);
+  }
+
+  final DeviceChannel channel;
+  final DevicePermission permission;
+  final String deviceId;
+
+  Json toJson() => {
+        'channel': channel.name,
+        'permission': permission.name,
+        'deviceId': deviceId,
+      };
 }
 
 class DeviceInfo {
   DeviceInfo.from(Json data)
       : name = data['name'] as String,
         sourceStatus = data['sourceStatus'] is Json ? data['sourceStatus'] as Json : const {},
+        accessPolicy = DeviceAccessPolicy.parse(data['accessPolicy']),
         iroh = IrohPeer.fromDevice(data['iroh']),
-        projects = (data['projects'] as List)
+        lanUrls = _lanAddresses(data['lanUrls']) ?? _legacyLanAddresses(data['lanUrl']),
+        projects = ((data['projects'] as List?) ?? const [])
             .map((entry) => SharedProject.from(entry as Json))
             .toList(),
-        tools = (data['tools'] as List)
+        tools = ((data['tools'] as List?) ?? const [])
             .whereType<Json>()
             .map(
               (entry) => AgentTool.from(
@@ -229,6 +295,9 @@ class DeviceInfo {
 
   final String name;
   final IrohPeer? iroh;
+  final List<Uri>? lanUrls;
+  Uri? get lanUrl => lanUrls?.firstOrNull;
+  final DeviceAccessPolicy? accessPolicy;
   final List<SharedProject> projects;
   final List<AgentTool> tools;
   final Json sourceStatus;
@@ -239,19 +308,53 @@ class DeviceInfo {
         'tools': tools.map((item) => item.toJson()).toList(),
         if (sourceStatus.isNotEmpty) 'sourceStatus': sourceStatus,
         if (iroh != null) 'iroh': iroh!.toJson(),
+        if (lanUrl != null) 'lanUrl': '$lanUrl',
+        if (lanUrls != null) 'lanUrls': [for (final uri in lanUrls!) uri.toString()],
+        if (accessPolicy != null) 'accessPolicy': accessPolicy!.toJson(),
       };
 }
 
-enum TaskStatus {
-  unknown('状态待确认'),
-  lastRunning('运行中'),
-  running('运行中'),
-  completed('已完成'),
-  failed('失败'),
-  interrupted('已中断');
+List<Uri>? _legacyLanAddresses(Object? value) {
+  final url = _lanAddress(value);
+  return url == null ? null : [url];
+}
 
-  const TaskStatus(this.label);
-  final String label;
+List<Uri>? _lanAddresses(Object? values) {
+  if (values is! List || values.length > 8) return null;
+  final urls = <Uri>{};
+  for (final value in values) {
+    final uri = _lanAddress(value);
+    if (uri == null) return null;
+    urls.add(uri);
+  }
+  return List.unmodifiable(urls);
+}
+
+Uri? _lanAddress(Object? value, {bool allowLoopback = false}) {
+  final uri = value is String && value.length <= 64 ? Uri.tryParse(value) : null;
+  if (uri == null || uri.scheme != 'https' || !uri.hasPort || uri.port < 1024 ||
+      uri.port > 65535 || uri.userInfo.isNotEmpty || uri.path.isNotEmpty ||
+      uri.hasQuery || uri.hasFragment) return null;
+  final address = InternetAddress.tryParse(uri.host);
+  if (address == null || address.type != InternetAddressType.IPv4 ||
+      address.address != uri.host) return null;
+  final first = address.rawAddress.first;
+  return first > 0 && first < 224 && (allowLoopback || !address.isLoopback)
+      ? uri
+      : null;
+}
+
+enum TaskStatus {
+  unknown(MobileCopy.statusUnconfirmed),
+  lastRunning(MobileCopy.running),
+  running(MobileCopy.running),
+  completed(MobileCopy.completed),
+  failed(MobileCopy.failed),
+  interrupted(MobileCopy.interrupted);
+
+  const TaskStatus(this._copy);
+  final MobileCopy _copy;
+  String get label => _copy.current;
   TaskStatus get asRecord => this == running ? lastRunning : this;
 
   static TaskStatus parse(Object? value) => values.firstWhere(
@@ -273,12 +376,21 @@ class Session {
                 : AgentTool.codex,
         legacy = data['projectId'] == null,
         title = data['title'] as String,
+        titleKind = data['titleKind'] is String ? data['titleKind'] as String : null,
         modelId = _modelValue(data['modelId']),
         modelFamily = _modelValue(data['modelFamily']),
         status = TaskStatus.parse(data['status']),
         updatedAt = DateTime.tryParse(data['updatedAt'] as String? ?? '');
 
   final String id, source, project, projectId, title, host;
+  final String? titleKind;
+  String get displayProject => _displayProject(projectId, project);
+  String get displayTitle => switch (titleKind) {
+    'untitled' => MobileCopy.untitledSession.current,
+    'new' => MobileCopy.newSession.current,
+    'followed' => MobileCopy.followedSession.current,
+    _ => title,
+  };
   final AgentTool tool;
   final bool legacy;
   final String? modelId, modelFamily;
@@ -308,6 +420,7 @@ class Session {
         if (!legacy) 'projectId': projectId,
         'tool': tool.toJson(),
         'title': title,
+        if (titleKind != null) 'titleKind': titleKind,
         'status': status.name,
         'updatedAt': updatedAt?.toIso8601String(),
         'modelId': modelId,
@@ -429,12 +542,15 @@ class Message {
 }
 
 enum FollowupIssue {
-  executionFailed('execution_failed', 'Codex 未能完成这次追问。'),
-  interactionRequired('interaction_required', '本次追问中的 Codex 确认或输入请求已被拒绝。'),
-  outcomeUnknown('outcome_unknown', '这次追问的结果暂未确认。');
+  executionFailed('execution_failed', MobileCopy.codexExecutionFailed),
+  backgroundInteractionRequired('background_interaction_required', MobileCopy.backgroundInteractionRequired),
+  interactionRequired('interaction_required', MobileCopy.followupInteractionClosed),
+  outcomeUnknown('outcome_unknown', MobileCopy.turnOutcomeUnknown);
 
-  const FollowupIssue(this.code, this.label);
-  final String code, label;
+  const FollowupIssue(this.code, this._copy);
+  final String code;
+  final MobileCopy _copy;
+  String get label => _copy.current;
 
   static FollowupIssue? parse(Object? value) {
     for (final issue in values) {
@@ -482,7 +598,7 @@ class Turn {
         .expand((message) => message.parts)
         .where((part) => part.imageId != null)
         .length;
-    return images == 0 ? '无提问摘要' : '图片 × $images';
+    return images == 0 ? MobileCopy.noQuestionPreview.current : MobileCopy.images.format([images]);
   }
 }
 
@@ -490,12 +606,12 @@ class TurnHeading {
   TurnHeading.from(Json data)
       : id = data['id'] as String,
         order = data['order'] as int,
-        label = data['first'] as String? ??
-            ((data['images'] as int? ?? 0) > 0
-                ? '图片 × ${data['images']}'
-                : '无提问摘要');
-  final String id, label;
-  final int order;
+        _first = data['first'] as String?,
+        _images = data['images'] as int? ?? 0;
+  final String id;
+  final String? _first;
+  final int order, _images;
+  String get label => _first ?? (_images > 0 ? MobileCopy.images.format([_images]) : MobileCopy.noQuestionPreview.current);
 }
 
 class History {
@@ -633,6 +749,7 @@ enum Connection {
   online,
   offline,
   revoked,
+  bindingExpired,
   checkingSource,
   sourceUnavailable,
   identityChanged,
@@ -712,13 +829,32 @@ class Monitor extends ChangeNotifier {
   bool get confirming =>
       connection == Connection.loading || connection == Connection.connecting;
   bool get invalid =>
-      connection == Connection.revoked ||
+      connection == Connection.bindingExpired ||
       connection == Connection.identityChanged;
+  bool get accessRevoked => connection == Connection.revoked;
+  bool get canViewShared => !invalid && !accessRevoked;
+  DeviceAccessPolicy? get activePolicy {
+    if (!_currentFollowupMetadata) return null;
+    final policy = device?.accessPolicy;
+    final path = _api?.access;
+    if (policy?.channel == DeviceChannel.lan && path == AccessPath.lan ||
+        policy?.channel == DeviceChannel.remote && path?.isRemote == true) {
+      return policy;
+    }
+    return null;
+  }
+  String get channelLabel => activePolicy?.channel.label ??
+      switch (access) {
+        AccessPath.lan => DeviceChannel.lan.label,
+        AccessPath.remote || AccessPath.remoteDirect || AccessPath.remoteRelay => DeviceChannel.remote.label,
+        _ => access.label,
+      };
+  String? get permissionLabel =>
+      accessRevoked ? DevicePermission.none.label : activePolicy?.permission.label;
   bool get canUnbindOnline =>
-      !_legacyServer &&
-      !testingRemote &&
-      (access == AccessPath.lan || access == AccessPath.usb);
-  String get deviceName => device?.name ?? _deviceName ?? 'Windows 电脑';
+      !_legacyServer && online && activePolicy != null &&
+      activePolicy?.permission != DevicePermission.none;
+  String get deviceName => device?.name ?? _deviceName ?? MobileCopy.windowsPc.current;
   List<AgentTool> get tools =>
       device?.tools ??
       {for (final s in sessions) s.tool.id: s.tool}.values.toList();
@@ -760,17 +896,22 @@ class Monitor extends ChangeNotifier {
     Connection? lastConnection,
     DeviceInfo? info,
     MonitorApi? connectedApi,
+    bool cellularOnly = false,
   }) {
     if (_disposed || (_api != null && hostId != pair.pin))
       throw StateError('Wrong device');
     final oldPairing = pairing;
     if (oldPairing != null && oldPairing.key != pair.key) {
-      unawaited(clearFollowupDrafts().catchError((Object _) {}));
+      for (final draft in _followupDrafts.values) {
+        draft._activeSend = null;
+        draft._sending = draft._awaitingAnswer = draft._checkingReceipt = false;
+      }
     }
     _invalidateCycle();
     _api?.close();
     _api = (connectedApi ?? _buildApi(pair.withIroh(pair.iroh ?? info?.iroh)))
       ..onAccessChanged = _accessChanged;
+    if (connectedApi == null && cellularOnly) _api!.networkChanged(cellularOnly: true);
     _verifiedAccess = AccessPath.connecting;
     _legacyServer = false;
     _followupMetadataRoute = null;
@@ -782,7 +923,9 @@ class Monitor extends ChangeNotifier {
     _lastConfirmedConnection =
         lastConnection ?? (synced == null ? null : Connection.online);
     connection = switch (_lastConfirmedConnection) {
+      _ when info?.accessPolicy?.permission == DevicePermission.none => Connection.revoked,
       Connection.revoked => Connection.revoked,
+      Connection.bindingExpired => Connection.bindingExpired,
       Connection.identityChanged => Connection.identityChanged,
       _ => Connection.connecting,
     };
@@ -792,7 +935,11 @@ class Monitor extends ChangeNotifier {
     }
     final version = ++_listVersion;
     _detailRequests.clear();
-    if (info != null) _applyScope(info);
+    if (accessRevoked) {
+      _clearSharedData();
+    } else if (info != null) {
+      _applyScope(info);
+    }
     _restoringList = _restoreSessions(attached, version);
     notifyListeners();
     _schedule();
@@ -806,6 +953,7 @@ class Monitor extends ChangeNotifier {
     _followupMetadataRoute = _api?.followupRouteFor(response);
     _deviceName = device!.name;
     _api?.learnRemote(device!.iroh);
+    _api?.learnLan(device!.lanUrls);
     _applyScope(device!);
   }
 
@@ -847,7 +995,7 @@ class Monitor extends ChangeNotifier {
 
   Future<void> _restoreSessions(MonitorApi api, int version) async {
     final rows = await _cache.list(api.pairing.pin);
-    if (_disposed || api != _api || invalid || _listVersion != version) return;
+    if (_disposed || api != _api || !canViewShared || _listVersion != version) return;
     try {
       final restored = rows
           .map((r) => Session.from(r, host: hostId))
@@ -865,8 +1013,7 @@ class Monitor extends ChangeNotifier {
   void _accessChanged() {
     if (_disposed) return;
     final path = _api?.access;
-    if (path == AccessPath.lan || path == AccessPath.usb ||
-        path == AccessPath.remoteDirect || path == AccessPath.remoteRelay) {
+    if (path == AccessPath.lan || path?.isRemote == true) {
       _verifiedAccess = path!;
     }
     notifyListeners();
@@ -884,12 +1031,12 @@ class Monitor extends ChangeNotifier {
     unawaited(sync(immediate: true));
   }
 
-  void networkChanged() {
+  void networkChanged({bool? cellularOnly}) {
     if (_disposed || _api == null || invalid) return;
     _invalidateCycle();
     connection = Connection.connecting;
     _verifiedAccess = AccessPath.connecting;
-    _api?.networkChanged();
+    _api?.networkChanged(cellularOnly: cellularOnly);
     if (_foreground) unawaited(sync(immediate: true));
     notifyListeners();
   }
@@ -898,7 +1045,7 @@ class Monitor extends ChangeNotifier {
     final api = _api;
     if (api == null) return;
     try {
-      await api.fetch('/v2/device/unbind', body: {});
+      await api.unbind();
     } on ApiError catch (error) {
       if (error.status != 401) rethrow;
     }
@@ -1086,7 +1233,8 @@ class Monitor extends ChangeNotifier {
   void _failure(Object error, {bool list = false, bool recentRead = false}) {
     if (invalid || error is _ConnectionReplaced) return;
     _recordConnection(switch (error) {
-      ApiError(status: 401) => Connection.revoked,
+      ApiError(status: 401) => Connection.bindingExpired,
+      ApiError(status: 403, code: 'access_revoked') => Connection.revoked,
       PinnedIdentityMismatch() => Connection.identityChanged,
       _ when !list => connection,
       ApiError(status: 503, code: 'indexing') => Connection.checkingSource,
@@ -1095,17 +1243,26 @@ class Monitor extends ChangeNotifier {
       _ when _networkFailure(error) => Connection.offline,
       _ => Connection.connecting,
     });
-    if (invalid) {
-      unawaited(_cache.removeDevice(hostId));
-      unawaited(clearFollowupDrafts().catchError((Object _) {}));
+    if (!canViewShared) _clearSharedData();
+  }
+
+  void _clearSharedData() {
+    _followupMetadataRoute = null;
+    sessions = [];
+    for (final history in _histories.values) {
+      history._discard();
+      history.unavailable = true;
     }
+    _histories.clear();
+    _confirmedRunning.clear();
+    unawaited(_cache.removeDevice(hostId));
   }
 
   void _recordConnection(Connection next) {
     connection = next;
     if (online) {
       _lastConfirmedConnection = Connection.online;
-    } else if (next == Connection.offline || invalid) {
+    } else if (next == Connection.offline || !canViewShared) {
       _lastConfirmedConnection = next;
     }
   }
@@ -1138,7 +1295,7 @@ class Monitor extends ChangeNotifier {
             final metadata = await api.fetch('/v2/device');
             if (current()) _readDevice(metadata);
           } on ApiError catch (metadataError) {
-            if (metadataError.status == 401) rethrow;
+            if (metadataError.status == 401 || metadataError.code == 'access_revoked') rethrow;
           }
         }
         if (error.status != 404) rethrow;
@@ -1259,7 +1416,7 @@ class Monitor extends ChangeNotifier {
 
   MonitorApi _sessionApi(Session session) {
     final api = _api;
-    if (invalid || api == null || api.pairing.pin != session.host)
+    if (!canViewShared || api == null || api.pairing.pin != session.host)
       throw const ApiError(401, null);
     if (!_allowed(session) || !sessionTool(session).supportsHistory) throw const ApiError(403, null);
     return api;
@@ -1290,7 +1447,7 @@ class Monitor extends ChangeNotifier {
       return page._through(id, finishedOnly: false) ?? (throw const ApiError(404, null));
     } catch (error) {
       checkGrant();
-      if (error is PinnedIdentityMismatch || error is ApiError && error.status == 401) {
+      if (error is PinnedIdentityMismatch || error is ApiError && (error.status == 401 || error.code == 'access_revoked')) {
         _failure(error);
         notifyListeners();
       }
@@ -1337,9 +1494,10 @@ class Monitor extends ChangeNotifier {
     return Session.from({
       'id': target.session,
       'source': target.tool,
-      'project': project?.name ?? (target.legacy ? target.project : '共享项目'),
+      'project': project?.name ?? (target.legacy ? target.project : MobileCopy.sharedProject.current),
       if (!target.legacy) 'projectId': target.project,
-      'title': '关注的会话',
+      'title': MobileCopy.followedSession.zh,
+      'titleKind': 'followed',
       'tool': (tool ?? AgentTool.forSource(target.tool)).toJson(),
     }, host: target.host);
   }
@@ -1381,7 +1539,7 @@ class Monitor extends ChangeNotifier {
     } catch (error) {
       if (permitted() &&
           (error is PinnedIdentityMismatch ||
-              error is ApiError && error.status == 401)) {
+              error is ApiError && (error.status == 401 || error.code == 'access_revoked'))) {
         _failure(error);
         notifyListeners();
       }

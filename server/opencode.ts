@@ -6,8 +6,8 @@ import { reportedModel } from './models.ts';
 import type { ReportedModel } from './models.ts';
 import { within } from './projects.ts';
 import type { Project } from './projects.ts';
-import { turnActivity, turnDirectory, turnUpdate } from './turns.ts';
-import type { Content, Status, Turn } from './turns.ts';
+import { sessionTitle, turnActivity, turnDirectory, turnUpdate } from './turns.ts';
+import type { Content, SessionTitle, Status, Turn } from './turns.ts';
 
 export const openCodeTool = { id: 'opencode', name: 'OpenCode' };
 export class OpenCodeUnavailable extends Error {}
@@ -24,8 +24,8 @@ type SourceMessage = {
 type SessionEntry = { session: SourceSession; project: Project; directory: string };
 type Snapshot = { epoch: string; revision: number; entries: { id: string; fingerprint: string; revision: number }[] };
 type SummaryModel = { updatedAt: number | undefined; projectId: string; model: ReportedModel };
-type Summary = ReportedModel & { id: string; source: string; tool: typeof openCodeTool; project: string;
-  projectId: string; title: string; updatedAt: string; status: Status };
+type Summary = ReportedModel & SessionTitle & { id: string; source: string; tool: typeof openCodeTool; project: string;
+  projectId: string; updatedAt: string; status: Status };
 type RequestOptions = { before?: string; around?: string; after?: string };
 
 const idPattern = /^[\w-]{1,128}$/;
@@ -254,7 +254,7 @@ export class OpenCodeSessions {
           model = recent.model;
         } catch { model = reportedModel(session.model?.id); }
         summaries.push({ id: session.id, source: 'opencode-local', tool: openCodeTool, project: project.name,
-          projectId: project.id, title: typeof session.title === 'string' && session.title.trim() ? session.title : '未命名会话',
+          projectId: project.id, ...sessionTitle(typeof session.title === 'string' && session.title.trim() ? session.title : undefined),
           updatedAt: iso(session.time?.updated) || iso(session.time?.created),
           status: activeIds.has(session.id) ? 'running' : outcomes.get(session.outcome ?? '') ?? 'unknown', ...model });
       }));

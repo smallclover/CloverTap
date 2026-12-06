@@ -1,7 +1,7 @@
 name: clover_tap
 description: CloverTap desktop monitor for Windows.
 publish_to: none
-version: 0.4.23+34
+version: 0.4.30+41
 environment:
   sdk: '>=3.9.0 <4.0.0'
 dependencies:
@@ -9,6 +9,7 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
+  intl: any
   clovertap_about:
     path: ../../shared/clovertap_about
 dev_dependencies:

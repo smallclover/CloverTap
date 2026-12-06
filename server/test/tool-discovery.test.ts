@@ -42,6 +42,7 @@ test('local discovery previews the selected project without enabling tools or ch
   const key = project(await realpath(other)).id;
   const sample = await inspectTools({ op: 'preview', stateDir, tool, projectId: key });
   assert.equal(sample.sessions!.length, 1);
+  assert.equal(sample.sessions![0].titleKind, 'untitled');
   assert.match(sample.sessions![0].preview!, /fixture two/);
   assert.doesNotMatch(JSON.stringify(sample.sessions), /fixture one/);
   assert.equal(sample.sharedProjects!.length, 2);

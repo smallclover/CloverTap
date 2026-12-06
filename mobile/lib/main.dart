@@ -13,6 +13,8 @@ import 'package:markdown/markdown.dart' as md;
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:clovertap_about/clover_locale.dart';
+import 'mobile_copy.dart';
 import 'monitor.dart';
 import 'devices.dart';
 import 'follows.dart';
@@ -20,7 +22,7 @@ import 'notifications.dart';
 import 'session_cache.dart';
 import 'model_art/model_art.dart';
 import 'model_families.dart'
-    show cloverModelFamilyNames, cloverReportedModelFamily, cloverToolBrand, isOpenCodeTool;
+    show cloverModelFamilyNames, cloverModelFamilyName, cloverReportedModelFamily, cloverToolBrand, isOpenCodeTool;
 import 'user_avatar.dart';
 
 part 'home.dart';
@@ -31,6 +33,7 @@ part 'tool_model_style.dart';
 part 'tool_sessions.dart';
 part 'conversation.dart';
 part 'followup_composer.dart';
+part 'codex_interactions.dart';
 part 'theme.dart';
 part 'shell.dart';
 part 'settings.dart';
@@ -52,6 +55,8 @@ class _CloverTapAppState extends State<CloverTapApp>
   late final SessionFollows _follows;
   late final Future<void> _restored;
   bool _openingNotice = false, _pendingNotice = false;
+  Locale _locale = resolveCloverLocale(null, WidgetsBinding.instance.platformDispatcher.locales);
+  String _language = 'system';
   CloverTheme _theme = CloverTheme.moe;
   StreamSubscription<dynamic>? _network;
   Timer? _networkSettle;
@@ -62,6 +67,7 @@ class _CloverTapAppState extends State<CloverTapApp>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    MobileCopy.activeLocale = _locale;
     book.addListener(_updateTheme);
     _follows = SessionFollows(book, _notices);
     _restored = book.restore().then((_) => _follows.restore());
@@ -85,20 +91,49 @@ class _CloverTapAppState extends State<CloverTapApp>
   }
 
   void _onNetworkSnapshot(Object? event) {
-    if (event is! String) return;
+    if (event is! Map || event['key'] is! String) return;
+    final snapshot = event['key'] as String;
+    final cellularOnly = event['cellularOnly'] == true;
     _networkSettle?.cancel();
     if (_networkPath == null) {
-      _networkPath = event;
-    } else if (_networkPath != event) {
+      _networkPath = snapshot;
+      if (cellularOnly) book.networkChanged(cellularOnly: true);
+    } else if (_networkPath != snapshot) {
       _networkSettle = Timer(const Duration(milliseconds: 300), () {
-        _networkPath = event;
-        book.networkChanged();
+        _networkPath = snapshot;
+        book.networkChanged(cellularOnly: cellularOnly);
       });
     }
   }
 
+  (String, String)? _nativeLocale;
+  void _syncNativeLocale() {
+    if (!Platform.isAndroid || book.loading || book.loadFailed) return;
+    final resolved = resolveCloverLocale(book.language, WidgetsBinding.instance.platformDispatcher.locales);
+    final next = (book.language, resolved.languageCode);
+    if (next == _nativeLocale) return;
+    _nativeLocale = next;
+    unawaited(const MethodChannel('clovertap/notifications').invokeMethod<void>(
+      'setDisplayLocale', {'preference': next.$1, 'language': next.$2},
+    ).catchError((Object _) { if (_nativeLocale == next) _nativeLocale = null; }));
+  }
+
+  @override
+  void didChangeLocales(List<Locale>? locales) {
+    final next = resolveCloverLocale(_language, locales ?? const []);
+    if (next != _locale) setState(() => MobileCopy.activeLocale = _locale = next);
+    _syncNativeLocale();
+  }
+
   void _updateTheme() {
-    if (mounted && _theme != book.theme) setState(() => _theme = book.theme);
+    _syncNativeLocale();
+    if (mounted && (_theme != book.theme || _language != book.language)) {
+      setState(() {
+        _theme = book.theme;
+        _language = book.language;
+        MobileCopy.activeLocale = _locale = resolveCloverLocale(_language, WidgetsBinding.instance.platformDispatcher.locales);
+      });
+    }
   }
 
   Future<void> _openNotice() async {
@@ -156,7 +191,8 @@ class _CloverTapAppState extends State<CloverTapApp>
         debugShowCheckedModeBanner: false,
         onGenerateTitle: _appName,
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        supportedLocales: const [Locale('en'), Locale('zh')],
+        supportedLocales: cloverSupportedLocales,
+        locale: _locale,
         theme: cloverThemeData(_theme),
         builder: (context, child) =>
             _FollowScope(follows: _follows, child: child!),
@@ -178,7 +214,7 @@ class _FollowScope extends InheritedWidget {
 }
 
 String _appName(BuildContext context) =>
-    Localizations.localeOf(context).languageCode == 'zh' ? '三叶窗' : 'CloverTap';
+    MobileCopy.clovertap.of(context);
 
 String _clock(DateTime? date, {bool includeDate = false}) {
   if (date == null) return '—';
@@ -186,8 +222,8 @@ String _clock(DateTime? date, {bool includeDate = false}) {
   String two(int number) => number.toString().padLeft(2, '0');
   final time = '${two(local.hour)}:${two(local.minute)}';
   if (!includeDate || DateUtils.isSameDay(local, DateTime.now())) return time;
-  final year = local.year == DateTime.now().year ? '' : '${local.year}年';
-  return '$year${local.month}月${local.day}日 $time';
+  final year = local.year == DateTime.now().year ? '' : MobileCopy.yearPrefix.format([local.year]);
+  return MobileCopy.dateAndTime.format([year, local.month, local.day, time]);
 }
 
 Future<void> _pairScreen(
@@ -212,8 +248,8 @@ class PairScreen extends StatefulWidget {
 class _PairScreenState extends State<PairScreen> {
   final _text = TextEditingController();
   bool _busy = false;
-  bool _remote = false;
-  String? _error;
+  String? _lastScan;
+  MobileCopy? _error;
 
   Future<void> _pair(String code) async {
     if (_busy) return;
@@ -222,27 +258,30 @@ class _PairScreenState extends State<PairScreen> {
       _error = null;
     });
     try {
-      final invite = Pairing.parse(code.trim(), saved: false);
-      setState(() => _remote = invite.remoteInvitation);
-      final device = await widget.book.pairInvitation(invite);
-      if (mounted) Navigator.of(context).pop(_remote ? device.hostId : null);
+      final device = await widget.book.pair(code);
+      if (mounted) Navigator.of(context).pop(device.hostId);
     } catch (error) {
       if (!mounted) return;
       setState(() {
         _busy = false;
         _error = switch (error) {
-          MissingRemoteIdentity() => '远程配对码缺少 Iroh 电脑身份，请在电脑重新生成远程配对码。',
+          PairingIdentityUnavailable() ||
+          RemotePairingError(cause: PairingIdentityUnavailable()) =>
+            MobileCopy.pairingKeyUnavailable,
+          ApiError(status: 404 || 405) =>
+            MobileCopy.pairingEndpointUnavailable,
+          MissingRemoteIdentity() => MobileCopy.pairingIdentityMissing,
           RemotePairingError(cause: ApiError(status: 403 || 410)) =>
-            '远程配对码已失效，请在电脑重新生成。',
+            MobileCopy.generateNewPairingCode,
           RemotePairingError(cause: ApiError(status: 404 || 405)) =>
-            '电脑的远程配对入口不可用，请更新电脑端并重新生成配对码。',
+            MobileCopy.pairingEndpointUnavailable,
           RemotePairingError(cause: PinnedIdentityMismatch()) =>
-            '电脑证书校验未通过，请确认二维码来自那台电脑。',
-          RemotePairingError() => '远程配对未完成。请检查电脑服务和手机网络，再生成新的远程配对码。',
-          FormatException() || TypeError() => '配对码格式不正确，请从电脑重新复制。',
-          ApiError(status: 403) => '配对码已失效，请在电脑重新生成。',
-          PinnedIdentityMismatch() => '电脑证书校验未通过，请确认二维码来自那台电脑。',
-          _ => '连接电脑失败。首次配对请连接同一局域网，或使用 USB。',
+            MobileCopy.pairingCertificateMismatch,
+          RemotePairingError() => MobileCopy.pairingRetrySameCode,
+          FormatException() || TypeError() => MobileCopy.pasteNewPairingCode,
+          ApiError(status: 403) => MobileCopy.expiredPairingCode,
+          PinnedIdentityMismatch() => MobileCopy.pairingCertificateMismatch,
+          _ => MobileCopy.computerUnreachable,
         };
       });
     }
@@ -252,7 +291,10 @@ class _PairScreenState extends State<PairScreen> {
     final code = await Navigator.of(
       context,
     ).push<String>(MaterialPageRoute(builder: (_) => const ScanScreen()));
-    if (code != null && mounted) await _pair(code);
+    if (code == null || !mounted) return;
+    _text.clear();
+    _lastScan = code;
+    await _pair(code);
   }
 
   @override
@@ -263,59 +305,51 @@ class _PairScreenState extends State<PairScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('配对电脑')),
+        appBar: AppBar(title: Text(MobileCopy.pairPhone.of(context))),
         body: SafeArea(
           child: ListView(
             padding: const EdgeInsets.all(20),
             children: [
               Text(
-                '同一局域网时，在电脑服务窗口输入 pair。手机只用流量时，在电脑输入 pair-remote。',
+                MobileCopy.pairOnDesktopHelp.of(context),
                 style: TextStyle(color: _colors(context).muted, height: 1.5),
               ),
               const SizedBox(height: 16),
               FilledButton.icon(
                 onPressed: _busy ? null : _scan,
                 icon: const Icon(Icons.qr_code_scanner_rounded),
-                label: const Text('扫描二维码'),
+                label: Text(MobileCopy.scanQrCode.of(context)),
               ),
               const SizedBox(height: 24),
               TextField(
                 controller: _text,
                 enabled: !_busy,
+                onChanged: (_) => _lastScan = null,
                 autocorrect: false,
                 enableSuggestions: false,
                 minLines: 2,
                 maxLines: 4,
-                decoration: const InputDecoration(labelText: '手动粘贴配对码'),
+                decoration: InputDecoration(labelText: MobileCopy.pastePairingCode.of(context)),
               ),
               if (_error != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 10),
                   child: Text(
-                    _error!,
+                    _error!.of(context),
                     style:
                         TextStyle(color: Theme.of(context).colorScheme.error),
                   ),
                 ),
               const SizedBox(height: 12),
               OutlinedButton(
-                onPressed: _busy ? null : () => _pair(_text.text),
-                child: const Text('连接'),
+                onPressed: _busy ? null : () => _pair(_text.text.trim().isEmpty
+                    ? _lastScan ?? '' : _text.text),
+                child: Text(MobileCopy.connect.of(context)),
               ),
               if (_busy)
                 Padding(
                   padding: const EdgeInsets.only(top: 14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const LinearProgressIndicator(),
-                      if (_remote)
-                        const Padding(
-                          padding: EdgeInsets.only(top: 10),
-                          child: Text('正在建立 Iroh 远程连接'),
-                        ),
-                    ],
-                  ),
+                  child: const LinearProgressIndicator(),
                 ),
             ],
           ),
@@ -344,9 +378,16 @@ class _ScanScreenState extends State<ScanScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('扫描电脑配对码')),
+        appBar: AppBar(title: Text(MobileCopy.scanPairingCode.of(context))),
         body: MobileScanner(
           controller: controller,
+          errorBuilder: (context, error, _) => Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(error.errorCode == MobileScannerErrorCode.permissionDenied
+                  ? MobileCopy.cameraPermissionHelp.of(context) : MobileCopy.cameraUnavailableHelp.of(context)),
+            ),
+          ),
           onDetect: (capture) {
             if (_finished || !mounted) return;
             for (final barcode in capture.barcodes) {

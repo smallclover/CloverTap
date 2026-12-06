@@ -8,7 +8,7 @@ import { digest, renderImageBuffer } from './images.ts';
 import { reportedModel } from './models.ts';
 import { project, within } from './projects.ts';
 import type { Project } from './projects.ts';
-import { turnActivity, turnDirectory, turnUpdate } from './turns.ts';
+import { sessionTitle, turnActivity, turnDirectory, turnUpdate } from './turns.ts';
 import type { Content, Message, Status, Turn, VersionedTurn } from './turns.ts';
 
 export const deepSeekTool = {
@@ -337,10 +337,10 @@ async function projectLog(source: Buffer, c: Candidate, h: Header) {
 }
 
 function summary(h: Header, p: Project, data: Data, desktop: boolean) {
-  const title = data.title || (data.turns.length ? path.basename(h.cwd) || h.id : '新会话');
+  const title = data.title || (data.turns.length ? path.basename(h.cwd) || h.id : undefined);
   const sidebarTime = h.createdAt >= data.lastPromptAt ? h.createdAt : data.lastPromptAt;
   return { id: h.id, tool: deepSeekTool, source: 'deepseek-harness-local', projectId: p.id, project: p.name,
-    title, updatedAt: desktop ? sidebarTime : data.updatedAt,
+    ...sessionTitle(title, 'new'), updatedAt: desktop ? sidebarTime : data.updatedAt,
     status: data.turns.at(-1)?.status ?? 'unknown', ...data.model };
 }
 

@@ -1,4 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">CloverTap</string>
+    <string name="watch_channel_running">Followed turns</string>
+    <string name="watch_channel_completed">Completed turns</string>
+    <string name="watch_private_running">Following sessions in the background</string>
+    <string name="watch_private_completed">A followed turn has a result</string>
+    <string name="watch_pause">Pause background updates</string>
+    <string name="watch_running">Running</string>
+    <string name="watch_background">CloverTap · Background updates</string>
+    <string name="watch_turn_running">Turn running</string>
+    <string name="watch_waiting_tool">Following this tool. Waiting for new sessions.</string>
+    <string name="watch_sync_sessions">Syncing %1$d followed sessions</string>
+    <string name="watch_sync">Syncing sessions and waiting for turn results</string>
+    <string name="watch_view">Tap to view the turn</string>
 </resources>

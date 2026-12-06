@@ -19,7 +19,7 @@ $entry = Join-Path $PSScriptRoot 'server\main.ts'
 $serverArgs = @('--port', $Port)
 foreach ($root in $ProjectRoot) { $serverArgs += @('--project', (Resolve-Path -LiteralPath $root).Path) }
 if ($ChooseProjects) { $serverArgs += '--choose-projects' }
-if ($LanAddress) { $serverArgs += @('--lan', $LanAddress) }
+if ($LanAddress) { $serverArgs += @('--lan', $LanAddress) } else { $serverArgs += '--auto-lan' }
 if ($CodexHome) { $serverArgs += @('--codex-home', $CodexHome) }
 if ($StateDirectory) { $serverArgs += @('--state-dir', $StateDirectory) }
 # The service uses this legacy option when its state directory has no tools.json.

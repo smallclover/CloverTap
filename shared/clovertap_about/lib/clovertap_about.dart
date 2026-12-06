@@ -3,6 +3,9 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'model_families.dart';
+import 'src/clover_text.dart';
+
 /// Shared CloverTap information screen. The host supplies its version and
 /// bundles the model catalogue using [artCatalogAsset].
 class CloverAboutPage extends StatelessWidget {
@@ -26,7 +29,7 @@ class CloverAboutPage extends StatelessWidget {
     final theme = Theme.of(context);
     final build = buildNumber?.trim();
     return Scaffold(
-      appBar: AppBar(title: const Text('关于三叶窗')),
+      appBar: AppBar(title: Text(CloverText.about.of(context))),
       body: _PageBody(
         children: [
           Text(
@@ -43,23 +46,20 @@ class CloverAboutPage extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             build == null || build.isEmpty
-                ? '版本 $version'
-                : '版本 $version · 构建 $build',
+                ? '${CloverText.version.of(context)} $version'
+                : '${CloverText.version.of(context)} $version · ${CloverText.build.of(context)} $build',
             style: theme.textTheme.bodyMedium,
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 24),
-          const Text(
-            '三叶窗用于查看已共享的 Codex、OpenCode 和 DeepSeek Harness 会话。'
-            '安卓端可配对电脑并查看会话，Windows 端可管理本机服务和共享目录。',
-          ),
+          Text(CloverText.intro.of(context)),
           const SizedBox(height: 24),
           Card(
             margin: EdgeInsets.zero,
             clipBehavior: Clip.antiAlias,
             child: ListTile(
               leading: const Icon(Icons.description_outlined),
-              title: const Text('版权、素材与许可'),
+              title: Text(CloverText.notices.of(context)),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => Navigator.of(context).push<void>(
                 MaterialPageRoute(
@@ -96,71 +96,55 @@ class CloverNoticesPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('版权、素材与许可')),
-        body: _PageBody(
-          children: [
-            const _SectionTitle('软件组件许可'),
-            const SizedBox(height: 8),
-            Card(
-              margin: EdgeInsets.zero,
-              clipBehavior: Clip.antiAlias,
-              child: Column(
-                children: [
-                  ListTile(
-                    title: const Text('Flutter 组件许可'),
-                    subtitle: const Text('离线查阅随应用打包的许可'),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: () => showLicensePage(
-                      context: context,
-                      applicationName: '三叶窗（CloverTap）',
-                      applicationVersion: version,
-                    ),
-                  ),
-                  const Divider(height: 1),
-                  ListTile(
-                    title: const Text('CloverTap MIT 许可'),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: () => Navigator.of(context).push<void>(
-                      MaterialPageRoute(
-                          builder: (_) => const _LicenseTextPage(
-                                title: 'CloverTap MIT 许可',
-                                asset: 'clovertap-LICENSE.txt',
-                              )),
-                    ),
-                  ),
-                  const Divider(height: 1),
-                  ListTile(
-                    title: const Text('Iroh 1.6.0'),
-                    subtitle: const Text(
-                      'MIT OR Apache-2.0 · 含 BSD 3-Clause NOTICE',
-                    ),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: () => Navigator.of(context).push<void>(
-                      MaterialPageRoute(
-                          builder: (_) => const _IrohLicensesPage()),
-                    ),
-                  ),
-                  if (onOpenPlatformNotices != null) ...[
-                    const Divider(height: 1),
-                    ListTile(
-                      title: const Text('本机发行包许可文件'),
-                      trailing: const Icon(Icons.open_in_new_rounded),
-                      onTap: onOpenPlatformNotices,
-                    ),
-                  ],
-                ],
+    appBar: AppBar(title: Text(CloverText.notices.of(context))),
+    body: _PageBody(
+      children: [
+        _SectionTitle(CloverText.software.of(context)),
+        const SizedBox(height: 8),
+        Card(
+          margin: EdgeInsets.zero,
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: [
+              ListTile(
+                title: Text(CloverText.flutter.of(context)),
+                subtitle: Text(CloverText.offline.of(context)),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => showLicensePage(
+                  context: context,
+                  applicationName: '三叶窗（CloverTap）',
+                  applicationVersion: version,
+                ),
               ),
-            ),
-            const SizedBox(height: 24),
-            const _SectionTitle('角色与工具素材'),
-            const SizedBox(height: 8),
-            const Text('随应用提供的模型和工具图示由 CloverTap 的资源脚本生成。'),
-            const SizedBox(height: 12),
-            _ArtworkCredits(
-                asset: artCatalogAsset, onOpenExternal: onOpenExternal),
-          ],
+              const Divider(height: 1),
+              ListTile(
+                title: const Text('Iroh 1.6.0'),
+                subtitle: Text(CloverText.irohNotice.of(context)),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(builder: (_) => const _IrohLicensesPage()),
+                ),
+              ),
+              if (onOpenPlatformNotices != null) ...[
+                const Divider(height: 1),
+                ListTile(
+                  title: Text(CloverText.localFiles.of(context)),
+                  trailing: const Icon(Icons.open_in_new_rounded),
+                  onTap: onOpenPlatformNotices,
+                ),
+              ],
+            ],
+          ),
         ),
-      );
+        const SizedBox(height: 24),
+        _SectionTitle(CloverText.artwork.of(context)),
+        const SizedBox(height: 8),
+        Text(CloverText.artworkTerms.of(context)),
+        const SizedBox(height: 12),
+        _ArtworkCredits(asset: artCatalogAsset, onOpenExternal: onOpenExternal),
+      ],
+    ),
+  );
 }
 
 const _licenseDirectory = 'packages/clovertap_about/assets/licenses/';
@@ -170,57 +154,61 @@ class _IrohLicensesPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Iroh 1.6.0')),
-        body: _PageBody(
-          children: [
-            const _SectionTitle('MIT OR Apache-2.0'),
-            const SizedBox(height: 8),
-            const Text('Iroh 的部分代码源自 Tailscale，相关 BSD 3-Clause 声明随 NOTICE 提供。'),
-            const SizedBox(height: 12),
-            for (final (title, asset) in const [
-              ('MIT 许可全文', 'iroh-LICENSE-MIT.txt'),
-              ('Apache-2.0 许可全文', 'iroh-LICENSE-APACHE.txt'),
-              ('Iroh NOTICE（BSD 3-Clause）', 'iroh-NOTICE.txt'),
-            ])
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(title),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () => Navigator.of(context).push<void>(
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        _LicenseTextPage(title: title, asset: asset),
-                  ),
-                ),
+    appBar: AppBar(title: const Text('Iroh 1.6.0')),
+    body: _PageBody(
+      children: [
+        const _SectionTitle('MIT OR Apache-2.0'),
+        const SizedBox(height: 8),
+        Text(CloverText.irohOrigin.of(context)),
+        const SizedBox(height: 12),
+        for (final (title, asset) in const [
+          (CloverText.mit, 'iroh-LICENSE-MIT.txt'),
+          (CloverText.apache, 'iroh-LICENSE-APACHE.txt'),
+          (CloverText.bsd, 'iroh-NOTICE.txt'),
+        ])
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(title.of(context)),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                builder: (_) => _LicenseTextPage(title: title, asset: asset),
               ),
-          ],
-        ),
-      );
+            ),
+          ),
+      ],
+    ),
+  );
 }
 
 class _LicenseTextPage extends StatelessWidget {
   const _LicenseTextPage({required this.title, required this.asset});
 
-  final String title;
+  final CloverText title;
   final String asset;
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(title)),
-        body: FutureBuilder<String>(
-          future: DefaultAssetBundle.of(
-            context,
-          ).loadString('$_licenseDirectory$asset'),
-          builder: (context, snapshot) {
-            final data = snapshot.data;
-            if (data != null)
-              return _PageBody(children: [SelectableText(data)]);
-            return _PageBody(
-              children: [Text(snapshot.hasError ? '无法读取随包许可文件。' : '正在读取许可文件…')],
-            );
-          },
-        ),
-      );
+    appBar: AppBar(title: Text(title.of(context))),
+    body: FutureBuilder<String>(
+      future: DefaultAssetBundle.of(
+        context,
+      ).loadString('$_licenseDirectory$asset'),
+      builder: (context, snapshot) {
+        final data = snapshot.data;
+        if (data != null) return _PageBody(children: [SelectableText(data)]);
+        return _PageBody(
+          children: [
+            Text(
+              snapshot.hasError
+                  ? CloverText.licenseMissing.of(context)
+                  : CloverText.licenseLoading.of(context),
+            ),
+          ],
+        );
+      },
+    ),
+  );
 }
 
 class _ArtworkCredits extends StatelessWidget {
@@ -231,37 +219,47 @@ class _ArtworkCredits extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => FutureBuilder<String>(
-        future: DefaultAssetBundle.of(context).loadString(asset),
-        builder: (context, snapshot) {
-          final credits = _parseArtwork(snapshot.data);
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (credits.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Text(
-                    snapshot.connectionState == ConnectionState.waiting
-                        ? '正在读取随包素材资料…'
-                        : '无法读取随包模型图鉴资料。',
-                  ),
-                ),
-              for (final credit in credits)
-                _CreditCard(credit: credit, onOpenExternal: onOpenExternal),
-            ],
-          );
-        },
+    future: DefaultAssetBundle.of(context).loadString(asset),
+    builder: (context, snapshot) {
+      final credits = _parseArtwork(snapshot.data, context);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (credits.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                snapshot.connectionState == ConnectionState.waiting
+                    ? CloverText.artLoading.of(context)
+                    : CloverText.artMissing.of(context),
+              ),
+            ),
+          for (final credit in [...credits, _openCode(context)])
+            _CreditCard(credit: credit, onOpenExternal: onOpenExternal),
+        ],
       );
+    },
+  );
 }
 
 typedef _Credit = ({
   String name,
   String author,
   String usage,
-  Map<String, String> links,
+  Map<CloverText, String> links,
 });
 
-List<_Credit> _parseArtwork(String? json) {
+_Credit _openCode(BuildContext context) => (
+  name: CloverText.openCodeArt.of(context),
+  author: 'ZipZipPipe',
+  usage: CloverText.openCodeTerms.of(context),
+  links: {
+    CloverText.source: 'https://www.bilibili.com/opus/1233069202138464289',
+    CloverText.statement: 'https://www.bilibili.com/video/BV1bARXBYEZz/',
+  },
+);
+
+List<_Credit> _parseArtwork(String? json, BuildContext context) {
   if (json == null) return const [];
   final Object? decoded;
   try {
@@ -271,27 +269,54 @@ List<_Credit> _parseArtwork(String? json) {
   }
   final models = decoded is Map<String, dynamic> ? decoded['models'] : null;
   if (models is! List) return const [];
+  final locale = Localizations.localeOf(context);
   final credits = <_Credit>[];
   for (final model in models.whereType<Map<String, dynamic>>()) {
     final name = _text(model['name']);
     final author = _text(model['author']);
     final usage = _text(model['usage']);
     if (name == null || author == null || usage == null) continue;
-    final links = <String, String>{};
+    final links = <CloverText, String>{};
     for (final (label, key) in const [
-      ('原作', 'source'),
-      ('原设作者', 'originalDesigner'),
-      ('作者声明', 'notice'),
-      ('许可条款', 'license'),
+      (CloverText.source, 'source'),
+      (CloverText.designer, 'originalDesigner'),
+      (CloverText.statement, 'notice'),
+      (CloverText.terms, 'license'),
     ]) {
       final value = _text(model[key]);
       final url = value == null ? null : Uri.tryParse(value);
       if (url == null || url.scheme != 'https' || url.host.isEmpty) continue;
       if (!links.containsValue(value)) links[label] = value!;
     }
-    credits.add((name: name, author: author, usage: usage, links: links));
+    final id = _text(model['id']);
+    credits.add((
+      name: cloverModelFamilyNames[id] == name
+          ? cloverModelFamilyName(id, locale)!
+          : name,
+      author: _catalogLabel(context, author),
+      usage: _catalogLabel(context, usage),
+      links: links,
+    ));
   }
   return credits;
+}
+
+// Translate only catalog wording we know. A new attribution or license from a
+// host catalog must always surface as supplied.
+const _catalogLabels = [
+  CloverText.collectionTerms,
+  CloverText.hunyuanTerms,
+  CloverText.mimoTerms,
+  CloverText.doubaoTerms,
+  CloverText.deepSeekArtists,
+  CloverText.doubaoArtists,
+];
+
+String _catalogLabel(BuildContext context, String original) {
+  for (final label in _catalogLabels) {
+    if (label.zh == original) return label.of(context);
+  }
+  return original;
 }
 
 String? _text(Object? value) =>
@@ -315,7 +340,10 @@ class _CreditCard extends StatelessWidget {
           children: [
             Text(credit.name, style: theme.textTheme.titleSmall),
             const SizedBox(height: 4),
-            Text('作者 · ${credit.author}', style: theme.textTheme.bodyMedium),
+            Text(
+              '${CloverText.artist.of(context)} · ${credit.author}',
+              style: theme.textTheme.bodyMedium,
+            ),
             const SizedBox(height: 4),
             Text(credit.usage, style: theme.textTheme.bodySmall),
             if (credit.links.isNotEmpty)
@@ -329,7 +357,7 @@ class _CreditCard extends StatelessWidget {
                         Uri.parse(link.value),
                         onOpenExternal,
                       ),
-                      child: Text(link.key),
+                      child: Text(link.key.of(context)),
                     ),
                 ],
               ),
@@ -356,19 +384,19 @@ Future<void> _openExternal(
   await showDialog<void>(
     context: context,
     builder: (context) => AlertDialog(
-      title: const Text('链接地址'),
+      title: Text(CloverText.url.of(context)),
       content: SelectableText(uri.toString()),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('关闭'),
+          child: Text(CloverText.close.of(context)),
         ),
         TextButton(
           onPressed: () async {
             await Clipboard.setData(ClipboardData(text: uri.toString()));
             if (context.mounted) Navigator.of(context).pop();
           },
-          child: const Text('复制链接'),
+          child: Text(CloverText.copy.of(context)),
         ),
       ],
     ),
@@ -382,9 +410,9 @@ class _SectionTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(
-        header: true,
-        child: Text(title, style: Theme.of(context).textTheme.titleLarge),
-      );
+    header: true,
+    child: Text(title, style: Theme.of(context).textTheme.titleLarge),
+  );
 }
 
 class _PageBody extends StatelessWidget {
@@ -394,18 +422,18 @@ class _PageBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 20, 16, 28),
-          child: Align(
-            alignment: Alignment.topCenter,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 680),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: children,
-              ),
-            ),
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 28),
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: children,
           ),
         ),
-      );
+      ),
+    ),
+  );
 }

@@ -7,7 +7,7 @@ import { journalFiles, project, within } from './projects.ts';
 import type { Project } from './projects.ts';
 import { reportedModel } from './models.ts';
 import type { ReportedModel } from './models.ts';
-import { reportedStatus, turnActivity, turnDirectory, turnUpdate } from './turns.ts';
+import { reportedStatus, sessionTitle, turnActivity, turnDirectory, turnUpdate } from './turns.ts';
 import type { Content, FollowupIssue, Message, Status, Update, VersionedTurn } from './turns.ts';
 import { historyScope } from './remote-history.ts';
 import type { RemoteHistory, SavedExchange } from './remote-history.ts';
@@ -286,7 +286,7 @@ class Rollout {
     const recent = this.turns.findLast((turn) => turn.modelId !== undefined);
     const model = recent ? { modelId: recent.modelId, modelFamily: recent.modelFamily } : this.sessionModel;
     const latest = this.turns.at(-1);
-    return { id: this.id, source: 'codex-local', tool, project: this.project?.name, projectId: this.project?.id, title: title ?? '未命名会话',
+    return { id: this.id, source: 'codex-local', tool, project: this.project?.name, projectId: this.project?.id, ...sessionTitle(title),
       updatedAt: this.updatedAt, status: latest ? reportedStatus(latest) : 'unknown', ...model };
   }
 

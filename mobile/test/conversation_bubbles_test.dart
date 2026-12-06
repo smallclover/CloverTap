@@ -1,3 +1,6 @@
+import 'package:agent_monitor/mobile_copy.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:clovertap_about/clover_locale.dart';
 import 'package:agent_monitor/devices.dart';
 import 'package:agent_monitor/main.dart';
 import 'package:agent_monitor/model_art/model_art.dart';
@@ -9,7 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'device_book_test.dart' show FakeApi, FakeHost, a, invite;
+import 'device_book_test.dart' show FakeApi, FakeHost, fixturePairingBody, a, invite;
 
 const _request = 'Review the changes';
 const _progress = 'Checked the changed files';
@@ -97,12 +100,16 @@ class _ConversationApi extends FakeApi {
 }
 
 void main() {
-  for (final theme in CloverTheme.values) {
+  for (final (theme, locale) in [
+    for (final theme in CloverTheme.values)
+      for (final locale in cloverSupportedLocales) (theme, locale),
+  ]) {
     testWidgets(
-        'session bubbles keep avatars and reader actions on a narrow phone (${theme.name})',
+        'session bubbles keep avatars and reader actions on a narrow phone (${theme.name}, ${locale.languageCode})',
         (
       tester,
     ) async {
+      MobileCopy.activeLocale = locale;
       const viewport = Size(320, 900);
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = viewport;
@@ -110,7 +117,7 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       FlutterSecureStorage.setMockInitialValues({});
       final host = _ConversationHost();
-      final book = DeviceBook(
+      final book = DeviceBook(pairingBody: fixturePairingBody,
         buildApi: (pair) => _ConversationApi(pair, host),
         cache: SessionCache(
           directory: () async => throw StateError('Fixture has no disk cache'),
@@ -119,9 +126,12 @@ void main() {
       addTearDown(book.dispose);
       await book.restore();
       await book.setTheme(theme);
-      final monitor = await book.pair(invite(a, '192.0.2.10'));
+      final monitor = await book.pair(invite(a, '192.168.31.161'));
       await monitor.sync();
       await tester.pumpWidget(MaterialApp(
+        locale: locale,
+        supportedLocales: cloverSupportedLocales,
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
         theme: cloverThemeData(theme),
         home: MonitorHome(book: book),
       ));
@@ -135,7 +145,7 @@ void main() {
       }
 
       await tapVisible(find.byKey(const ValueKey('device-banner-$a')));
-      await tapVisible(find.text('进入工具'));
+      await tapVisible(find.text(MobileCopy.openTool.render(locale)));
       await tapVisible(find.text('Saved conversation'));
       await monitor.sync();
       await tester.pumpAndSettle();
@@ -148,20 +158,20 @@ void main() {
       final requestText = within(request, find.text(_request));
       final replyText = within(reply, find.textContaining(_replyStart));
       expect(replyText, findsOneWidget);
-      expect(within(reply, find.text('Codex · 仅三叶窗')), findsOneWidget);
-      expect(within(request, find.textContaining('仅三叶窗')), findsNothing);
+      expect(within(reply, find.text(MobileCopy.toolCloverOnly.render(locale, ['Codex']))), findsOneWidget);
+      expect(within(request, find.text(MobileCopy.youClovertapOnly.render(locale))), findsNothing);
       expect(within(reply, find.textContaining('Important reference and code().')),
           findsOneWidget);
       expect(within(reply, find.textContaining('###')), findsNothing);
       expect(within(reply, find.textContaining('https://example.invalid')),
           findsNothing);
       final moe = theme == CloverTheme.moe;
-      final userAvatar = within(
-        request,
-        moe
-            ? find.byType(CloverUserAvatar)
-            : find.byIcon(Icons.person_outline_rounded),
-      );
+      final avatarKey = find.byKey(const ValueKey('conversation-user-avatar'));
+      final userAvatar = within(request, avatarKey);
+      expect(within(request, find.byType(CloverUserAvatar)), findsOneWidget);
+      expect(tester.widget<Image>(userAvatar).image,
+          const AssetImage('assets/branding/user_avatar.png'));
+      expect(within(reply, avatarKey), findsNothing);
       final replyAvatar = within(
         reply,
         moe
@@ -180,18 +190,18 @@ void main() {
         expect(find.byType(CloverModelAvatar), findsNothing);
       }
 
-      final image = within(request, find.text('原图不可用'));
+      final image = within(request, find.text(MobileCopy.originalImageUnavailable.render(locale)));
       expect(image, findsOneWidget);
       await tapVisible(image);
-      expect(find.text('图片 1 / 1'), findsOneWidget);
-      expect(find.text('原图不可用'), findsOneWidget);
-      await tester.pageBack();
+      expect(find.text(MobileCopy.imagePosition.render(locale, [1,1])), findsOneWidget);
+      expect(find.text(MobileCopy.originalImageUnavailable.render(locale)), findsOneWidget);
+      await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
 
       expect(find.text(_progress), findsNothing);
-      await tapVisible(find.text('查看 1 条过程更新'));
+      await tapVisible(find.text(MobileCopy.showProgressUpdates.render(locale, [1])));
       expect(find.text(_progress), findsOneWidget);
-      await tapVisible(find.text('收起过程更新'));
+      await tapVisible(find.text(MobileCopy.hideProgressUpdates.render(locale)));
       expect(find.text(_progress), findsNothing);
 
       String? copied;
@@ -204,16 +214,16 @@ void main() {
       });
       addTearDown(() =>
           messenger.setMockMethodCallHandler(SystemChannels.platform, null));
-      await tapVisible(within(reply, find.byTooltip('复制全文')));
+      await tapVisible(within(reply, find.byTooltip(MobileCopy.copyFullText.render(locale))));
       expect(copied, _reply);
-      expect(find.text('已复制'), findsOneWidget);
+      expect(find.text(MobileCopy.copied.render(locale)), findsOneWidget);
       await tester.pump(const Duration(seconds: 1));
       await tester.pumpAndSettle();
 
-      final expand = within(reply, find.text('展开原文'));
+      final expand = within(reply, find.text(MobileCopy.expandOriginal.render(locale)));
       await tapVisible(expand);
       expect(within(reply, find.text(_replyEnd)), findsOneWidget);
-      await tapVisible(within(reply, find.text('收起原文')));
+      await tapVisible(within(reply, find.text(MobileCopy.collapseOriginal.render(locale))));
       expect(expand, findsOneWidget);
 
       expect(tester.takeException(), isNull);

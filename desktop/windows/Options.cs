@@ -11,7 +11,7 @@ namespace CloverTap {
             var opts = new Options();
             for (int i = 0; i < args.Length; ++i) {
                 string arg = args[i];
-                if (arg == "--pair-remote") { opts.Pair = true; continue; }
+                if (arg == "--pair" || arg == "--pair-remote") { opts.Pair = true; continue; }
                 if (++i == args.Length) throw new ArgumentException("启动参数缺少值。");
                 string value = args[i];
                 switch (arg) {

@@ -2,7 +2,6 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -26,7 +25,7 @@ namespace CloverTap {
         RegisteredWaitHandle pairSubscription;
         bool pairRequested, disposed;
         Dictionary<string,object> response;
-        string waiting, waitingType, ip, relayUrl;
+        string waiting, waitingType, relayUrl;
         Dictionary<string,object> lastPreview, previewTool;
         string[] previewRoots;
         string[] roots;
@@ -56,7 +55,7 @@ namespace CloverTap {
                 try {
                     pairSignal=EventWaitHandle.OpenExisting(@"Local\CloverTap.Flutter.Pair."+owner);
                     pairSubscription=ThreadPool.RegisterWaitForSingleObject(pairSignal,delegate {
-                        lock(commandLock) { if(disposed)return; pairRequested=true; try { DeliverPair(); } catch { failure="无法打开远程配对窗口。"; } }
+                        lock(commandLock) { if(disposed)return; pairRequested=true; try { DeliverPair(); } catch { failure="无法打开配对窗口。"; } }
                     },null,Timeout.Infinite,false);
                 } catch(WaitHandleCannotBeOpenedException) {}
             }
@@ -64,7 +63,6 @@ namespace CloverTap {
         void DeliverPair() {
             if(!pairRequested || !valid) return;
             service.Poll();
-            if(service.Foreign){pairRequested=false;return;}
             if(service.Child==null) Start();
             if(service.QueuePair()) pairRequested=false;
         }
@@ -85,21 +83,17 @@ namespace CloverTap {
             valid=false;
             settings.Load(); roots=projects.Read();
             relayUrl=File.Exists(Pref("desktop-relay.txt")) ? File.ReadAllText(Pref("desktop-relay.txt")).Trim() : "";
-            var networks=Adapter.Current();
-            string requested=options.Lan ?? (File.Exists(Pref("desktop-lan.txt")) ? File.ReadAllText(Pref("desktop-lan.txt")) : null);
-            ip=(networks.FirstOrDefault(a=>requested!=null && (a.IP ?? "")==requested) ?? networks.First()).IP;
             valid=true;
         }
         void Start() {
             service.Poll();
-            if(service.Foreign || service.Child!=null) return;
+            if(service.Child!=null) return;
             if(!valid) Load();
             if(projects.Missing) projects.Save(roots);
-            service.Start(ip); failure=null;
+            service.Start(); failure=null;
         }
         void Guard() {
             service.Poll();
-            if(service.Foreign) throw new InvalidDataException("端口正由另一进程使用，请先从原窗口停止服务。");
             if(!valid) throw new InvalidDataException("设置读取失败，请修复后刷新。");
         }
         void RestartIfRunning() {
@@ -107,9 +101,9 @@ namespace CloverTap {
         }
         object Info() {
             service.Poll();
-            return new { running=service.Running, started=service.Child!=null, foreign=service.Foreign,
+            return new { running=service.Running, started=service.Child!=null,
                 fault=failure ?? service.Failure, valid, iroh=service.IrohReady, relay=service.RelayKnown, port=options.Port,
-                ip, relayUrl, host=Environment.MachineName, adapters=Adapter.Current().Select(a=>new {ip=a.IP,name=a.Name,kind=a.Kind}),
+                lanUrls=service.LanUrls, remoteState=service.RemoteState, relayUrl, host=Environment.MachineName,
                 roots=roots ?? new string[0], tools=settings.Tools, revision=settings.Revision,
                 minimal=File.Exists(Pref("desktop-theme-minimal")) };
         }
@@ -133,38 +127,32 @@ namespace CloverTap {
                 lock(received) return response;
             } finally { lock(received) { waiting=null; waitingType=null; response=null; } }
         }
-        object CreateFollowupPairingCode(string phoneId) {
-            service.Poll();
-            if(!service.Running || service.Foreign) return new {error="service_not_ready"};
-            var result=ServiceRequest("followup-pairing", id=>service.FollowupPairing(json.Serialize(new {id,phoneId})));
-            if(result==null) return new {error="request_timeout"};
-            object rawData, status;
-            var data=result.TryGetValue("data",out rawData) ? rawData as Dictionary<string,object> : null;
-            if(data==null || !result.TryGetValue("status",out status)) return new {error="request_failed"};
-            if(object.Equals(status,409)) {
-                string error=Str(data,"error");
-                if(error=="no_paired_device" || error=="followup_unavailable") return new {error};
-            }
-            string code=Str(data,"code"), expiresAt=Str(data,"expiresAt");
-            DateTimeOffset expiry;
-            if(!object.Equals(status,200) || code==null || code.Length!=6 || code.Any(c=>c<'0' || c>'9') ||
-                !DateTimeOffset.TryParseExact(expiresAt,"yyyy-MM-dd'T'HH:mm:ss.fff'Z'",CultureInfo.InvariantCulture,
-                    DateTimeStyles.AssumeUniversal,out expiry)) return new {error="request_failed"};
-            return new {code,expiresAt};
-        }
-        object ManagePhones(string op, string phoneId, string value) {
+        object ManagePhones(string op, string phoneId = null, string value = null, string channel = null) {
             Guard();
             if(!service.Running) throw new InvalidDataException("本机服务尚未就绪。");
             var result=ServiceRequest("manage-phones", id=>{
                 var request=new Dictionary<string,object>{{"id",id},{"op",op}};
-                if(op!="list")request["phoneId"]=phoneId;
+                if(phoneId!=null)request["phoneId"]=phoneId;
                 if(op=="rename" || op=="permission")request["value"]=value;
+                if(op=="permission")request["channel"]=channel;
                 return service.ManagePhones(json.Serialize(request));
             });
             object status,data;
             if(result==null || !result.TryGetValue("status",out status) || !Object.Equals(status,200) || !result.TryGetValue("data",out data))
                 throw new InvalidDataException("未能完成手机管理操作，请刷新后重试。");
             return data;
+        }
+        object ProbeRelay(string origin) {
+            string normalized=RelayOrigin(origin);
+            using(var probe=Process.Start(Service.RelayProbeCommand(normalized))) {
+                if(!probe.WaitForExit(6500)) {
+                    probe.Kill();
+                    return new {ok=false};
+                }
+                if(probe.ExitCode!=0) return new {ok=false};
+                try { return json.DeserializeObject(probe.StandardOutput.ReadToEnd()); }
+                catch(ArgumentException) { return new {ok=false}; }
+            }
         }
         static IEnumerable<Dictionary<string,object>> Rows(object raw) {
             var list=raw as IList;
@@ -244,11 +232,22 @@ namespace CloverTap {
         public object Run(Dictionary<string,object> cmd) {
             lock(commandLock) return Dispatch(cmd);
         }
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+        static extern ushort SetThreadUILanguage(ushort language);
+        void SetLanguage(string language) {
+            if(language!="en" && language!="ja" && language!="zh") return;
+            var culture=System.Globalization.CultureInfo.GetCultureInfo(language=="zh"?"zh-CN":language=="ja"?"ja-JP":"en-US");
+            Thread.CurrentThread.CurrentUICulture=culture;
+            SetThreadUILanguage((ushort)culture.LCID);
+            service.SetLanguage(language);
+        }
         object Dispatch(Dictionary<string,object> cmd) {
             string op=Str(cmd,"op");
             Dictionary<string,object> auth=cmd.ContainsKey("auth") ? cmd["auth"] as Dictionary<string,object> : null;
             switch(op) {
+            case "uiLocale": SetLanguage(Str(cmd,"language")); return true;
             case "init":
+                SetLanguage(Str(cmd,"language"));
                 try { Load(); Start(); DeliverPair(); } catch(Exception e) { failure=Safe(e); }
                 return Info();
             case "info": return Info();
@@ -256,27 +255,25 @@ namespace CloverTap {
             case "start": Start(); return Info();
             case "stop": service.Stop(); failure=null; return Info();
             case "pair":
-                service.Poll(); if(!service.Pair()) throw new InvalidDataException("请先启动本机服务。");
+                service.Poll();
+                if(!service.Pair()) throw new InvalidDataException("请先启动本机服务。");
                 return true;
             case "read": return Read(Str(cmd,"path"));
             case "listPhones": return ManagePhones("list",null,null);
             case "renamePhone": return ManagePhones("rename",Str(cmd,"phoneId"),Str(cmd,"name"));
-            case "setPhonePermission": return ManagePhones("permission",Str(cmd,"phoneId"),Str(cmd,"permission"));
+            case "setPhonePermission": return ManagePhones("permission",Str(cmd,"phoneId"),Str(cmd,"permission"),Str(cmd,"channel"));
             case "removePhone": return ManagePhones("remove",Str(cmd,"phoneId"),null);
-            case "createFollowupPairingCode": return CreateFollowupPairingCode(Str(cmd,"phoneId"));
-            case "revokePhones":
-                Guard();
-                var revoked=ServiceRequest("revoke-phones", id=>service.RevokePhones(json.Serialize(new {id})));
-                if(revoked==null || !Object.Equals(revoked["status"],200))
-                    throw new InvalidDataException("未能确认撤销结果，请检查服务后重试。");
-                return Info();
+            case "revokePhone": return ManagePhones("revoke",Str(cmd,"phoneId"));
+            case "revokePhones": return ManagePhones("revokeAll");
+            case "unbindPhones": return ManagePhones("unbindAll");
+            case "testRelay": return ProbeRelay(Str(cmd,"url"));
             case "discover": return Discover("discover",null,null,null);
             case "preview": return Discover("preview",cmd["tool"] as Dictionary<string,object>,Str(cmd,"projectId"),auth,
                     cmd.ContainsKey("offset") && cmd["offset"] is int ? (int)cmd["offset"] : 0,
                     cmd.ContainsKey("summaryOnly") && Object.Equals(cmd["summaryOnly"],true));
             case "configureTool": ConfigureTool(cmd,auth); return Info();
             case "pickHome":
-                using(var folder=new FolderBrowserDialog {Description="选择工具的数据目录",ShowNewFolderButton=false})
+                using(var folder=new FolderBrowserDialog {Description=Str(cmd,"title") ?? "选择工具的数据目录",ShowNewFolderButton=false})
                     return folder.ShowDialog()==DialogResult.OK?folder.SelectedPath:null;
             case "test":
                 string tested=Str(cmd,"tool");
@@ -290,7 +287,7 @@ namespace CloverTap {
                 Guard(); settings.Save(cmd["tools"],Str(cmd,"revision"),auth); RestartIfRunning(); return Info();
             case "addProject":
                 Guard();
-                using(var folder=new FolderBrowserDialog { Description="选择要与已配对手机共享的目录",ShowNewFolderButton=false }) {
+                using(var folder=new FolderBrowserDialog { Description=Str(cmd,"title") ?? "选择要与已配对手机共享的目录",ShowNewFolderButton=false }) {
                     if(folder.ShowDialog()!=DialogResult.OK || !Directory.Exists(folder.SelectedPath)) return Info();
                     var next=roots.Concat(new[]{folder.SelectedPath}).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
                     projects.Save(next); roots=next; RestartIfRunning();
@@ -301,11 +298,6 @@ namespace CloverTap {
                 if(!roots.Contains(path,StringComparer.OrdinalIgnoreCase)) throw new InvalidDataException("目录已变更，请刷新。");
                 var remaining=roots.Where(p=>!string.Equals(p,path,StringComparison.OrdinalIgnoreCase)).ToArray();
                 projects.Save(remaining); roots=remaining; RestartIfRunning(); return Info();
-            case "lan":
-                Guard(); string selected=Str(cmd,"ip");
-                if(!Adapter.Current().Any(a=>a.IP==selected)) throw new InvalidDataException("网卡已变更，请刷新。");
-                Directory.CreateDirectory(options.State); File.WriteAllText(Pref("desktop-lan.txt"),selected ?? "");
-                ip=selected; RestartIfRunning(); return Info();
             case "relay":
                 Guard();
                 if(!(cmd.ContainsKey("url") && cmd["url"] is string)) throw new InvalidDataException("请选择中继。");

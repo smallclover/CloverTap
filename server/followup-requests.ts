@@ -5,7 +5,7 @@ import { writeStateJson } from './state-json.ts';
 import type { FollowupIssue } from './turns.ts';
 
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
-const issuePriority = ['outcome_unknown', 'interaction_required', 'execution_failed'] satisfies FollowupIssue[];
+const issuePriority = ['outcome_unknown', 'interaction_required', 'background_interaction_required', 'execution_failed'] satisfies FollowupIssue[];
 
 function issueKey(project: string, thread: string, rollout: string) {
   const normalized = path.resolve(rollout);

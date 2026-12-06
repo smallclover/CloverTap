@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SERVER = ROOT / "server"
 DIST = ROOT / "dist"
 SERVICE_FILES = (
-    "codex-log.ts", "identity.ts", "images.ts", "iroh.ts", "main.ts", "models.ts",
+    "codex-log.ts", "identity.ts", "images.ts", "iroh.ts", "lan.ts", "main.ts", "models.ts",
     "opencode.ts", "pair-window.ts", "pair-window.cs", "projects.ts", "turns.ts",
     "tool-sources.ts", "tool-discovery.ts", "deepseek-harness.ts",
     "codex-followup.ts", "followup-requests.ts", "remote-history.ts", "state-json.ts",
@@ -193,7 +193,6 @@ def verify(archive_path, temp):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--rust-notices-only", type=Path, help="Write the locked Rust dependency notices ZIP.")
     parser.add_argument("--iroh", type=Path, default=DIST / "clover-iroh.exe")
     parser.add_argument("--desktop", type=Path, default=DIST / "CloverTap-Desktop")
     parser.add_argument("--manager", type=Path, help="Desktop executable inside the staged Flutter bundle, for compatibility.")
@@ -206,15 +205,6 @@ def main():
     parser.add_argument("--vc-runtime", type=Path)
     parser.add_argument("--npm-cache", type=Path, default=Path(os.environ["LOCALAPPDATA"]) / "npm-cache")
     args = parser.parse_args()
-    if args.rust_notices_only:
-        output = args.rust_notices_only.resolve()
-        output.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix=".clovertap-notices-", dir=output.parent) as temp:
-            archive_path = Path(temp) / "notices.zip"
-            with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-                write_rust_notices(archive)
-            os.replace(archive_path, output)
-        return
     if not args.node:
         parser.error("Set -NodeExecutable to a Windows x64 Node installation.")
     openssl = args.openssl or git_mingw()
@@ -234,7 +224,6 @@ def main():
                 if not (desktop / name).is_file():
                     archive.write(crt / name, name)
             archive.write(SERVER / "QUICKSTART-Windows.md", "README-Windows.md")
-            archive.write(ROOT / "LICENSE", "LICENSE")
             archive.write(ROOT / "start-windows.ps1", "start-windows.ps1")
             for name in SERVICE_FILES:
                 archive.write(SERVER / name, "server/" + name)

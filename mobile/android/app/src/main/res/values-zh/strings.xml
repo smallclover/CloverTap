@@ -1,4 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">三叶窗</string>
+    <string name="watch_channel_running">关注中的轮次</string>
+    <string name="watch_channel_completed">轮次完成</string>
+    <string name="watch_private_running">正在后台关注会话</string>
+    <string name="watch_private_completed">关注的轮次已有结果</string>
+    <string name="watch_pause">暂停后台关注</string>
+    <string name="watch_running">运行中</string>
+    <string name="watch_background">三叶窗 · 后台关注中</string>
+    <string name="watch_turn_running">轮次运行中</string>
+    <string name="watch_waiting_tool">已关注工具，等待新会话</string>
+    <string name="watch_sync_sessions">正在同步 %1$d 个关注的会话</string>
+    <string name="watch_sync">正在同步会话，等待轮次结果</string>
+    <string name="watch_view">点按查看对应轮次</string>
 </resources>

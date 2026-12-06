@@ -5,6 +5,8 @@
 #include <flutter/flutter_view_controller.h>
 
 #include <memory>
+#include <array>
+#include <string>
 #include <filesystem>
 #include <flutter/method_channel.h>
 #include <flutter/standard_method_codec.h>
@@ -32,6 +34,8 @@ class FlutterWindow : public Win32Window {
   HICON LoadAppIcon(bool small_icon) const;
   bool dark_icon_ = false;
   const std::filesystem::path dark_icon_file_;
+  const std::filesystem::path language_file_;
+  std::array<std::wstring, 4> labels_{L"CloverTap", L"Open CloverTap", L"Pair a phone", L"Quit CloverTap"};
   void Restore(bool pair);
   bool dart_ready_ = false;
   bool queued_pair_ = false;

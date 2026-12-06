@@ -1,6 +1,7 @@
+import { phoneKey, lanHost } from './pairing-fixture.ts';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises';
 import { request } from 'node:https';
 import { createServer } from 'node:net';
@@ -24,6 +25,7 @@ async function until<T>(check: () => Promise<T | undefined>, note: string) {
   throw new Error(note);
 }
 
+const hostAddress = lanHost();
 const relayUrl = 'https://aps1-1.relay.n0.iroh.link./';
 const fixtureCode = `
   import fs from 'node:fs';
@@ -62,37 +64,25 @@ const runner = `
   import { spawn } from 'node:child_process';
   import assert from 'node:assert/strict';
   import { main } from ${JSON.stringify(entry)};
-  import { FollowupRequests } from ${JSON.stringify(new URL('../followup-requests.ts', import.meta.url).href)};
   const launch = (state, port) => spawn(process.execPath, ['--input-type=module', '-e', ${JSON.stringify(fixtureSupervisor)}, '--', state, String(port)], {
     windowsHide: true, stdio: 'pipe',
   });
-  let writes = 0;
-  const finish = FollowupRequests.prototype.finish;
-  let rejectNextReceiptWrite = false;
-  FollowupRequests.prototype.finish = function(key, record) {
-    if (rejectNextReceiptWrite) {
-      rejectNextReceiptWrite = false;
-      throw new Error('Simulated temporary receipt-file contention');
-    }
-    return finish.call(this, key, record);
-  };
+
+  let runs = 0;
+  const responses = [];
   await main(launch, async (input) => {
-    assert.equal(input.remote, true);
-    assert.equal(input.allowQueue, false);
+    assert.equal(input.nativeTask, true);
     assert.equal(input.canStart(), true);
-    if (input.text === 'Desktop owns the session') {
-      assert.deepEqual(input.remoteContext, []);
-      input.persistRemoteExchange({ turnId: input.lastTurnId, clientUserMessageId: input.clientUserMessageId,
-        text: input.text, answer: 'Answer from snapshot' });
-      rejectNextReceiptWrite = true;
-      return { turnId: input.lastTurnId };
+    const turnId = 'native-iroh-' + ++runs;
+    if (input.interaction) {
+      const offered = input.interaction.show(turnId, {
+        method: 'item/permissions/requestApproval', requestId: runs, canApprove: false,
+        params: { itemId: 'permission-item', cwd: input.cwd, permissions: { network: true } },
+        reply: result => responses.push(result), decline: () => responses.push('declined'),
+      });
+      assert.equal(offered, true);
     }
-    if (input.text === 'Continue from snapshot') {
-      assert.deepEqual(input.remoteContext, [{text: 'Desktop owns the session', answer: 'Answer from snapshot'}]);
-      return { turnId: input.lastTurnId };
-    }
-    assert.equal(input.text, 'Remote fixture');
-    return { turnId: 'fixture-turn-' + ++writes };
+    return { turnId };
   });
 `;
 
@@ -117,8 +107,6 @@ test('Iroh first pairing is scoped to the dedicated TLS listener and preserves e
   await Promise.all([root, privateRoot, journal].map((directory) => mkdir(directory, { recursive: true })));
   const ident = new Identity(state);
   const oldToken = 'A'.repeat(43);
-  const digest = createHash('sha256').update(oldToken).digest('hex');
-  await writeFile(path.join(state, 'phone.json'), JSON.stringify({ digest }));
   const png = await sharp({ create: { width: 12, height: 6, channels: 3, background: '#168777' } }).png().toBuffer();
   const row = (type: string, payload: object) => JSON.stringify({ timestamp: '2026-12-03T00:00:00Z', type, payload }) + '\n';
   const doc = (cwd: string, text: string) => row('session_meta', { id: 'shared-id', cwd, source: 'vscode' }) +
@@ -130,7 +118,7 @@ test('Iroh first pairing is scoped to the dedicated TLS listener and preserves e
 
   const localPort = await freePort();
   const child = spawn(process.execPath, ['--input-type=module', '-e', runner, '--', '--port', String(localPort),
-    '--state-dir', state, '--codex-home', home, '--project', root, '--iroh', '--private-stdio'], { windowsHide: true, stdio: 'pipe' });
+    '--lan', hostAddress, '--state-dir', state, '--codex-home', home, '--project', root, '--iroh', '--private-stdio'], { windowsHide: true, stdio: 'pipe' });
   const closed = new Promise<void>((resolve) => child.once('close', () => resolve()));
   const output = createInterface({ input: child.stdout });
   let stderr = '';
@@ -138,15 +126,13 @@ test('Iroh first pairing is scoped to the dedicated TLS listener and preserves e
   const invites: any[] = [];
   const errors: any[] = [];
   const desktopStatuses: any[] = [];
-  const followupCodes: any[] = [];
-  const revocations: any[] = [];
+  const managed: any[] = [];
   const lines: string[] = [];
   output.on('line', (line) => {
-    if (line.startsWith('{"v":1,')) invites.push(JSON.parse(line));
+    if (line.startsWith('{"v":2,')) invites.push(JSON.parse(line));
     else if (line.startsWith('{"type":"pairing_error"')) errors.push(JSON.parse(line));
     else if (line.startsWith('{"type":"desktop-status"')) desktopStatuses.push(JSON.parse(line));
-    else if (line.startsWith('{"type":"followup-pairing"')) followupCodes.push(JSON.parse(line));
-    else if (line.startsWith('{"type":"revoke-phones"')) revocations.push(JSON.parse(line));
+    else if (line.startsWith('{"type":"manage-phones"')) managed.push(JSON.parse(line));
     else lines.push(line);
   });
   t.after(async () => {
@@ -164,7 +150,7 @@ test('Iroh first pairing is scoped to the dedicated TLS listener and preserves e
     const payload = body && JSON.stringify(body);
     if (payload) { headers['Content-Type'] = 'application/json'; headers['Content-Length'] = Buffer.byteLength(payload); }
     return new Promise((resolve, reject) => {
-      const req = request({ host: '127.0.0.1', port, path: route, method, headers, ca: ident.cert,
+      const req = request({ host: port === localPort ? hostAddress : '127.0.0.1', port, path: route, method, headers, ca: ident.cert,
         checkServerIdentity: () => undefined, agent: false, timeout: 1500 }, (res) => {
         const peer = (res.socket as import('node:tls').TLSSocket).getPeerCertificate();
         const fingerprint = peer.fingerprint256?.replaceAll(':', '').toLowerCase();
@@ -181,218 +167,180 @@ test('Iroh first pairing is scoped to the dedicated TLS listener and preserves e
     });
   }
 
+
   await until(async () => {
     if (child.exitCode !== null) throw new Error(stderr);
-    const reply = await call(localPort, '/v2/device', { token: oldToken }).catch(() => undefined);
-    if (reply?.status === 200) return reply;
-  }, 'Local HTTPS did not start');
-  const connection = path.join(state, 'iroh', 'fixture-connection.json');
-  const stdoutReady = () => until(async () => {
-    const reply = await call(localPort, '/v2/device', { token: oldToken });
-    if (reply.status === 200 && reply.json().device.iroh) return reply.json().device.iroh;
-  }, 'Ready message was not advertised');
-  const readConnection = async () => JSON.parse(await readFile(connection, 'utf8')) as { port: number; pid: number; endpointId: string };
-  const advertisement = await stdoutReady();
-  const ready = await readConnection();
+    if ((await call(localPort, '/v2/device', { token: oldToken }).catch(() => undefined))?.status === 401) return true;
+  }, 'The LAN listener did not reject a bad token');
+  const ready = await until(async () => {
+    try {
+      return JSON.parse(await readFile(path.join(state, 'iroh', 'fixture-connection.json'), 'utf8')) as
+        { port: number; pid: number; endpointId: string };
+    } catch { return undefined; }
+  }, 'Missing dedicated listener');
   const checkDesktopStatus = async (iroh: boolean, relay: boolean) => {
     child.stdin.write('desktop-status\n');
-    assert.deepEqual(await until(async () => desktopStatuses.shift(), 'Missing desktop-status response'),
-      { type: 'desktop-status', iroh, relay });
+    await until(async () => {
+      const status = desktopStatuses.shift();
+      if (!status) child.stdin.write('desktop-status\n');
+      return status?.iroh === iroh && status?.relay === relay || undefined;
+    }, 'Unexpected Iroh status');
   };
   assert.notEqual(ready.port, localPort);
-  assert.deepEqual(advertisement, { endpointId: ready.endpointId, relayUrl });
   await checkDesktopStatus(true, true);
-  const disableRelay = path.join(state, 'iroh', 'fixture-no-relay');
-  await writeFile(disableRelay, '');
-  await until(async () => {
-    const active = (await call(localPort, '/v2/device', { token: oldToken })).json().device.iroh;
-    if (active && !active.relayUrl) return true;
-  }, 'The original endpoint should remain available without a relay');
-  await checkDesktopStatus(true, false);
-  await rm(disableRelay);
-  await until(async () => {
-    if ((await call(localPort, '/v2/device', { token: oldToken })).json().device.iroh?.relayUrl === relayUrl) return true;
-  }, 'The restored relay was not advertised');
-  await checkDesktopStatus(true, true);
-  assert.equal((await call(localPort, '/v2/device')).status, 401);
-  assert.equal((await call(ready.port, '/v2/device')).status, 401);
-  const remoteDevice = await call(ready.port, '/v2/device', { token: oldToken });
-  assert.equal(remoteDevice.status, 200);
-  assert.equal(remoteDevice.fingerprint, ident.fingerprint);
-  assert.deepEqual(remoteDevice.json().device.iroh, advertisement);
-
-  const rootId = project(root).id;
-  const session = `/v2/sessions/codex/${rootId}/shared-id`;
-  const [oldPhone] = new Identity(state).phones();
-  child.stdin.write("followup-pairing " + JSON.stringify({ id: "RemoteGuard", phoneId: oldPhone.id }) + "\n");
-  const scope = await until(async () => followupCodes.shift(), 'Missing local follow-up authorization code');
-  assert.equal(scope.status, 200);
-  const authorization = '/v2/device/authorize-followup';
-  const body = { code: scope.data.code };
-  assert.equal((await call(ready.port, authorization, { token: oldToken, body })).json().error, 'iroh_read_only');
-  assert.equal((await call(localPort, authorization, { token: oldToken, body })).json().authorized, true);
-  assert.equal((await call(localPort, '/v2/device', { token: oldToken })).json().device.tools[0].capabilities.followup, true);
-  const remoteCapabilities = (await call(ready.port, '/v2/device', { token: oldToken })).json().device.tools[0].capabilities;
-  assert.equal(remoteCapabilities.followup, undefined);
-  assert.equal(remoteCapabilities.followupPairing, undefined);
-  assert.equal(remoteCapabilities.remoteFollowupPairing, true);
-  const remoteWrite = await call(ready.port, `${session}/followups`, {
-    token: oldToken, body: { requestId: 'eea9c756-6ee7-4b54-9330-5d64d2115480', text: 'Fixture' },
-  });
-  assert.equal(remoteWrite.status, 403);
-  assert.equal(remoteWrite.json().error, 'followup_not_authorized');
-  assert.equal((await call(ready.port, `${session}/activity`)).status, 401);
-  const remoteActivity = await call(ready.port, `${session}/activity`, { token: oldToken });
-  assert.equal(remoteActivity.status, 200);
-  assert.deepEqual(remoteActivity.json(), { turns: [{ id: 'turn-id', order: 0, status: 'completed', updatedAt: '2026-12-03T00:00:00.000Z' }] });
-  assert.equal((await call(ready.port, `/v2/sessions/codex/${project(privateRoot).id}/shared-id/activity`, { token: oldToken })).status, 404);
-  const remoteList = await call(ready.port, '/v2/sessions', { token: oldToken });
-  assert.equal(remoteList.status, 200);
-  assert.deepEqual(remoteList.json().sessions.map((item: any) => item.projectId), [rootId]);
-  const readable = await call(ready.port, session, { token: oldToken });
-  assert.equal(readable.status, 200);
-  const message = readable.json().turns[0].messages[0];
-  assert.equal(message.text, 'public fixture');
-  const image = `${session}/images/${message.content[1].id}?size=original`;
-  assert.equal((await call(ready.port, image)).status, 401);
-  assert.deepEqual((await call(ready.port, image, { token: oldToken })).data, png);
-  assert.equal((await call(ready.port, `${session}/directory`, { token: oldToken })).status, 200);
-  assert.equal((await call(ready.port, `/v2/sessions/codex/${project(privateRoot).id}/shared-id`, { token: oldToken })).status, 404);
-  assert.equal((await call(ready.port, '/v1/sessions/shared-id', { token: oldToken })).status, 200);
-  assert.equal((await call(ready.port, `https://127.0.0.1:${localPort}/v2/device`, { token: oldToken })).status, 404);
-  assert.equal((await call(ready.port, '/v2/device/unbind', { token: oldToken })).status, 404);
-  assert.equal((await call(ready.port, '/v2/device/unbind', { token: oldToken, body: {} })).status, 405);
-  assert.equal((await call(ready.port, '/v2/device', { token: oldToken, method: 'GET', body: {} })).status, 400);
-
-  const redeem = '/v2/pair/remote';
-  const wrong = { code: 'C'.repeat(43) };
-  assert.equal((await call(ready.port, redeem, { body: wrong })).status, 403);
-  const invite = (command: string) => {
-    child.stdin.write(`${command}\n`);
-    return until(async () => invites.shift(), `Missing ${command} response`);
+  const invite = () => {
+    child.stdin.write('pair\n');
+    return until(async () => invites.shift(), 'Missing private invite');
   };
-  const invitation = await invite('pair');
-  assert.deepEqual(invitation.iroh, advertisement);
-  assert.equal(invitation.v, 1);
-  assert.equal(invitation.url, `https://127.0.0.1:${localPort}`);
-  assert.equal(invitation.pin, ident.fingerprint);
+  const manage = async (op: string, params: Record<string, string> = {}) => {
+    child.stdin.write('manage-phones ' + JSON.stringify({ id: 'fixture', op, ...params }) + '\n');
+    const result = await until(async () => managed.shift(), 'Missing private management response');
+    assert.equal(result.status, 200);
+    return result.data.phones;
+  };
+  const a = phoneKey(), b = phoneKey();
+  const invitation = await invite();
+  assert.equal(invitation.v, 2);
   assert.equal(invitation.pairVia, undefined);
-  for (const route of ['/v1/pair', '/v2/pair']) {
-    assert.equal((await call(ready.port, route, { body: { code: invitation.code } })).status, 405);
-  }
-  assert.equal((await call(ready.port, redeem, { body: { code: invitation.code } })).status, 403);
-  const superseded = await invite('pair-remote');
-  const remoteInvite = await invite('pair-remote');
-  assert.equal(remoteInvite.v, 1);
-  assert.equal(remoteInvite.pairVia, 'iroh');
-  assert.equal(remoteInvite.pin, ident.fingerprint);
-  assert.equal(remoteInvite.url, invitation.url);
-  assert.deepEqual(remoteInvite.iroh, advertisement);
-  const remoteBody = { code: remoteInvite.code, scope: 'followup' };
-  assert.equal((await call(ready.port, redeem, { body: wrong })).status, 403);
-  assert.equal((await call(ready.port, redeem, { body: { code: superseded.code } })).status, 403);
-  assert.equal((await call(localPort, redeem, { body: remoteBody })).status, 404);
-  assert.equal((await call(localPort, '/v2/pair', { body: remoteBody })).status, 403);
-  assert.equal((await call(ready.port, `${redeem}?via=iroh`, { body: remoteBody })).status, 405);
-  const redemptions = await Promise.all([call(ready.port, redeem, { body: remoteBody }), call(ready.port, redeem, { body: remoteBody })]);
-  assert.deepEqual(redemptions.map(({ status }) => status).sort(), [200, 403]);
-  const redeemed = redemptions.find(({ status }) => status === 200)!;
-  assert.equal(redeemed.fingerprint, ident.fingerprint);
-  const remoteToken = redeemed.json().token;
-  assert.deepEqual(redeemed.json().device.iroh, advertisement);
-  assert.equal((await call(ready.port, redeem, { body: remoteBody })).status, 403);
-  assert.equal((await call(ready.port, session, { token: remoteToken })).status, 200);
-  assert.deepEqual((await call(ready.port, image, { token: remoteToken })).data, png);
-  assert.equal(redeemed.json().device.tools[0].capabilities.followup, undefined);
-  const followupRoute = `${session}/followups`;
-  const writeBody = { requestId: 'da9c7560-6ee7-4b54-9330-5d64d2115480', text: 'Remote fixture' };
-  assert.equal((await call(ready.port, followupRoute, { token: remoteToken, body: writeBody })).status, 403);
-  const writableInvite = await invite('pair-remote write');
-  const writable = await call(ready.port, redeem, { body: { code: writableInvite.code, scope: 'read' } });
-  assert.equal(writable.status, 200);
-  const writeToken = writable.json().token;
-  const clientMessageId = (requestId: string) => followupClientMessageId(followupRequestKey(
-    createHash('sha256').update(writeToken).digest('hex'), rootId, 'shared-id', requestId));
-  assert.equal(writable.json().device.tools[0].capabilities.followup, true);
-  assert.equal(writable.json().device.tools[0].capabilities.safeFollowup, true);
-  assert.equal((await call(localPort, '/v2/device', { token: writeToken })).json().device.tools[0].capabilities.safeFollowup, true);
-  assert.equal((await call(localPort, '/v2/device', { token: oldToken })).json().device.tools[0].capabilities.safeFollowup, undefined);
-  assert.equal((await call(ready.port, '/v2/device', { token: writeToken })).json().device.tools[0].capabilities.followup, true);
-  for (const route of [followupRoute + '?extra=1', followupRoute + '/', followupRoute.replace('codex', 'opencode'),
-    followupRoute.replace('/shared-id/', '/%73hared-id/'), '/v2/device/unbind', authorization]) {
-    assert.equal((await call(ready.port, route, { token: writeToken, body: writeBody })).status, 405);
-  }
-  assert.equal((await call(ready.port, followupRoute, { body: writeBody })).status, 401);
-  assert.equal((await call(ready.port, followupRoute.replace(rootId, project(privateRoot).id),
-    { token: writeToken, body: writeBody })).status, 404);
-  const sent = await call(ready.port, followupRoute, { token: writeToken, body: writeBody,
-    headers: { 'x-clovertap-followup-queue': '1' } });
-  assert.equal(sent.status, 202);
-  assert.deepEqual(sent.json(), { status: 'accepted', turnId: 'fixture-turn-1', requestId: writeBody.requestId,
-    clientUserMessageId: clientMessageId(writeBody.requestId) });
-  const lockedBody = { requestId: 'a904cc6a-1567-4b1f-be74-94dded92b19a', text: 'Desktop owns the session' };
-  const locked = await call(ready.port, followupRoute, { token: writeToken, body: lockedBody });
-  assert.equal(locked.status, 202, locked.data.toString());
-  assert.equal(locked.json().turnId, 'turn-id');
-  assert.deepEqual((await call(ready.port, followupRoute, { token: writeToken, body: { ...lockedBody, checkOnly: true } })).json(), locked.json());
-  const detail = (await call(ready.port, session, { token: remoteToken })).json();
-  assert.deepEqual(detail.turns[0].messages.slice(-2).map((message: {text: string; clientUserMessageId?: string}) =>
-    [message.text, message.clientUserMessageId]), [
-      ['Desktop owns the session', locked.json().clientUserMessageId], ['Answer from snapshot', undefined],
-    ]);
-  assert.equal((await call(ready.port, followupRoute, { token: writeToken,
-    body: { requestId: 'a84cbb4f-0c41-4cb0-bf85-45930c41d547', text: 'Continue from snapshot' } })).status, 202);
-  assert.deepEqual((await call(ready.port, followupRoute, { token: writeToken, body: writeBody })).json(), sent.json());
-  assert.deepEqual((await call(ready.port, followupRoute,
-    { token: writeToken, body: { ...writeBody, checkOnly: true } })).json(), sent.json());
-  const localBody = { ...writeBody, requestId: 'da9c7560-6ee7-4b54-9330-5d64d2115481' };
-  const localWrite = await call(localPort, followupRoute, { token: writeToken, body: localBody,
-    headers: { 'x-clovertap-followup-queue': '1' } });
-  assert.deepEqual(localWrite.json(), { status: 'accepted', turnId: 'fixture-turn-2', requestId: localBody.requestId,
-    clientUserMessageId: clientMessageId(localBody.requestId) });
-  assert.notEqual(localWrite.json().clientUserMessageId, sent.json().clientUserMessageId);
-  assert.equal((await call(localPort, '/v2/device', { token: oldToken })).status, 200);
-
-  process.kill(ready.pid);
-  await until(async () => {
-    const reply = await call(localPort, '/v2/device', { token: oldToken });
-    if (reply.status === 200 && !reply.json().device.iroh) return reply;
-  }, 'Exited sidecar retained its advertised address');
+  assert.deepEqual(invitation.lanUrls, ['https://' + hostAddress + ':' + localPort]);
+  assert.equal(invitation.url, invitation.lanUrls[0]);
+  assert.equal(invitation.iroh.endpointId, ready.endpointId);
+  const firstProof = a.proof(invitation);
+  assert.equal((await call(localPort, '/v2/pair', { body: { code: invitation.code } })).status, 403);
+  assert.equal((await call(localPort, '/v1/pair', { body: firstProof })).status, 404);
+  const paired = await Promise.all([
+    call(localPort, '/v2/pair', { body: firstProof }),
+    call(ready.port, '/v2/pair', { body: firstProof }),
+  ]);
+  assert.deepEqual(paired.map(result => result.status), [200, 200]);
+  let token = paired[0].json().token as string;
+  assert.ok(token === paired[1].json().token);
+  assert.equal(paired[1].json().device.accessPolicy.permission, 'read');
+  assert.equal((await call(ready.port, '/v2/pair', { body: b.proof(invitation) })).status, 403);
+  const secondInvite = await invite();
+  const secondProof = b.proof(secondInvite);
+  const second = await call(ready.port, '/v2/pair', { body: secondProof });
+  const localRetry = await call(localPort, '/v2/pair', { body: secondProof });
+  assert.equal(localRetry.status, 200);
+  assert.ok(localRetry.json().token === second.json().token);
+  assert.equal(localRetry.json().device.accessPolicy.permission, 'readWrite');
+  assert.equal(second.status, 200);
+  const other = second.json().token;
+  const phones = await manage('list');
+  assert.equal(phones.length, 2);
+  assert.deepEqual(phones.map((phone: { name: string }) => phone.name), ['示例手机', '示例手机']);
+  assert.deepEqual(second.json().device.accessPolicy, { channel: 'remote', permission: 'read', deviceId: b.id });
+  const localDevice = paired[0].json().device;
+  assert.deepEqual(localDevice.accessPolicy, { channel: 'lan', permission: 'readWrite', deviceId: a.id });
+  const remoteDevice = await call(ready.port, '/v2/device', { token });
+  assert.equal(remoteDevice.fingerprint, ident.fingerprint);
+  assert.deepEqual(remoteDevice.json().device.iroh, { endpointId: ready.endpointId, relayUrl });
+  assert.deepEqual(remoteDevice.json().device.accessPolicy, { channel: 'remote', permission: 'read', deviceId: a.id });
+  assert.equal(remoteDevice.json().device.tools[0].capabilities.codexTaskFollowup, undefined);
+  assert.deepEqual(remoteDevice.json().device.lanUrls, invitation.lanUrls);
+  const relayOff = path.join(state, 'iroh', 'fixture-no-relay');
+  await writeFile(relayOff, '');
   await checkDesktopStatus(false, false);
-  child.stdin.write('pair-remote\n');
-  assert.deepEqual(await until(async () => errors.shift(), 'Missing Iroh-unavailable response'),
-    { type: 'pairing_error', command: 'pair-remote', error: 'iroh_unavailable' });
-  assert.match(stderr, /Iroh.+USB 和局域网仍可使用/);
-  const recovered = await stdoutReady();
-  const replacement = await readConnection();
-  assert.notEqual(replacement.pid, ready.pid);
-  assert.deepEqual(recovered, advertisement);
-  assert.equal((await call(localPort, '/v2/device', { token: oldToken })).status, 200);
-  assert.ok(lines.some((line) => line.includes('Iroh 外网入口已就绪')));
+  const onlyLan = await invite();
+  assert.deepEqual(onlyLan.lanUrls, invitation.lanUrls);
+  assert.equal(onlyLan.iroh, undefined);
+  await rm(relayOff);
+  await checkDesktopStatus(true, true);
+  assert.equal((await call(ready.port, '/v2/sessions', { token })).json().sessions.length, 1);
+  assert.equal((await call(ready.port, '/v2/device/authorize-followup', { token, body: {} })).status, 405);
 
-  const paired = await call(localPort, '/v2/pair', { body: { code: invitation.code } });
-  assert.equal(paired.status, 200);
-  const newToken = paired.json().token;
-  assert.deepEqual(paired.json().device.iroh, advertisement);
-  assert.equal((await call(ready.port, session, { token: oldToken })).status, 200);
-  assert.equal((await call(ready.port, session, { token: newToken })).status, 200);
-  assert.equal((await call(localPort, '/v2/device/unbind', { token: newToken, body: {} })).status, 200);
-  assert.equal((await call(ready.port, session, { token: newToken })).status, 401);
-  assert.equal((await call(ready.port, session, { token: remoteToken })).status, 200);
-  assert.equal((await call(localPort, '/v2/device/unbind', { token: remoteToken, body: {} })).status, 200);
-  assert.equal((await call(ready.port, session, { token: remoteToken })).status, 401);
-  assert.equal((await call(ready.port, session, { token: oldToken })).status, 200);
-  const cancelled = await invite('pair-remote');
-  child.stdin.write('revoke-phones {"id":"RemoteGuard"}\n');
-  assert.deepEqual(await until(async () => revocations.shift(), 'Missing private revocation acknowledgment'),
-    { type: 'revoke-phones', id: 'RemoteGuard', status: 200, data: { revoked: true } });
-  assert.equal((await call(localPort, '/v2/device', { token: oldToken })).status, 401);
-  assert.equal((await call(ready.port, followupRoute, { token: writeToken, body: writeBody })).status, 401);
-  assert.equal((await call(ready.port, redeem, { body: { code: cancelled.code } })).status, 403);
+  const projectId = project(root).id;
+  const sessionRoute = '/v2/sessions/codex/' + projectId + '/shared-id';
+  const replies = sessionRoute + '/interactions';
+  const followups = sessionRoute + '/followups';
+  const post = { requestId: randomUUID(), text: 'Synthetic interactive request' };
+  const taskHeaders = () => ({ 'X-CloverTap-Codex-Task': '1', 'X-CloverTap-Codex-Interaction': 'normal' });
+  await until(async () => {
+    const response = await call(localPort, sessionRoute, { token });
+    return response.status === 200 || undefined;
+  }, 'Synthetic Codex session unavailable');
+  assert.equal((await call(ready.port, followups, { token, body: post, headers: taskHeaders() })).json().error, 'access_revoked');
+  const sent = await call(localPort, followups, { token, body: post, headers: taskHeaders() });
+  assert.equal(sent.status, 202);
+  const receiptKey = followupRequestKey(a.id, projectId, 'shared-id', post.requestId);
+  const savedReceipt = JSON.parse(await readFile(path.join(state, 'followup-requests', receiptKey + '.json'), 'utf8'));
+  assert.equal(savedReceipt.status, 'accepted', stderr.includes('无法更新手机消息回执') ? 'Could not persist receipt' : 'Receipt was not accepted');
+  const clientId = followupClientMessageId(receiptKey);
+  assert.equal(sent.json().clientUserMessageId, clientId);
+  const interaction = (await call(localPort, replies, { token })).json().pending[0];
+  assert.ok(interaction?.id);
+  const decline = { id: interaction.id, decision: 'decline' };
+  assert.equal((await call(ready.port, replies, { token, body: decline })).json().error, 'access_revoked');
+  await manage('permission', { phoneId: a.id, channel: 'remote', value: 'readWrite' });
+  await manage('rename', { phoneId: a.id, value: '本机重命名' });
+  assert.equal((await call(ready.port, replies, { token: other })).status, 403);
+  assert.deepEqual((await call(localPort, replies, { token: other })).json(), { pending: [] });
+  const rotated = await call(ready.port, '/v2/pair', { body: a.proof(await invite(), '新型号') });
+  assert.equal(rotated.status, 200);
+  const old = token;
+  token = rotated.json().token;
+  assert.equal((await call(localPort, '/v2/device', { token: old })).status, 401);
+  assert.equal((await manage('list')).find((phone: { id: string }) => phone.id === a.id).name, '本机重命名');
+  assert.equal((await call(ready.port, replies, { token })).json().pending[0].id, interaction.id);
+  assert.equal((await call(ready.port, replies, { token, body: { ...decline, decision: 'accept' } })).status, 409);
+  assert.deepEqual((await call(ready.port, replies, { token, body: decline })).json(), { status: 'submitted' });
+  assert.deepEqual((await call(ready.port, replies, { token, body: decline })).json(), { status: 'submitted' });
+  assert.deepEqual((await call(ready.port, followups, { token, body: post, headers: taskHeaders() })).json(), sent.json());
 
-  child.stdin.end('quit\n');
-  await closed;
-  assert.throws(() => process.kill(replacement.pid, 0), { code: 'ESRCH' });
+  const next = { ...post, requestId: randomUUID() };
+  const nextResult = await call(ready.port, followups, { token, body: next, headers: taskHeaders() });
+  assert.equal(nextResult.json().turnId, 'native-iroh-2');
+  const pending = (await call(ready.port, replies, { token })).json().pending[0];
+  await manage('revoke', { phoneId: a.id });
+  for (const port of [localPort, ready.port]) {
+    assert.equal((await call(port, '/v2/device', { token })).json().error, 'access_revoked');
+  }
+  assert.equal((await call(ready.port, followups, { token, body: { ...next, checkOnly: true } })).status, 403);
+  await manage('permission', { phoneId: a.id, channel: 'remote', value: 'read' });
+  assert.deepEqual((await call(ready.port, followups, { token, body: { ...next, checkOnly: true } })).json(), nextResult.json());
+  assert.equal((await call(ready.port, followups, { token, body: { ...next, requestId: randomUUID() }, headers: taskHeaders() })).status, 403);
+  assert.equal((await call(ready.port, replies, { token, body: { ...decline, id: pending.id } })).status, 403);
+  await manage('permission', { phoneId: a.id, channel: 'remote', value: 'readWrite' });
+  assert.equal((await call(ready.port, replies, { token, body: { ...decline, id: pending.id } })).json().error, 'interaction_missing');
+  // Begin a write with only a byte of the body, then cycle authorization before sending the rest.
+  const partial = JSON.stringify({ ...post, requestId: randomUUID() });
+  let upload!: ReturnType<typeof request>;
+  const uploadStatus = new Promise<number>((resolve, reject) => {
+    upload = request({ host: '127.0.0.1', port: ready.port, path: followups, method: 'POST',
+      headers: { ...taskHeaders(), Authorization: 'Bearer ' + token, 'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(partial) },
+      ca: ident.cert, checkServerIdentity: () => undefined, agent: false }, response => {
+        response.resume();
+        resolve(response.statusCode!);
+      });
+    upload.once('error', reject);
+    upload.write(partial.slice(0, 1));
+  });
+  await delay(100);
+  await manage('permission', { phoneId: a.id, channel: 'remote', value: 'none' });
+  await manage('permission', { phoneId: a.id, channel: 'remote', value: 'readWrite' });
+  upload.end(partial.slice(1));
+  assert.equal(await uploadStatus, 403);
+  const unused = await invite();
+  await manage('remove', { phoneId: a.id });
+  assert.equal((await call(localPort, '/v2/pair', { body: a.proof(unused) })).status, 403);
+  assert.equal((await call(ready.port, '/v2/device', { token })).status, 401);
+  assert.equal((await call(ready.port, '/v2/device', { token: other })).status, 200);
+  await manage('revokeAll');
+  assert.equal((await manage('list')).length, 1);
+  assert.equal((await call(ready.port, '/v2/device', { token: other })).status, 403);
+  await manage('unbindAll');
+  assert.equal((await manage('list')).length, 0);
+  assert.equal((await call(localPort, '/v2/pair', { body: b.proof(unused) })).status, 403);
+  assert.equal((await call(ready.port, '/v2/device', { token: other })).status, 401);
+  const race = await invite();
+  const racers = await Promise.all([
+    call(localPort, '/v2/pair', { body: a.proof(race) }),
+    call(ready.port, '/v2/pair', { body: b.proof(race) }),
+  ]);
+  assert.deepEqual(racers.map(row => row.status).sort(), [200, 403]);
+  assert.equal((await manage('list')).length, 1);
+  await manage('unbindAll');
 });
 
 test('custom Iroh relays validate DNS HTTPS origins and disallow fallback announcements', { timeout: 10000 }, async (t) => {
@@ -449,7 +397,7 @@ test('private commands keep pairing payloads and desktop status out of a regular
   const outputPath = path.join(temp, 'stdout.log');
   const log = await open(outputPath, 'w');
   const child = spawn(process.execPath, ['--input-type=module', '-e', runner, '--', '--port', String(await freePort()),
-    '--state-dir', path.join(temp, 'state'), '--codex-home', path.join(temp, 'logs'), '--project', temp, '--iroh', '--private-stdio'],
+    '--lan', hostAddress, '--state-dir', path.join(temp, 'state'), '--codex-home', path.join(temp, 'logs'), '--project', temp, '--iroh', '--private-stdio'],
     { windowsHide: true, stdio: ['pipe', log.fd, 'pipe'] });
   const closed = new Promise<void>((resolve) => child.once('close', () => resolve()));
   child.stderr.resume();
@@ -462,10 +410,10 @@ test('private commands keep pairing payloads and desktop status out of a regular
   });
   await until(async () => (await readFile(outputPath, 'utf8')).includes('Iroh 外网入口已就绪') || undefined,
     'Iroh did not become ready');
-  child.stdin.write('desktop-status\ndesktop-read {"id":"Log","path":"/v2/device"}\nfollowup-pairing {"id":"Log"}\npair\nusb\npair-remote\n');
+  child.stdin.write('desktop-status\ndesktop-read {"id":"Log","path":"/v2/device"}\nfollowup-pairing {"id":"Log"}\npair\nusb\n');
   const text = await until(async () => {
     const current = await readFile(outputPath, 'utf8');
-    if ((current.match(/"error":"private_output_required"/g) ?? []).length === 3) return current;
+    if ((current.match(/"error":"private_output_required"/g) ?? []).length === 1) return current;
   }, 'Expected each command to refuse a regular output file');
   assert.equal(/"code":|"pin":|"type":"(?:desktop-(?:status|read)|followup-pairing)"|\x1b\[97;40m/.test(text), false);
 });
@@ -473,7 +421,7 @@ test('private commands keep pairing payloads and desktop status out of a regular
 test('desktop status works over private pipes with pairing output disabled', { timeout: 12000 }, async (t) => {
   const temp = await mkdtemp(path.join(tmpdir(), 'clover-desktop-status-'));
   const child = spawn(process.execPath, ['--input-type=module', '-e', runner, '--', '--port', String(await freePort()),
-    '--state-dir', path.join(temp, 'state'), '--codex-home', path.join(temp, 'logs'), '--project', temp, '--iroh'],
+    '--lan', hostAddress, '--state-dir', path.join(temp, 'state'), '--codex-home', path.join(temp, 'logs'), '--project', temp, '--iroh'],
     { windowsHide: true, stdio: 'pipe' });
   const closed = new Promise<void>((resolve) => child.once('close', () => resolve()));
   const output = createInterface({ input: child.stdout });
@@ -492,12 +440,15 @@ test('desktop status works over private pipes with pairing output disabled', { t
     await rm(temp, { recursive: true, force: true });
   });
   await until(async () => ready || undefined, 'Iroh did not become ready');
-  child.stdin.write('desktop-status\ndesktop-read {"id":"NoOptIn","path":"/v2/device"}\npair-remote\n');
+  child.stdin.write('desktop-status\ndesktop-read {"id":"NoOptIn","path":"/v2/device"}\npair\n');
   await until(async () => statuses.length >= 2 || undefined, 'Missing desktop control responses');
-  assert.deepEqual(statuses.map((line) => JSON.parse(line)), [
-    { type: 'desktop-status', iroh: true, relay: true },
-    { type: 'pairing_error', command: 'pair-remote', error: 'private_output_required' },
-  ]);
+  const status = JSON.parse(statuses[0]);
+  assert.equal(status.type, 'desktop-status');
+  assert.equal(status.remoteState, 'ready');
+  assert.equal(status.iroh, true);
+  assert.equal(status.relay, true);
+  assert.equal(new URL(status.lanUrls[0]).hostname, hostAddress);
+  assert.deepEqual(JSON.parse(statuses[1]), { type: 'pairing_error', command: 'pair', error: 'private_output_required' });
 });
 
 test('an abruptly terminated private-stdio owner releases the service listener', { timeout: 12000 }, async (t) => {
@@ -514,7 +465,7 @@ test('an abruptly terminated private-stdio owner releases the service listener',
     child.stderr.resume();
   `;
   const owner = spawn(process.execPath, ['--input-type=module', '-e', ownerCode, '--', '--port', String(port),
-    '--state-dir', state, '--codex-home', path.join(temp, 'no-history'), '--project', temp, '--iroh', '--private-stdio'],
+    '--lan', hostAddress, '--state-dir', state, '--codex-home', path.join(temp, 'no-history'), '--project', temp, '--iroh', '--private-stdio'],
     { windowsHide: true, stdio: 'pipe' });
   const closed = new Promise<void>((resolve) => owner.once('close', () => resolve()));
   const output = createInterface({ input: owner.stdout });
@@ -544,18 +495,9 @@ test('an abruptly terminated private-stdio owner releases the service listener',
   await closed;
   await until(async () => (!alive(servicePid!) && !alive(nativePid!)) || undefined, 'Service or native bridge survived the owner');
 
-  // Windows can release the socket after the process has already exited.
-  await until(async () => {
-    const listener = createServer();
-    try {
-      await new Promise<void>((resolve, reject) => listener.once('error', reject).listen(port, '127.0.0.1', resolve));
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'EADDRINUSE') return undefined;
-      throw error;
-    }
-    await new Promise<void>((resolve, reject) => listener.close((error) => error ? reject(error) : resolve()));
-    return true;
-  }, 'The former service listener did not release its port');
+  const listener = createServer();
+  await new Promise<void>((resolve, reject) => listener.once('error', reject).listen(port, '127.0.0.1', resolve));
+  await new Promise<void>((resolve) => listener.close(() => resolve()));
 });
 
 test('closing the owner pipe terminates the native bridge even without a quit command', { timeout: 10000 }, async (t) => {
@@ -579,4 +521,43 @@ test('closing the owner pipe terminates the native bridge even without a quit co
   child.stdin.destroy();
   await closed;
   assert.throws(() => process.kill(native.pid, 0), { code: 'ESRCH' });
+});
+
+test('publishes a remote-only invitation and withholds invitations when neither entry is ready', { timeout: 12000 }, async (t) => {
+  const temp = await mkdtemp(path.join(tmpdir(), 'clover-remote-only-'));
+  const state = path.join(temp, 'state');
+  const child = spawn(process.execPath, ['--input-type=module', '-e', runner, '--',
+    '--state-dir', state, '--codex-home', path.join(temp, 'codex'), '--project', temp, '--iroh', '--private-stdio'],
+    { windowsHide: true, stdio: 'pipe' });
+  const closed = new Promise<void>((resolve) => child.once('close', () => resolve()));
+  const output = createInterface({ input: child.stdout });
+  child.stderr.resume();
+  const replies: any[] = [];
+  output.on('line', line => { if (line.startsWith('{')) replies.push(JSON.parse(line)); });
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null) child.stdin.end('quit\n');
+    const force = setTimeout(() => child.kill(), 2000);
+    try { await closed; } finally { clearTimeout(force); }
+    output.close();
+    await rm(temp, { recursive: true, force: true });
+  });
+  const status = (expected: string) => until(async () => {
+    child.stdin.write('desktop-status\n');
+    const index = replies.findIndex(row => row.remoteState === expected);
+    return index >= 0 ? replies.splice(index, 1)[0] : undefined;
+  }, 'Missing expected remote phase');
+  const starting = await status('starting');
+  assert.deepEqual(starting.lanUrls, []);
+  const active = await status('ready');
+  assert.deepEqual(active.lanUrls, []);
+  child.stdin.write('pair\n');
+  const invite = await until(async () => replies.find(row => row.v === 2), 'Missing remote-only invite');
+  assert.deepEqual(invite.lanUrls, []);
+  assert.equal(invite.url, undefined);
+  assert.ok(invite.iroh?.endpointId);
+  await writeFile(path.join(state, 'iroh', 'fixture-no-relay'), '');
+  const unavailable = await status('unavailable');
+  assert.deepEqual(unavailable.lanUrls, []);
+  child.stdin.write('pair\n');
+  await until(async () => replies.find(row => row.error === 'connection_unavailable'), 'An offline service should not issue an invite');
 });

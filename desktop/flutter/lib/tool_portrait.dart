@@ -89,7 +89,22 @@ class DesktopToolPortrait extends StatelessWidget {
       if (portrait.avatar) {
         return Center(child: SizedBox.square(dimension: 72, child: artwork));
       }
-      return artwork;
+      if (portrait.asset != 'gpt-tool-portrait.png') return artwork;
+      // Size the mask to the source image, even in a wider card that letterboxes it.
+      return Align(
+        alignment: Alignment.bottomCenter,
+        child: AspectRatio(
+          aspectRatio: 1120 / 885,
+          child: ShaderMask(
+            blendMode: BlendMode.dstIn,
+            shaderCallback: (bounds) => const LinearGradient(
+              colors: [Colors.white, Color(0x00ffffff)],
+              stops: [.92, 1],
+            ).createShader(bounds),
+            child: artwork,
+          ),
+        ),
+      );
     }
 
     final reported = modelId != null || modelFamily != null;

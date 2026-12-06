@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:clovertap_about/clovertap_about.dart';
 import 'package:clovertap_about/app_icon_setting.dart';
+import 'package:clovertap_about/clover_locale.dart';
+import 'desktop_strings.dart';
 import 'bridge.dart';
 import 'tool_portrait.dart';
 part 'manage.dart';
@@ -15,11 +17,11 @@ part 'tool_setup.dart';
 const channel = MethodChannel('cn.clovertap/desktop');
 const _desktopVersion = String.fromEnvironment(
   'FLUTTER_BUILD_NAME',
-  defaultValue: '0.4.23',
+  defaultValue: '0.4.30',
 );
 const _desktopBuild = String.fromEnvironment(
   'FLUTTER_BUILD_NUMBER',
-  defaultValue: '34',
+  defaultValue: '41',
 );
 const _iris = Color(0xff684899);
 const _irisInk = Color(0xff59427e);
@@ -39,7 +41,89 @@ class DesktopApp extends StatefulWidget {
   State<DesktopApp> createState() => _Desk();
 }
 
-class _Desk extends State<DesktopApp> {
+extension _LocalizedState on State {
+  DesktopStrings get l => DesktopStrings(Localizations.localeOf(context));
+}
+
+class _Desk extends State<DesktopApp> with WidgetsBindingObserver {
+  String preference = 'system';
+  List<Locale>? windowsLocales;
+  bool savingLanguage = false;
+  Locale get locale => resolveCloverLocale(
+    preference,
+    windowsLocales ?? WidgetsBinding.instance.platformDispatcher.locales,
+  );
+  DesktopStrings get l => DesktopStrings(locale);
+
+  Future<void> readLanguages({bool startup = false}) async {
+    try {
+      final settings = await channel.invokeMapMethod<String, dynamic>(
+        'getLanguages',
+      );
+      if (!mounted || settings == null) return;
+      final languages = (settings['locales'] as List)
+          .whereType<String>()
+          .map((tag) => Locale(tag.split('-').first.toLowerCase()))
+          .toList();
+      update(() {
+        windowsLocales = languages.isEmpty ? null : languages;
+        if (startup) preference = settings['preference'] as String? ?? 'system';
+      });
+    } on Exception {
+      // Flutter also reports platform locales when a native preference is unavailable.
+    }
+  }
+
+  Future<void> syncLanguage() async {
+    final strings = l;
+    try {
+      await channel.invokeMethod<void>('setLabels', [
+        strings.windowTitle,
+        strings.openApp,
+        strings.pair,
+        strings.exitApp,
+      ]);
+    } on Exception {
+      /* The Windows channel is optional in widget tests. */
+    }
+    if (started) {
+      try {
+        await bridge.call('uiLocale', {'language': locale.languageCode});
+      } catch (e) {
+        if (mounted) announce(l.diagnostic(clean(e)));
+      }
+    }
+  }
+
+  @override
+  void didChangeLocales(List<Locale>? locales) {
+    unawaited(systemLanguageChanged());
+  }
+
+  Future<void> systemLanguageChanged() async {
+    if (!mounted) return;
+    await readLanguages();
+    if (mounted && preference == 'system') {
+      setState(() {});
+      await syncLanguage();
+    }
+  }
+
+  Future<void> chooseLanguage(String next) async {
+    if (savingLanguage || next == preference) return;
+    update(() => savingLanguage = true);
+    try {
+      await channel.invokeMethod<void>('saveLanguage', next);
+      if (!mounted) return;
+      update(() => preference = next);
+      await syncLanguage();
+    } on Exception {
+      if (mounted) announce(l.saveLanguageFailed);
+    } finally {
+      update(() => savingLanguage = false);
+    }
+  }
+
   late final bridge = widget.serviceBridge ?? DesktopBridge();
   final nav = GlobalKey<NavigatorState>(),
       messages = GlobalKey<ScaffoldMessengerState>();
@@ -76,8 +160,11 @@ class _Desk extends State<DesktopApp> {
   @override
   void initState() {
     super.initState();
-    pendingPair = widget.args.contains('--pair-remote');
+    WidgetsBinding.instance.addObserver(this);
+    pendingPair =
+        widget.args.contains('--pair') || widget.args.contains('--pair-remote');
     channel.setMethodCallHandler((call) async {
+      if (call.method == 'languagesChanged') await systemLanguageChanged();
       if (call.method == 'pair') {
         pendingPair = true;
         await tick();
@@ -98,14 +185,19 @@ class _Desk extends State<DesktopApp> {
 
   Future<void> initialize() async {
     try {
+      await readLanguages(startup: true);
+      if (!mounted) return;
+      await syncLanguage();
       await bridge.open(widget.args);
-      final initial = await bridge.call('init') as Json;
+      final initial =
+          await bridge.call('init', {'language': locale.languageCode}) as Json;
       update(() {
         info = initial;
         minimal = info['minimal'] == true;
         started = true;
         error = null;
       });
+      await syncLanguage();
       timer?.cancel();
       timer = Timer.periodic(const Duration(seconds: 2), (_) => tick());
       unawaited(tick());
@@ -173,10 +265,8 @@ class _Desk extends State<DesktopApp> {
     update(() => busy = true);
     try {
       final value = await bridge.call(op, fields);
-      if (op == 'revokePhones') {
-        update(() => phones = []);
-        announce('已撤销全部手机授权和待用配对码');
-      }
+      if (op == 'revokePhones') announce(l.revokedAll);
+      if (op == 'unbindPhones') announce(l.unboundAll);
       if (value is Json && value.containsKey('phones')) {
         update(() => phones = rows(value['phones']));
       }
@@ -186,7 +276,7 @@ class _Desk extends State<DesktopApp> {
           error = null;
         });
     } catch (e) {
-      announce(clean(e));
+      announce(l.diagnostic(clean(e)));
     } finally {
       update(() => busy = false);
       unawaited(tick());
@@ -196,20 +286,31 @@ class _Desk extends State<DesktopApp> {
   void go(int dest) => update(() => section = dest);
 
   Future<void> requestPair() async {
-    if (info['foreign'] == true) {
-      announce('端口正由另一进程使用。');
-      return;
-    }
-    if (!running) {
+    if (running) {
+      await action('pair');
+    } else {
       pendingPair = true;
       await action('start');
-    } else
-      await action('pair');
+    }
   }
+
+  List<String> get lanAddresses =>
+      (info['lanUrls'] as List? ?? const []).whereType<String>().map((url) {
+        final uri = Uri.parse(url);
+        return '${uri.host}:${uri.port}';
+      }).toList();
+
+  String get remoteStatus => switch (info['remoteState']) {
+    'ready' => l.remoteReady,
+    'starting' => l.remoteStarting,
+    'stopped' => l.remoteStopped,
+    _ => l.remoteUnavailable,
+  };
 
   @override
   void dispose() {
     timer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     channel.setMethodCallHandler(null);
     super.dispose();
   }
@@ -254,15 +355,19 @@ class _Desk extends State<DesktopApp> {
       debugShowCheckedModeBanner: false,
       navigatorKey: nav,
       scaffoldMessengerKey: messages,
-      title: '三叶窗 · CloverTap',
+      title: l.windowTitle,
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
-      locale: const Locale('zh', 'CN'),
+      supportedLocales: cloverSupportedLocales,
+      locale: locale,
       theme: ThemeData(
         useMaterial3: true,
         colorScheme: colors,
         scaffoldBackgroundColor: colors.surface,
-        fontFamily: 'Microsoft YaHei UI',
+        fontFamily: switch (locale.languageCode) {
+          'zh' => 'Microsoft YaHei UI',
+          'ja' => 'Yu Gothic UI',
+          _ => 'Segoe UI',
+        },
         filledButtonTheme: FilledButtonThemeData(
           style: FilledButton.styleFrom(
             backgroundColor: const Color(0xff17161a),
@@ -290,10 +395,10 @@ class _Desk extends State<DesktopApp> {
         builder: (context) => LayoutBuilder(
           builder: (context, box) {
             final wide = box.maxWidth >= 740;
-            final ds = const [
-              ('概览', Icons.dashboard_outlined),
-              ('本机工具', Icons.terminal),
-              ('设置', Icons.tune),
+            final ds = [
+              (l.overview, Icons.dashboard_outlined),
+              (l.tools, Icons.terminal),
+              (l.settings, Icons.tune),
             ];
             final gutter = wide ? 34.0 : 18.0;
             final header = Row(
@@ -309,14 +414,14 @@ class _Desk extends State<DesktopApp> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        info['host']?.toString() ?? '本机',
+                        info['host']?.toString() ?? l.localComputer,
                         style: TextStyle(color: colors.onSurfaceVariant),
                       ),
                     ],
                   ),
                 ),
                 IconButton(
-                  tooltip: '刷新',
+                  tooltip: l.refresh,
                   onPressed: busy
                       ? null
                       : () async {
@@ -331,8 +436,9 @@ class _Desk extends State<DesktopApp> {
               ],
             );
             final feedback = [
-              if (error != null) boxText(error!),
-              if (info['fault'] != null) boxText(info['fault'].toString()),
+              if (error != null) boxText(l.diagnostic(error!)),
+              if (info['fault'] != null)
+                boxText(l.diagnostic(info['fault'].toString())),
               if (!started && error == null) const LinearProgressIndicator(),
             ];
             final body = CustomScrollView(
@@ -363,7 +469,7 @@ class _Desk extends State<DesktopApp> {
                   children: [
                     if (wide)
                       SizedBox(
-                        width: 168,
+                        width: locale.languageCode == 'zh' ? 168 : 200,
                         child: Material(
                           color: minimal
                               ? const Color(0xfff5f5f5)
@@ -402,7 +508,7 @@ class _Desk extends State<DesktopApp> {
                                 child: TextButton.icon(
                                   onPressed: () => channel.invokeMethod('hide'),
                                   icon: const Icon(Icons.keyboard_arrow_down),
-                                  label: const Text('收起到托盘'),
+                                  label: Text(l.hideToTray),
                                 ),
                               ),
                             ],
@@ -448,9 +554,9 @@ class _Desk extends State<DesktopApp> {
         ),
       ),
       const SizedBox(width: 8),
-      const Flexible(
+      Flexible(
         child: Text(
-          '三叶窗',
+          l.brand,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
@@ -500,14 +606,16 @@ class _Desk extends State<DesktopApp> {
                     children: [
                       Text(
                         info['foreign'] == true
-                            ? '端口被其他程序占用'
+                            ? l.portBusy
                             : !started
-                            ? (error == null ? '正在确认电脑服务' : '无法确认电脑服务')
+                            ? (error == null
+                                  ? l.checkingService
+                                  : l.checkFailed)
                             : running
-                            ? '电脑服务运行中'
+                            ? l.serviceRunning
                             : info['started'] == true && info['fault'] == null
-                            ? '电脑服务启动中'
-                            : '电脑服务已停止',
+                            ? l.serviceStarting
+                            : l.serviceStopped,
                         style: const TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.w700,
@@ -515,8 +623,7 @@ class _Desk extends State<DesktopApp> {
                       ),
                       if (started && info['foreign'] != true)
                         Text(
-                          '${info['ip'] ?? '127.0.0.1'}:${info['port'] ?? 47831}'
-                          '  ·  ${info['iroh'] == true ? 'Iroh 已就绪' : 'Iroh 未就绪'}',
+                          '${lanAddresses.isEmpty ? l.lanUnavailable : l.lanReady}  ·  $remoteStatus',
                         ),
                     ],
                   ),
@@ -524,16 +631,18 @@ class _Desk extends State<DesktopApp> {
               ],
             ),
             OutlinedButton.icon(
-              onPressed: !canEdit ? null : requestPair,
+              onPressed: canEdit ? requestPair : null,
               style: !minimal ? _toolEntryStyle : null,
               icon: const Icon(Icons.qr_code_2),
-              label: const Text('配对新手机'),
+              label: Text(l.pair),
             ),
             OutlinedButton(
               onPressed: !canEdit
                   ? null
                   : () => action(info['started'] == true ? 'stop' : 'start'),
-              child: Text(info['started'] == true ? '停止服务' : '启动服务'),
+              child: Text(
+                info['started'] == true ? l.stopService : l.startService,
+              ),
             ),
           ],
         ),
@@ -543,15 +652,17 @@ class _Desk extends State<DesktopApp> {
     Card(
       child: ListTile(
         leading: const Icon(Icons.devices),
-        title: const Text('已配对手机'),
-        subtitle: Text(phones == null ? '启动服务后可查询' : '已配对 ${phones!.length} 台'),
+        title: Text(l.pairedPhones),
+        subtitle: Text(
+          phones == null ? l.startToView : l.pairedCount(phones!.length),
+        ),
         trailing: const Icon(Icons.chevron_right),
         onTap: () => go(2),
       ),
     ),
     group(
-      '本机工具',
-      action: TextButton(onPressed: () => go(1), child: const Text('管理工具')),
+      l.tools,
+      action: TextButton(onPressed: () => go(1), child: Text(l.manageTools)),
     ),
     toolGrid(c),
   ];

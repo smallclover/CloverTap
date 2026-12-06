@@ -10,7 +10,7 @@ import 'package:agent_monitor/notifications.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'device_book_test.dart' show FakeApi, FakeHost, a, b, invite;
+import 'device_book_test.dart' show FakeApi, FakeHost, fixturePairingBody, a, b, invite;
 
 TurnActivity _turn(String id, int order, TaskStatus status) =>
     TurnActivity(id, order, status, DateTime.utc(2026));
@@ -157,7 +157,7 @@ void main() {
     ])});
     final host = _ActivityHost('Desktop')
       ..turns = [_turn('delivered', 0, TaskStatus.completed)];
-    final book = DeviceBook(buildApi: (p) => _ActivityApi(p, host))..foreground(false);
+    final book = DeviceBook(pairingBody: fixturePairingBody, buildApi: (p) => _ActivityApi(p, host))..foreground(false);
     addTearDown(book.dispose);
     await book.restore();
     final monitor = await book.pair(invite(a, '127.0.0.1'));
@@ -179,7 +179,7 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
     final firstHost = _ActivityHost('First')..sessionIds = ['same-thread', 'tool-only'];
     final secondHost = _ActivityHost('Second');
-    final book = DeviceBook(buildApi: (p) => _ActivityApi(p, p.pin == a ? firstHost : secondHost))
+    final book = DeviceBook(pairingBody: fixturePairingBody, buildApi: (p) => _ActivityApi(p, p.pin == a ? firstHost : secondHost))
       ..foreground(false);
     addTearDown(book.dispose);
     await book.restore();
@@ -227,7 +227,7 @@ void main() {
     final before = DateTime.now().toUtc().subtract(const Duration(minutes: 1));
     host.summaries['same-thread'] = {'status': 'lastRunning', 'updatedAt': before.toIso8601String()};
     host.turns = [TurnActivity('first', 0, TaskStatus.lastRunning, before)];
-    final book = DeviceBook(buildApi: (p) => _ActivityApi(p, host))..foreground(false);
+    final book = DeviceBook(pairingBody: fixturePairingBody, buildApi: (p) => _ActivityApi(p, host))..foreground(false);
     addTearDown(book.dispose);
     await book.restore();
     final monitor = await book.pair(invite(a, '127.0.0.1'));
@@ -268,7 +268,7 @@ void main() {
   test('an initially empty watched tool discovers a new session while the app is in the background', () async {
     FlutterSecureStorage.setMockInitialValues({});
     final host = _ActivityHost('Desktop')..sessionIds = [];
-    final book = DeviceBook(buildApi: (p) => _ActivityApi(p, host))..foreground(false);
+    final book = DeviceBook(pairingBody: fixturePairingBody, buildApi: (p) => _ActivityApi(p, host))..foreground(false);
     addTearDown(book.dispose);
     await book.restore();
     final monitor = await book.pair(invite(a, '127.0.0.1'));
@@ -313,7 +313,7 @@ void main() {
     final before = DateTime.now().toUtc().subtract(const Duration(minutes: 1));
     host.summaries['same-thread'] = {'status': 'lastRunning', 'updatedAt': before.toIso8601String()};
     host.turns = [TurnActivity('t', 0, TaskStatus.lastRunning, before)];
-    final book = DeviceBook(buildApi: (p) => _ActivityApi(p, host))..foreground(false);
+    final book = DeviceBook(pairingBody: fixturePairingBody, buildApi: (p) => _ActivityApi(p, host))..foreground(false);
     addTearDown(book.dispose);
     await book.restore();
     final monitor = await book.pair(invite(a, '127.0.0.1'));
@@ -352,7 +352,7 @@ void main() {
   test('tool watches honor adapter notification capabilities', () async {
     FlutterSecureStorage.setMockInitialValues({});
     final host = _ActivityHost('Desktop')..toolCapabilities = {'activity': false, 'completion': true};
-    final book = DeviceBook(buildApi: (p) => _ActivityApi(p, host))..foreground(false);
+    final book = DeviceBook(pairingBody: fixturePairingBody, buildApi: (p) => _ActivityApi(p, host))..foreground(false);
     addTearDown(book.dispose);
     await book.restore();
     final monitor = await book.pair(invite(a, '127.0.0.1'));
@@ -415,7 +415,7 @@ void main() {
         a: _ActivityHost('First desktop'),
         b: _ActivityHost('Second desktop')..legacyActivity = true,
       };
-      final book = DeviceBook(
+      final book = DeviceBook(pairingBody: fixturePairingBody,
         storage: storage,
         buildApi: (pairing) => _ActivityApi(pairing, hosts[pairing.pin]!),
       )..foreground(false);
@@ -489,7 +489,7 @@ void main() {
       FlutterSecureStorage.setMockInitialValues({});
       final host = _ActivityHost('Fixture')
         ..turns = [_turn('t', 0, TaskStatus.lastRunning)];
-      final book = DeviceBook(
+      final book = DeviceBook(pairingBody: fixturePairingBody,
         buildApi: (pairing) => _ActivityApi(pairing, host),
       )..foreground(false);
       addTearDown(book.dispose);
@@ -528,7 +528,7 @@ void main() {
   test('a newly completed turn uses the visible live history as its baseline before the first activity read', () async {
     FlutterSecureStorage.setMockInitialValues({});
     final host = _ActivityHost('Fixture')..turns = [_turn('now', 2, TaskStatus.completed)];
-    final book = DeviceBook(buildApi: (p) => _ActivityApi(p, host))..foreground(false);
+    final book = DeviceBook(pairingBody: fixturePairingBody, buildApi: (p) => _ActivityApi(p, host))..foreground(false);
     addTearDown(book.dispose);
     await book.restore();
     final monitor = await book.pair(invite(a, '127.0.0.1'));
@@ -557,7 +557,7 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
     final one = _ActivityHost('One')..turns = [_turn('one', 0, TaskStatus.lastRunning)];
     final two = _ActivityHost('Two')..turns = [_turn('two', 0, TaskStatus.lastRunning)];
-    final book = DeviceBook(buildApi: (p) => _ActivityApi(p, p.pin == a ? one : two))
+    final book = DeviceBook(pairingBody: fixturePairingBody, buildApi: (p) => _ActivityApi(p, p.pin == a ? one : two))
       ..foreground(false);
     addTearDown(book.dispose);
     await book.restore();

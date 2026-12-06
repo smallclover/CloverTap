@@ -1,38 +1,40 @@
 import { createServer } from 'node:https';
 import type { Server } from 'node:https';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { BlockList, Socket } from 'node:net';
-import { homedir, hostname, networkInterfaces } from 'node:os';
+import { Socket } from 'node:net';
+import { homedir, hostname } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import qrcode from 'qrcode-terminal';
 import { Identity } from './identity.ts';
-import type { PairingPurpose, PairingScope } from './identity.ts';
-import { IrohSidecar, launchIroh } from './iroh.ts';
+import type { Channel } from './identity.ts';
+import { IrohSidecar, launchIroh, probeRelay } from './iroh.ts';
 import type { LaunchIroh } from './iroh.ts';
 import { OpenCodeUnavailable } from './opencode.ts';
 import { DeepSeekHarnessUnavailable } from './deepseek-harness.ts';
 import { CodexSource, codexHome, configuredTools, configureSource } from './tool-sources.ts';
-import { openRemotePairWindow } from './pair-window.ts';
+import { openPairWindow } from './pair-window.ts';
+import { LanListeners, localIPv4 } from './lan.ts';
 import { project, selectProjects } from './projects.ts';
+import { CodexInteractions } from './codex-interactions.ts';
 import { CodexFollowupError, followUpCodexThread } from './codex-followup.ts';
 import { FollowupRequests, followupClientMessageId, followupRequestKey, followupTextDigest } from './followup-requests.ts';
 import type { FollowupReceipt } from './followup-requests.ts';
 import { historyScope, RemoteHistory } from './remote-history.ts';
-import type { RemoteExchange } from './codex-followup.ts';
 
 const v1Session = /^\/v1\/sessions\/([\w-]{1,128})$/;
 const v2Session = /^\/v2\/sessions\/([a-z][a-z0-9-]{0,63})\/([a-f0-9]{24})\/([\w-]{1,128})(?:\/(activity|directory|images\/([a-f0-9]{40})))?$/;
 const v2Followup = /^\/v2\/sessions\/([a-z][a-z0-9-]{0,63})\/([a-f0-9]{24})\/([\w-]{1,128})\/followups$/;
+const v2Interactions = /^\/v2\/sessions\/codex\/([a-f0-9]{24})\/([\w-]{1,128})\/interactions$/;
 const requestUuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const remoteReads = new Set(['/v2/device', '/v1/sessions', '/v2/sessions']);
 const desktopReads = new Set(['/v2/device', '/v2/sessions']);
 const desktopThumbnailBytes = 6 * 1024 * 1024;
-const remotePair = '/v2/pair/remote';
-const followupAuthorization = '/v2/device/authorize-followup';
-const followupQueueOptIn = 'x-clovertap-followup-queue';
+const pairRoute = '/v2/pair';
+const unbindRoute = '/v2/device/unbind';
+const taskFollowupHeader = 'x-clovertap-codex-task';
 const followupQueueStatus = 'x-clovertap-followup-queue-status';
 const finishedTurns = new Set(['completed', 'failed', 'interrupted']);
 const followupRejections = new Map<string, readonly [number, string]>([
@@ -41,6 +43,7 @@ const followupRejections = new Map<string, readonly [number, string]>([
   ['session_mismatch', [409, 'session_mismatch']],
   ['session_busy', [409, 'thread_busy']],
   ['desktop_resume_required', [409, 'desktop_resume_required']],
+  ['interaction_desktop_owned', [409, 'interaction_desktop_owned']],
   ['interaction_required', [409, 'interaction_required']],
   ['remote_session_unavailable', [409, 'remote_session_unavailable']],
   ['remote_protocol_unavailable', [503, 'remote_protocol_unavailable']],
@@ -55,18 +58,6 @@ type ReadResponse = ReturnType<typeof json> | { status: number; image: { type: s
 function send(res: ServerResponse, status: number, body: object): void {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(body));
-}
-
-async function pairingBody(req: IncomingMessage): Promise<{ code?: unknown; deviceName?: unknown } | undefined> {
-  if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] ?? '')) return undefined;
-  const chunks: Buffer[] = [];
-  let bytes = 0;
-  for await (const chunk of req) {
-    bytes += chunk.length;
-    if (bytes > 1024) { req.destroy(); return undefined; }
-    chunks.push(chunk);
-  }
-  try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks))); } catch { return undefined; }
 }
 
 async function followupBody(req: IncomingMessage, limit: number): Promise<Record<string, unknown> | undefined> {
@@ -90,19 +81,13 @@ export async function main(startSidecar: LaunchIroh = launchIroh, startFollowup:
     project: { type: 'string', multiple: true }, lan: { type: 'string' }, port: { type: 'string', default: '47831' },
     'codex-home': { type: 'string' }, 'state-dir': { type: 'string' }, 'choose-projects': { type: 'boolean' },
     'opencode-url': { type: 'string' }, iroh: { type: 'boolean' }, 'private-stdio': { type: 'boolean' },
-    'pair-window': { type: 'boolean' },
+    'pair-window': { type: 'boolean' }, 'auto-lan': { type: 'boolean' },
   } });
-  if (values['pair-window'] && !values.iroh) throw new Error('--pair-window 需要同时启用 --iroh。');
   const port = Number(values.port);
   if (!/^\d+$/.test(values.port) || port < 1024 || port > 65535) throw new Error('端口必须在 1024 到 65535 之间。');
-  const lan = values.lan;
-  const addresses = Object.values(networkInterfaces()).flatMap((list) => list ?? []);
-  const lanInterface = addresses.find((address) => address.family === 'IPv4' && !address.internal && address.address === lan);
-  if (lan && !lanInterface) {
+  if (values.lan && !localIPv4().some(row => row.address === values.lan)) {
     throw new Error('LAN 地址应为电脑当前网卡上的 IPv4 地址。');
   }
-  const lanSubnet = new BlockList();
-  if (lanInterface?.cidr) lanSubnet.addSubnet(lanInterface.address, Number(lanInterface.cidr.split('/')[1]), 'ipv4');
   const state = values['state-dir'] ?? path.join(process.env.LOCALAPPDATA || homedir(), 'AgentMonitor');
   const configured = await configuredTools(state, values['opencode-url']);
   const home = configured.find(({ id }) => id === 'codex')?.home ?? values['codex-home'] ?? codexHome();
@@ -115,6 +100,7 @@ export async function main(startSidecar: LaunchIroh = launchIroh, startFollowup:
   const codexSource = codex?.source instanceof CodexSource ? codex.source : undefined;
   const identity = new Identity(state);
   const followupRequests = new FollowupRequests(state);
+  const interactions = new CodexInteractions();
   const remoteHistory = codexSource && new RemoteHistory(state);
   if (codexSource) {
     codexSource.logs.remoteHistory = remoteHistory;
@@ -125,8 +111,7 @@ export async function main(startSidecar: LaunchIroh = launchIroh, startFollowup:
   const activeThreads = new Set<string>();
   const projects = allProjects.map(({ id, name, parent }) => ({ id, name, parent }));
   const name = hostname() || 'Windows';
-  const usbUrl = `https://127.0.0.1:${port}`;
-  const lanUrl = lan ? `https://${lan}:${port}` : undefined;
+  const loopbackUrl = `https://127.0.0.1:${port}`;
   const interactive = process.stdin.isTTY && process.stdout.isTTY;
   const pipedControl = !process.stdin.isTTY && !process.stdout.isTTY &&
     process.stdin instanceof Socket && process.stdout instanceof Socket;
@@ -134,7 +119,32 @@ export async function main(startSidecar: LaunchIroh = launchIroh, startFollowup:
   let imageRequests = 0;
   let stopping = false;
   let iroh: IrohSidecar | undefined;
-  const device = (authorization?: string, local = false, remote = false, desktop = false) => {
+  let customRelayCheck: { url: string; ready: boolean; until: number } | undefined;
+  let probing = false;
+  const irohStarted = Date.now();
+  let irohWasReady = false;
+  let irohListenerFailed = false;
+  const availableIroh = () => {
+    const endpoint = iroh?.endpoint;
+    if (!endpoint?.relayUrl) return;
+    if (!endpoint.customRelay || customRelayCheck?.url === endpoint.relayUrl && customRelayCheck.ready) return endpoint;
+  };
+  const refreshRelay = async () => {
+    const endpoint = iroh?.endpoint;
+    if (stopping || probing || !endpoint?.customRelay || !endpoint.relayUrl) return;
+    const url = endpoint.relayUrl;
+    if (customRelayCheck?.url === url && customRelayCheck.until > Date.now()) return;
+    probing = true;
+    try {
+      const ready = await probeRelay([url]).then(() => true, () => false);
+      customRelayCheck = { url, ready, until: Date.now() + (ready ? 15_000 : 3_000) };
+    } finally { probing = false; }
+  };
+  const lan = values.lan || values['auto-lan']
+    ? new LanListeners(port, (address, allowed) => listen(address, port, 'lan', allowed), { address: values.lan })
+    : undefined;
+  const lanUrls = () => lan?.urls ?? [];
+  const device = (accessPolicy?: ReturnType<Identity['access']>, desktop = false) => {
     const visible = new Map(projects.map(p => [p.id, p]));
     for (const entry of sources.values()) {
       for (const { id, name, parent } of entry.localProjects) {
@@ -143,40 +153,37 @@ export async function main(startSidecar: LaunchIroh = launchIroh, startFollowup:
     }
     const tools = Array.from(sources, ([id, entry]) => {
       const tool = visible.size > projects.length ? { ...entry.tool, projectIds: [...entry.allowed] } : entry.tool;
-      if ((!local && !remote) || id !== 'codex' || !entry.allowed.size) return tool;
+      if (!accessPolicy || id !== 'codex' || !entry.allowed.size || accessPolicy.permission !== 'readWrite') return tool;
       return { ...tool, capabilities: {
-        ...tool.capabilities,
-        ...(iroh?.endpoint ? { remoteFollowupPairing: true } : {}),
-        ...(identity.followupDevice(authorization, remote) ? {
-          followup: true,
-          ...(identity.followupDevice(authorization, true) ? { safeFollowup: true } : {}),
-        } :
-          local && privatePipe && identity.accepts(authorization) ? { followupPairing: true } : {}),
+        ...tool.capabilities, followup: true, codexTaskFollowup: true, codexInteractive: true, codexAutomaticFollowup: true,
       } };
     });
     const sourceStatus = Object.fromEntries(Array.from(sources, ([id, entry]) => [id,
       !desktop && entry.source.status === 'ready' && !entry.list().length ? 'empty' : entry.source.status]));
-    return { name, projects: [...visible.values()], tools, sourceStatus, iroh: iroh?.endpoint };
+    const addresses = lanUrls();
+    return { name, projects: [...visible.values()], tools, sourceStatus,
+      lanUrls: addresses, lanUrl: addresses[0], iroh: availableIroh(), accessPolicy };
   };
   const unavailable = (status: string) => json(503, { error: status === 'indexing' ? 'indexing' : 'source_unavailable' });
 
-  const completePairing = async (req: IncomingMessage, res: ServerResponse, purpose: PairingPurpose, legacy = false, local = false) => {
-    const body = await pairingBody(req);
-    const token = identity.pair(body?.code, purpose, body?.deviceName);
-    if (token) return send(res, 200, legacy ? { token } : { token, device: device(`Bearer ${token}`, local, purpose === 'remote') });
-    return send(res, 403, { error: 'invalid_or_expired_pairing' });
+  const completePairing = async (req: IncomingMessage, res: ServerResponse, channel: Channel, routeAvailable: () => boolean) => {
+    const proof = await followupBody(req, 1024);
+    if (stopping || !routeAvailable()) return send(res, 503, { error: 'connection_unavailable' });
+    const token = identity.pair(proof, channel);
+    if (!token) return send(res, 403, { error: 'invalid_or_expired_pairing' });
+    const access = identity.access('Bearer ' + token, channel)!;
+    return send(res, 200, { token, device: access.permission === 'none' ? { name, accessPolicy: access } : device(access) });
   };
 
-  const followup = async (req: IncomingMessage, toolId: string, projectId: string, threadId: string, remote: boolean) => {
-    const grant = identity.followupGrant(req.headers.authorization, remote);
-    if (!grant) return json(403, { error: 'followup_not_authorized' });
-    // Use the same grant throughout the request, including after downgrade and regrant.
-    const authorizedDevice = () => identity.followupGrant(req.headers.authorization, remote) === grant;
-    const secure = grant.permission === 'text';
-    const allowQueue = !secure && req.headers[followupQueueOptIn] === '1';
+  type Access = NonNullable<ReturnType<Identity['access']>>;
+  const followup = async (req: IncomingMessage, toolId: string, projectId: string, threadId: string,
+    grant: Access, authorizedDevice: () => boolean) => {
+    const interactive = req.headers['x-clovertap-codex-interaction'];
+    const automatic = interactive === 'auto';
+    const readOnly = grant.permission === 'read';
     if (toolId !== 'codex' || !codexSource || !codex?.allowed.has(projectId)) return json(404, { error: 'not_found' });
-    if (secure && !remoteHistory) return json(503, { error: 'remote_protocol_unavailable' });
     const body = await followupBody(req, 32 * 1024);
+    if (readOnly && body?.checkOnly !== true) return json(403, { error: 'access_revoked' });
     if (!authorizedDevice()) return json(401, { error: 'unauthorized' });
     const requestId = typeof body?.requestId === 'string' && requestUuid.test(body.requestId) ? body.requestId.toLowerCase() : undefined;
     const text = body?.text;
@@ -186,16 +193,25 @@ export async function main(startSidecar: LaunchIroh = launchIroh, startFollowup:
       return json(400, { error: 'invalid_followup' });
     }
     const statusOnly = checkOnly || req.headers[followupQueueStatus] !== undefined;
-    const key = followupRequestKey(grant.digest, projectId, threadId, requestId);
+    if (!statusOnly && interactive !== undefined && interactive !== 'plan' && interactive !== 'normal' && !automatic) {
+      return json(403, { error: 'interaction_not_authorized', requestId });
+    }
+    if (!statusOnly && req.headers[taskFollowupHeader] !== '1') {
+      return json(409, { error: 'followup_state_changed', requestId });
+    }
+    const key = followupRequestKey(grant.deviceId, projectId, threadId, requestId);
     const clientUserMessageId = followupClientMessageId(key);
     const textDigest = followupTextDigest(text);
     const uncertain = () => json(409, { error: 'followup_uncertain', requestId, clientUserMessageId });
     const accepted = (turnId: string) => json(202, { status: 'accepted', turnId, requestId, clientUserMessageId });
+    const saveReceipt = (receipt: Exclude<FollowupReceipt, { status: 'pending' }>) => {
+      try { followupRequests.finish(key, receipt); }
+      catch { console.warn('无法更新手机消息回执，将通过原会话核对。'); }
+    };
     // A committed pair is itself a durable receipt. A temporary inability to
     // replace the pending receipt file must not turn a saved reply into a 409.
     const acceptedFromHistory = (turnId: string) => {
-      try { followupRequests.finish(key, { status: 'accepted', textDigest, turnId }); }
-      catch { console.warn('问答已保存，将通过会话历史核对发送回执。'); }
+      if (!statusOnly) saveReceipt({ status: 'accepted', textDigest, turnId });
       return accepted(turnId);
     };
     const queued = (queuedSubmissionId: string) => json(202, { status: 'queued', requestId, queuedSubmissionId, clientUserMessageId });
@@ -210,6 +226,9 @@ export async function main(startSidecar: LaunchIroh = launchIroh, startFollowup:
       if (receipt.status === 'rejected') return json(receipt.httpStatus, { error: receipt.error, requestId });
       if (receipt.status === 'pending' && !statusOnly) return activeRequests.get(key);
     };
+    if (codexSource.status !== 'ready' || !codexSource.logs.session(projectId, threadId)) {
+      return codexSource.status === 'ready' ? json(404, { error: 'not_found' }) : unavailable(codexSource.status);
+    }
     const saved = replay(readReceipt());
     if (saved) return saved;
     await codex.refresh();
@@ -234,17 +253,18 @@ export async function main(startSidecar: LaunchIroh = launchIroh, startFollowup:
     const session = codexSource.logs.session(projectId, threadId);
     if (!session) return json(404, { error: 'not_found' });
     const turn = session.turns.at(-1);
-    if (turn?.status === 'lastRunning') return json(409, { error: 'thread_busy' });
-    if (!turn || !finishedTurns.has(turn.status)) return json(409, { error: 'thread_state_unknown' });
+    const queueBehindTurn = (!interactive || automatic) && (turn?.status === 'lastRunning' || turn?.status === 'running');
+    if (!queueBehindTurn && turn?.status === 'lastRunning') return json(409, { error: 'thread_busy' });
+    if (!turn || !queueBehindTurn && !finishedTurns.has(turn.status)) return json(409, { error: 'thread_state_unknown' });
     const cwd = await codexSource.logs.followupCwd(projectId, session.cwd);
     if (!cwd) return json(409, { error: 'cwd_unavailable' });
     const lastTurnId = turn.id;
     const scope = historyScope(projectId, threadId, session.file);
+    const hasAccess = () => !stopping && identity.current(grant) && codex.allowed.has(projectId) &&
+      codexSource.status === 'ready' && codexSource.logs.session(projectId, threadId) === session;
     const canStart = () => {
-      const current = codexSource.logs.session(projectId, threadId);
-      const latest = current?.turns.at(-1);
-      return !stopping && !!authorizedDevice() && codex.allowed.has(projectId) &&
-        codexSource.status === 'ready' && current === session && latest?.id === lastTurnId && finishedTurns.has(latest.status);
+      const latest = session.turns.at(-1);
+      return authorizedDevice() && hasAccess() && latest?.id === lastTurnId && (queueBehindTurn || finishedTurns.has(latest.status));
     };
     if (!authorizedDevice() || stopping) return json(401, { error: 'unauthorized' });
     const concurrent = replay(readReceipt());
@@ -252,22 +272,19 @@ export async function main(startSidecar: LaunchIroh = launchIroh, startFollowup:
     if (activeThreads.has(threadId) || !canStart()) return json(409, { error: 'thread_busy' });
     if (!followupRequests.claim(key, textDigest, session.file)) return replay(readReceipt()) ?? uncertain();
     activeThreads.add(threadId);
+    const owner = identity.interactionOwner(grant);
     const dispatch = async () => {
       let result: Awaited<ReturnType<typeof startFollowup>>;
       try {
         result = await startFollowup({ threadId, cwd, text, home, rolloutPath: session.file, lastTurnId,
-          clientUserMessageId, allowQueue, canStart, stillAuthorized: authorizedDevice, ...(secure && remoteHistory ? {
-            remote: true,
-            remoteContext: remoteHistory.list(scope).filter(row => session.byId.has(row.turnId)).slice(-8)
-              .map(({ text, answer }) => ({ text: text.slice(0, 4096), answer: answer.slice(0, 8192) })),
-            persistRemoteExchange(exchange: RemoteExchange) {
-              if (!canStart()) throw new CodexFollowupError('session_busy');
-              if (exchange.turnId !== lastTurnId || exchange.clientUserMessageId !== clientUserMessageId ||
-                  exchange.text !== text || !exchange.answer.trim()) throw new CodexFollowupError('session_mismatch');
-              remoteHistory.save(scope, exchange);
-              session.applyRemoteHistory(remoteHistory.list(scope));
-            },
-          } : {}),
+          clientUserMessageId, allowQueue: true, canStart, stillAuthorized: () => authorizedDevice() && hasAccess(),
+          nativeTask: true, queueBehindTurn,
+          ...(interactive && !queueBehindTurn ? { interaction: {
+            plan: interactive === 'plan',
+            automatic,
+            show: (turnId, request) => interactions.show(scope, owner, turnId, request, hasAccess),
+            resolved: (turnId, id) => interactions.resolved(scope, owner, turnId, id),
+          } } : {}),
           onState: ({ turnId, code }) => {
             try {
               const issues = followupRequests.recordIssue(projectId, threadId, session.file, turnId, code);
@@ -277,20 +294,19 @@ export async function main(startSidecar: LaunchIroh = launchIroh, startFollowup:
           } });
       } catch (error) {
         if (!(error instanceof CodexFollowupError) || error.uncertain) return uncertain();
-        const rejection = !allowQueue && error.code === 'desktop_resume_required' ? 'session_busy' : error.code;
-        const [httpStatus, code] = followupRejections.get(rejection) ?? [503, 'codex_unavailable'];
-        followupRequests.finish(key, { status: 'rejected', textDigest, httpStatus, error: code });
+        const [httpStatus, code] = followupRejections.get(error.code) ?? [503, 'codex_unavailable'];
+        saveReceipt({ status: 'rejected', textDigest, httpStatus, error: code });
         return json(httpStatus, { error: code, requestId });
       }
       if ('queuedSubmissionId' in result) {
         const { queuedSubmissionId } = result;
-        if (!allowQueue || typeof queuedSubmissionId !== 'string' || !queuedSubmissionId) return uncertain();
-        followupRequests.finish(key, { status: 'queued', textDigest, rolloutPath: session.file, queuedSubmissionId });
+        if (typeof queuedSubmissionId !== 'string' || !queuedSubmissionId) return uncertain();
+        saveReceipt({ status: 'queued', textDigest, rolloutPath: session.file, queuedSubmissionId });
         return queued(queuedSubmissionId);
       }
       if (typeof result.turnId !== 'string' || !result.turnId) return uncertain();
       if (session.followupTurn(clientUserMessageId, textDigest) === result.turnId) return acceptedFromHistory(result.turnId);
-      followupRequests.finish(key, { status: 'accepted', textDigest, turnId: result.turnId });
+      saveReceipt({ status: 'accepted', textDigest, turnId: result.turnId });
       return accepted(result.turnId);
     };
     const pending = dispatch().catch(uncertain).finally(() => {
@@ -370,78 +386,102 @@ export async function main(startSidecar: LaunchIroh = launchIroh, startFollowup:
     return json(404, { error: 'not_found' });
   };
 
-  const handle = async (req: IncomingMessage, res: ServerResponse, remote: boolean, local: boolean) => {
+  const handle = async (req: IncomingMessage, res: ServerResponse, channel: Channel, routeAvailable: () => boolean) => {
     const target = req.url ?? '/';
-    if (remote) {
+    if (!target.startsWith('/') || target.startsWith('//') || target.includes('\\')) {
+      return send(res, 400, { error: 'invalid_request' });
+    }
+    const route = target.split('?', 1)[0];
+    const url = new URL(target, loopbackUrl);
+    if (channel === 'remote') {
       if (req.method === 'GET') {
         if (req.headers['transfer-encoding'] || (req.headers['content-length'] ?? '0') !== '0') {
           return send(res, 400, { error: 'invalid_request' });
         }
-        const route = target.split('?', 1)[0];
-        if (!remoteReads.has(route) && !v1Session.test(route) && !v2Session.test(route)) {
+        if (!remoteReads.has(route) && !v1Session.test(route) && !v2Session.test(route) && !v2Interactions.test(route)) {
           return send(res, 404, { error: 'not_found' });
         }
       } else {
-        const pairing = req.method === 'POST' && target === remotePair;
-        const writing = req.method === 'POST' && v2Followup.exec(target)?.[1] === 'codex';
-        if (!pairing && !writing) return send(res, 405, { error: 'iroh_read_only' });
+        const allowed = req.method === 'POST' && (target === pairRoute || target === unbindRoute ||
+          v2Followup.exec(target)?.[1] === 'codex' || v2Interactions.test(target));
+        if (!allowed) return send(res, 405, { error: 'method_not_allowed' });
         if (req.headers.expect) return send(res, 417, { error: 'invalid_request' });
-        if (pairing) return completePairing(req, res, 'remote');
       }
     }
-    const url = new URL(target, usbUrl);
-    if (url.pathname === remotePair) return send(res, 404, { error: 'not_found' });
-    if (req.method === 'POST' && (url.pathname === '/v1/pair' || url.pathname === '/v2/pair')) {
-      return completePairing(req, res, 'local', url.pathname === '/v1/pair', local);
+    if (req.method === 'POST' && target === pairRoute) return completePairing(req, res, channel, routeAvailable);
+    if (route === '/v1/pair' || route === '/v2/pair/remote' || route === '/v2/device/authorize-followup') {
+      return send(res, 404, { error: 'not_found' });
     }
-    const accepts = () => identity.accepts(req.headers.authorization);
-    if (!accepts()) return send(res, 401, { error: 'unauthorized' });
-    if (req.method === 'POST' && url.pathname === '/v2/device/unbind') {
-      identity.unbind(req.headers.authorization);
+    const authorization = req.headers.authorization;
+    const access = identity.access(authorization, channel);
+    if (!access) return send(res, 401, { error: 'unauthorized' });
+    const revoked = () => send(res, 403, { error: 'access_revoked' });
+    if (access.permission === 'none') return revoked();
+    const accepts = () => !stopping && routeAvailable() && identity.access(authorization, channel) === access;
+    const rejectChanged = () => {
+      if (stopping || !routeAvailable()) return send(res, 503, { error: 'connection_unavailable' });
+      return identity.access(authorization, channel) ? revoked() : send(res, 401, { error: 'unauthorized' });
+    };
+    const connected = () => {
+      try { identity.connected(access); }
+      catch { console.warn('无法保存手机最近连接时间。'); }
+    };
+    const reply = (status: number, data: object) => {
+      if (status >= 200 && status < 300) connected();
+      return send(res, status, data);
+    };
+    if (req.method === 'POST' && url.pathname === unbindRoute) {
+      identity.removePhone(access.deviceId);
+      interactions.retireRevoked();
       return send(res, 200, { revoked: true });
     }
-    if (req.method === 'POST' && url.pathname === followupAuthorization) {
-      if (!local) return send(res, 403, { error: 'local_connection_required' });
-      if (!codex?.allowed.size) return send(res, 404, { error: 'not_found' });
-      const body = await followupBody(req, 1024);
-      if (!accepts()) return send(res, 401, { error: 'unauthorized' });
-      if (!body || Object.keys(body).length !== 1 || typeof body.code !== 'string' || !/^\d{6}$/.test(body.code) ||
-          !identity.authorizeFollowup(req.headers.authorization, body.code)) {
-        return send(res, 403, { error: 'invalid_or_expired_followup_code' });
+    const interaction = v2Interactions.exec(url.pathname);
+    if (interaction && (req.method === 'GET' || req.method === 'POST')) {
+      if (access.permission !== 'readWrite') return revoked();
+      const [, projectId, threadId] = interaction;
+      if (!codex?.allowed.has(projectId) || codexSource?.status !== 'ready') return send(res, 404, { error: 'not_found' });
+      const session = codexSource.logs.session(projectId, threadId);
+      if (!session) return send(res, 404, { error: 'not_found' });
+      const scope = historyScope(projectId, threadId, session.file);
+      const owner = identity.interactionOwner(access);
+      if (req.method === 'GET') {
+        const id = url.searchParams.get('id');
+        if (!id) return reply(200, { pending: interactions.list(scope, owner) });
+        const result = interactions.reply(scope, owner, { id }, true);
+        return reply( 'error' in result ? 404 : 200, result);
       }
-      return send(res, 200, { authorized: true, device: device(req.headers.authorization, local) });
+      const body = await followupBody(req, 28 * 1024);
+      if (!accepts()) return rejectChanged();
+      if (!body || !requestUuid.test(typeof body.id === 'string' ? body.id : '')) return send(res, 400, { error: 'interaction_invalid' });
+      const result = interactions.reply(scope, owner, body);
+      return reply( 'error' in result ? 409 : 200, result);
     }
     const write = req.method === 'POST' ? v2Followup.exec(url.pathname) : null;
     if (write) {
-      if (!local && !remote) return send(res, 403, { error: 'local_connection_required' });
-      // Only a scoped, authenticated phone can wait for a complete text sample.
-      // Other Iroh requests retain the listener's short idle timeout.
-      const grant = identity.followupGrant(req.headers.authorization, remote);
-      if (grant?.permission === 'text') res.setTimeout(150_000);
-      const response = await followup(req, write[1], write[2], write[3], remote);
-      if (!accepts()) return send(res, 401, { error: 'unauthorized' });
-      if (grant && identity.followupGrant(req.headers.authorization, remote) !== grant) {
-        return send(res, 403, { error: 'followup_not_authorized' });
-      }
-      return send(res, response.status, response.data);
+      if (access.permission === 'readWrite') res.setTimeout(70_000);
+      const response = await followup(req, write[1], write[2], write[3], access, accepts);
+      if (!accepts()) return rejectChanged();
+      return reply(response.status, response.data);
     }
     if (req.method !== 'GET') return send(res, 405, { error: 'method_not_allowed' });
-    const response = await read(url, accepts, () => device(req.headers.authorization, local, remote));
+    const response = await read(url, accepts, () => device(access));
+    if (!accepts()) return rejectChanged();
     if ('image' in response) {
+      connected();
       const { buffer, type } = response.image;
       res.writeHead(response.status, { 'Content-Type': type, 'Content-Length': buffer.length,
         'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
       return res.end(buffer);
     }
-    return send(res, response.status, response.data);
+    return reply(response.status, response.data);
   };
 
-  const servers: Server[] = [];
-  async function listen(address: string, listenPort: number, remote = false) {
+  let remoteServer: Server | undefined;
+  async function listen(address: string, listenPort: number, channel: Channel,
+    allowed: (peer: string | undefined) => boolean) {
     const request = (req: IncomingMessage, res: ServerResponse) => {
-      const peer = req.socket.remoteAddress;
-      const local = !remote && !!peer && (address === '127.0.0.1' ? peer === address : lanSubnet.check(peer, 'ipv4'));
-      void handle(req, res, remote, local).catch((error) => {
+      if (!allowed(req.socket.remoteAddress)) return send(res, 403, { error: 'local_connection_required' });
+      void handle(req, res, channel, () => allowed(req.socket.remoteAddress)).catch((error) => {
         if (res.headersSent || res.destroyed) return res.destroy();
         if (error instanceof OpenCodeUnavailable || error instanceof DeepSeekHarnessUnavailable) return send(res, 503, { error: 'source_unavailable' });
         send(res, 500, { error: 'request_failed' });
@@ -449,67 +489,70 @@ export async function main(startSidecar: LaunchIroh = launchIroh, startFollowup:
     };
     const server = createServer({ key: identity.key, cert: identity.cert, handshakeTimeout: 8000,
       headersTimeout: 8000, requestTimeout: 10000 }, request);
-    if (remote) {
+    if (channel === 'remote') {
       server.on('checkContinue', request);
       server.maxConnections = 32;
       server.setTimeout(30000, (socket) => socket.destroy());
     }
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);
-      server.listen(listenPort, address, resolve);
+      server.listen(listenPort, address, () => {
+        server.removeListener('error', reject);
+        resolve();
+      });
     });
-    servers.push(server);
     return server;
   }
-  try {
-    for (const address of [lan, '127.0.0.1'].filter((value): value is string => Boolean(value))) {
-      await listen(address, port);
-    }
-  } catch (error) {
-    for (const server of servers) server.close();
-    throw error;
-  }
+  await lan?.refresh();
+  const networkTimer = setInterval(() => {
+    void lan?.refresh();
+    void refreshRelay();
+  }, 2_000).unref();
+  const interactionTimer = setInterval(() => interactions.retireRevoked(), 1_000).unref();
   const timers = Array.from(sources.values(), ({ refresh, interval }) => {
     void refresh();
     return setInterval(() => void refresh(), interval);
   });
   const sourceNames = device().tools.map(({ name }) => name).join('、') || '无';
-  console.log(`三叶窗（CloverTap）已监听 ${[lanUrl, usbUrl].filter(Boolean).join(' 和 ')}。已配置来源 ${sourceNames}。`);
+  const listeners = lanUrls();
+  console.log(`三叶窗（CloverTap）已启动${listeners.length ? '，监听 ' + listeners.join(' 和 ') : ''}。已配置来源 ${sourceNames}。`);
   console.log(`已共享项目 ${projects.length ? projects.map((item) => item.name).join('、') : '尚未共享项目'}`);
-  console.log('输入 pair 或 usb 生成本地配对码，pair-window 打开 Iroh 配对窗口，pair-remote 输出 Iroh 配对码。配对命令默认只读，附加 write 可授权追问。输入 revoke 撤销全部手机授权，quit 退出。');
-  if (values.iroh) console.log('正在启动 Iroh 外网入口。USB 和局域网已可使用。');
+  console.log('输入 pair-window 打开手机配对窗口，revoke 撤销全部手机授权，quit 退出。');
+  if (values.iroh) console.log('正在启动 Iroh 远程入口。');
 
-  let pairWindow: { close(): void } | undefined;
+  let desktopLanguage = process.env.CLOVERTAP_UI_LANGUAGE;
+  let pairWindow: ReturnType<typeof openPairWindow> | undefined;
   const closePairWindow = () => {
     const window = pairWindow;
     pairWindow = undefined;
-    try { window?.close(); } catch { console.error('无法关闭 Iroh 配对窗口。'); }
+    try { window?.close(); } catch { console.error('无法关闭配对窗口。'); }
   };
-  const issueRemote = (scope: PairingScope) => {
-    const endpoint = iroh?.endpoint;
-    if (!stopping && endpoint) return identity.invite(lanUrl ?? usbUrl, endpoint, 'remote', scope);
+  const issue = () => {
+    const urls = lanUrls();
+    const endpoint = availableIroh();
+    if (!stopping && (urls.length || endpoint)) return identity.invite(urls, endpoint);
   };
   const showPairWindow = () => {
     if (stopping) return;
-    if (!values.iroh) { console.error('配对窗口需要开启 Iroh。'); return; }
     try {
-      pairWindow = openRemotePairWindow({
-        issue: issueRemote,
+      pairWindow = openPairWindow({
+        language: desktopLanguage,
+        issue,
+        update: (code) => identity.describeInvite(code, lanUrls(), availableIroh()),
         cancel: (code) => identity.cancelInvite(code),
         snapshotPath: process.env.CLOVERTAP_PAIR_SNAPSHOT,
       });
-    } catch { console.error('无法打开 Iroh 配对窗口。'); }
+    } catch { console.error('无法打开扫码配对窗口。'); }
   };
 
-  function invite(command: 'pair' | 'usb' | 'pair-remote', scope: PairingScope) {
+  function invite() {
     if (!interactive && !privatePipe) {
-      console.log(JSON.stringify({ type: 'pairing_error', command, error: 'private_output_required' }));
+      console.log(JSON.stringify({ type: 'pairing_error', command: 'pair', error: 'private_output_required' }));
       return;
     }
-    const code = command === 'pair-remote' ? issueRemote(scope) :
-      identity.invite(command === 'usb' ? usbUrl : lanUrl ?? usbUrl, iroh?.endpoint, 'local', scope);
+    const code = issue();
     if (!code) {
-      console.log(JSON.stringify({ type: 'pairing_error', command, error: 'iroh_unavailable' }));
+      console.log(JSON.stringify({ type: 'pairing_error', command: 'pair', error: 'connection_unavailable' }));
       return;
     }
     if (privatePipe) {
@@ -525,7 +568,7 @@ export async function main(startSidecar: LaunchIroh = launchIroh, startFollowup:
     });
     console.log(`配对码五分钟内有效，只能使用一次。如需手动输入，请复制下方整行。\n${code}`);
   }
-  if (interactive && !values['pair-window'] && !identity.paired) invite('pair');
+  if (interactive && lanUrls().length && !values['pair-window'] && !identity.paired) invite();
   const terminal = createInterface({ input: process.stdin });
   const stop = () => {
     if (stopping) return;
@@ -533,11 +576,15 @@ export async function main(startSidecar: LaunchIroh = launchIroh, startFollowup:
     closePairWindow();
     iroh?.stop();
     timers.forEach(clearInterval);
+    clearInterval(interactionTimer);
+    try { identity.flushConnections(); }
+    catch { console.warn('无法保存手机最近连接时间。'); }
+    interactions.retireRevoked();
     terminal.close();
-    for (const server of servers) {
-      server.close();
-      server.closeAllConnections();
-    }
+    clearInterval(networkTimer);
+    lan?.stop();
+    remoteServer?.close();
+    remoteServer?.closeAllConnections();
   };
   let desktopThumbnails = 0;
   const desktopRead = async (command: string) => {
@@ -552,11 +599,11 @@ export async function main(startSidecar: LaunchIroh = launchIroh, startFollowup:
     };
     if (typeof target !== 'string' || target.length > 2048 || /[\x00-\x1f\x7f#]/.test(target) ||
         Object.keys(input).some((key) => key !== 'id' && key !== 'path')) return reply(json(400, { error: 'invalid_request' }));
-    if (target === '/v2/tool-status') return reply(json(200, { device: device(undefined, false, false, true) }));
+    if (target === '/v2/tool-status') return reply(json(200, { device: device(undefined, true) }));
     const route = target.split('?', 1)[0];
     const session = v2Session.exec(route);
     if (!desktopReads.has(route) && !session) return reply(json(404, { error: 'not_found' }));
-    const url = new URL(target, usbUrl);
+    const url = new URL(target, loopbackUrl);
     let written: (() => void) | undefined;
     if (session?.[5]) {
       const query = [...url.searchParams];
@@ -585,11 +632,17 @@ export async function main(startSidecar: LaunchIroh = launchIroh, startFollowup:
   };
   terminal.on('line', (line) => {
     const input = line.trim();
+    const language = privatePipe && /^ui-locale (zh|en|ja)$/.exec(input)?.[1];
+    if (language) {
+      desktopLanguage = language;
+      pairWindow?.setLanguage(language);
+      return;
+    }
     if (/^desktop-read\s/i.test(input)) {
       void desktopRead(input.slice('desktop-read'.length).trimStart());
       return;
     }
-    const privateCommand = /^(followup-pairing|revoke-phones|manage-phones)\s/i.exec(input)?.[1].toLowerCase();
+    const privateCommand = /^(manage-phones)\s/i.exec(input)?.[1].toLowerCase();
     if (privateCommand) {
       if (!privatePipe || stopping || input.length > 4096) return;
       let request;
@@ -598,24 +651,23 @@ export async function main(startSidecar: LaunchIroh = launchIroh, startFollowup:
       if (typeof id !== 'string' || !id.trim() || id.length > 128 || /[\x00-\x1f\x7f]/.test(id)) return;
       const only = (...fields: string[]) => Object.keys(request).every(key => key === 'id' || fields.includes(key));
       const manage = () => {
-        if (privateCommand === 'revoke-phones' && only()) {
-          identity.revoke();
+        const { op, phoneId, value, channel } = request;
+        const result = () => json(200, { phones: identity.phones() });
+        if (op === 'list' && only('op')) return result();
+        if (op === 'revokeAll' && only('op')) { identity.revokeAll(); interactions.retireRevoked(); return result(); }
+        if (op === 'unbindAll' && only('op')) {
+          identity.unbindAll();
+          interactions.retireRevoked();
           closePairWindow();
-          return json(200, { revoked: true });
+          return result();
         }
-        if (privateCommand === 'followup-pairing' && only('phoneId') && typeof request.phoneId === 'string') {
-          if (!codex?.allowed.size) return json(409, { error: 'followup_unavailable' });
-          const code = identity.inviteFollowup(request.phoneId);
-          return code ? json(200, code) : json(409, { error: 'no_paired_device' });
-        }
-        if (privateCommand === 'manage-phones') {
-          const { op, phoneId, value } = request;
-          if (op === 'list' && only('op')) return json(200, { phones: identity.phones() });
-          if (op === 'rename' && only('op', 'phoneId', 'value') && identity.renamePhone(phoneId, value) ||
-              op === 'permission' && only('op', 'phoneId', 'value') && identity.setPhonePermission(phoneId, value) ||
-              op === 'remove' && only('op', 'phoneId') && identity.removePhone(phoneId)) {
-            return json(200, { phones: identity.phones() });
-          }
+        if (typeof phoneId === 'string' && (
+            op === 'rename' && only('op', 'phoneId', 'value') && identity.renamePhone(phoneId, value) ||
+            op === 'permission' && only('op', 'phoneId', 'channel', 'value') && identity.setPhonePermission(phoneId, channel, value) ||
+            op === 'revoke' && only('op', 'phoneId') && identity.revokePhone(phoneId) ||
+            op === 'remove' && only('op', 'phoneId') && identity.removePhone(phoneId))) {
+          interactions.retireRevoked();
+          return result();
         }
         return json(400, { error: 'invalid_request' });
       };
@@ -624,21 +676,23 @@ export async function main(startSidecar: LaunchIroh = launchIroh, startFollowup:
       process.stdout.write(JSON.stringify({ type: privateCommand, id, ...reply }) + "\n");
       return;
     }
-    const [command, scope, extra] = input.toLowerCase().split(/\s+/);
-    if (extra || scope && command !== 'pair' && command !== 'usb' && command !== 'pair-remote') return;
+    const [command, argument] = input.toLowerCase().split(/\s+/);
+    if (argument) return;
     switch (command) {
-      case 'pair':
-      case 'usb':
-      case 'pair-remote':
-        if (!scope || scope === 'read') invite(command, 'read');
-        else if (scope === 'write' || scope === 'followup') invite(command, 'followup');
-        break;
+      case 'pair': invite(); break;
       case 'pair-window': showPairWindow(); break;
-      case 'desktop-status':
-        if (pipedControl) process.stdout.write(`${JSON.stringify({ type: 'desktop-status', iroh: !!iroh?.endpoint, relay: !!iroh?.endpoint?.relayUrl })}\n`);
+      case 'desktop-status': {
+        const endpoint = availableIroh();
+        irohWasReady ||= !!endpoint;
+        if (pipedControl) process.stdout.write(JSON.stringify({
+          type: 'desktop-status', lanUrls: lanUrls(), iroh: !!endpoint, relay: !!endpoint?.relayUrl,
+          remoteState: !values.iroh ? 'disabled' : endpoint ? 'ready' :
+            !irohWasReady && !irohListenerFailed && Date.now() - irohStarted < 20_000 ? 'starting' : 'unavailable',
+        }) + '\n');
         break;
+      }
       case 'revoke':
-        try { identity.revoke(); closePairWindow(); console.log('已撤销全部手机授权。'); }
+        try { identity.revokeAll(); interactions.retireRevoked(); console.log('已撤销全部手机授权。'); }
         catch { console.error('无法保存撤销结果，请检查授权文件后重试。'); }
         break;
       case 'quit': stop(); break;
@@ -652,14 +706,16 @@ export async function main(startSidecar: LaunchIroh = launchIroh, startFollowup:
 
   if (values.iroh) {
     try {
-      const remote = await listen('127.0.0.1', 0, true);
+      const remote = await listen('127.0.0.1', 0, 'remote', (peer) => peer === '127.0.0.1');
+      remoteServer = remote;
       if (stopping) { remote.close(); return; }
       const address = remote.address();
       if (!address || typeof address === 'string') throw new Error('回环端口不可用');
       iroh = new IrohSidecar(path.resolve(state, 'iroh'), address.port, startSidecar);
       iroh.start();
     } catch {
-      console.error('Iroh 回环入口启动失败。USB 和局域网仍可使用。');
+      irohListenerFailed = true;
+      console.error('Iroh 回环入口启动失败。已配置的局域网入口仍可使用。');
     }
   }
 }

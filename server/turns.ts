@@ -1,7 +1,15 @@
 import type { ReportedModel } from './models.ts';
 
+export type SessionTitle = { title: string; titleKind?: 'untitled' | 'new' };
+
+// Older clients display title. Newer clients localize only a generated placeholder.
+export function sessionTitle(title: string | undefined, fallback: 'untitled' | 'new' = 'untitled'): SessionTitle {
+  if (title !== undefined) return { title };
+  return { title: fallback === 'new' ? '新会话' : '未命名会话', titleKind: fallback };
+}
+
 export type Status = 'unknown' | 'lastRunning' | 'running' | 'completed' | 'failed' | 'interrupted';
-export type FollowupIssue = 'execution_failed' | 'interaction_required' | 'outcome_unknown';
+export type FollowupIssue = 'execution_failed' | 'interaction_required' | 'background_interaction_required' | 'outcome_unknown';
 export type Content = { type: 'text'; text: string } | { type: 'image'; id: string; available: boolean };
 export type Message = { id: string; role: 'user' | 'assistant'; phase: 'request' | 'progress' | 'final'; text: string;
   content?: Content[]; clientUserMessageId?: string };

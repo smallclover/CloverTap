@@ -66,7 +66,7 @@ class _ToolWallet extends StatelessWidget {
     }
     return Semantics(
       container: true,
-      label: '选择工具卡片',
+      label: MobileCopy.selectToolCard.of(context),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final width = math.min(constraints.maxWidth, 460.0);
@@ -159,15 +159,15 @@ class _WalletCard extends StatelessWidget {
     final ink = colors.ink;
     final muted = colors.muted;
     final follows = selected ? _FollowScope.of(context) : null;
-    final model = artwork.reportedName == null ? '模型未报告' : artwork.name;
+    final model = artwork.reportedName == null ? MobileCopy.modelNotReported.of(context) : artwork.name;
     final headerStatus = monitor.online
         ? switch (tool.status) {
-            ToolSourceStatus.ready || ToolSourceStatus.empty => '可用',
-            ToolSourceStatus.unknown => '已共享',
-            ToolSourceStatus.indexing => '正在索引',
-            ToolSourceStatus.unavailable => '来源不可用',
+            ToolSourceStatus.ready || ToolSourceStatus.empty => MobileCopy.available.of(context),
+            ToolSourceStatus.unknown => MobileCopy.sharedLabel.of(context),
+            ToolSourceStatus.indexing => MobileCopy.indexing.of(context),
+            ToolSourceStatus.unavailable => MobileCopy.sourceUnavailable.of(context),
           }
-        : '缓存';
+        : MobileCopy.cached.of(context);
     final statusInk =
         moe && monitor.online && tool.status == ToolSourceStatus.unavailable
             ? _moeError.ink
@@ -197,7 +197,7 @@ class _WalletCard extends StatelessWidget {
         children: [
           if (moe) _ModelPrint(palette, texture: selected),
           if (moe && selected)
-            _WalletPortraitLayer(portrait: artwork.portrait ?? ''),
+            _WalletPortraitLayer(portrait: artwork.portrait ?? '', animate: true),
           Material(
             color: Colors.transparent,
             child: InkWell(
@@ -268,7 +268,7 @@ class _WalletCard extends StatelessWidget {
                           const SizedBox(height: 9),
                         ],
                         if (artwork.reportedName != null)
-                          Text('最近使用模型',
+                          Text(MobileCopy.lastUsedModel.of(context),
                               style: TextStyle(color: muted, fontSize: 11)),
                         Tooltip(
                           message: artwork.reportedName ?? model,
@@ -290,37 +290,36 @@ class _WalletCard extends StatelessWidget {
                           style: OutlinedButton.styleFrom(
                             minimumSize: const Size(0, 36),
                             tapTargetSize: MaterialTapTargetSize.padded,
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            padding:
+                                const EdgeInsets.symmetric(horizontal: 12),
                             backgroundColor: moe
                                 ? colors.selected.withValues(alpha: .12)
                                 : null,
-                            foregroundColor:
-                                moe ? const Color(0xff59427e) : ink,
+                            foregroundColor: moe ? const Color(0xff59427e) : ink,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(9),
                             ),
                           ).copyWith(
                             side: moe
                                 ? const WidgetStatePropertyAll(BorderSide.none)
-                                : WidgetStateProperty.resolveWith(
-                                    (states) => BorderSide(
-                                          color: colors.accent,
-                                          width: states
-                                                  .contains(WidgetState.focused)
-                                              ? 2
-                                              : 1.5,
-                                        )),
+                                : WidgetStateProperty.resolveWith((states) =>
+                                    BorderSide(
+                                      color: colors.accent,
+                                      width: states.contains(WidgetState.focused) ? 2 : 1.5,
+                                    )),
                             overlayColor: WidgetStateProperty.resolveWith(
-                                (states) => states.contains(WidgetState.pressed)
+                                (states) => states
+                                        .contains(WidgetState.pressed)
                                     ? colors.accent.withValues(alpha: .12)
                                     : states.contains(WidgetState.focused) ||
-                                            states.contains(WidgetState.hovered)
+                                            states
+                                                .contains(WidgetState.hovered)
                                         ? colors.accent.withValues(alpha: .07)
                                         : Colors.transparent),
                           ),
                           iconAlignment: IconAlignment.end,
                           icon: const Icon(Icons.chevron_right, size: 16),
-                          label: const Text('进入工具'),
+                          label: Text(MobileCopy.openTool.of(context)),
                         ),
                       ],
                     ),

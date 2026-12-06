@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 
 const require = createRequire(new URL('../server/package.json', import.meta.url));
 const sharp = require('sharp');
-const root = fileURLToPath(new URL('../', import.meta.url));
+// Export the legacy neutral illustrations into a separate output directory.
+const root = fileURLToPath(new URL('../dist/legacy-demo-art/', import.meta.url));
 
 const families = [
   ['gpt', 'GPT', '#347661'], ['claude', 'Claude', '#ad603d'],

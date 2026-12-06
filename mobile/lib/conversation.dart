@@ -28,11 +28,13 @@ class _SessionDetailState extends State<SessionDetail> with WidgetsBindingObserv
   final Set<String> _fullMessages = {};
   final Set<(String, String)> _expandedProgress = {};
   List<Turn> _shown = [];
+  List<FollowupTimelineMessage> _shownFollowups = const [];
   History? _focused;
   bool _away = false, _holding = false, _new = false, _jumping = false;
   int? _lastReply;
   String? _shownEpoch;
-  String? _targetTurn, _focusError;
+  String? _targetTurn;
+  MobileCopy? _focusError;
   int _focusRequest = 0, _retryCount = 0;
   Timer? _focusRetry;
   Timer? _followupReveal;
@@ -44,7 +46,7 @@ class _SessionDetailState extends State<SessionDetail> with WidgetsBindingObserv
   Session get session => widget.session;
   History get _live => monitor.history(session);
   bool get _readable =>
-      !monitor.invalid && identical(widget.book.device(session.host), monitor) &&
+      monitor.canViewShared && identical(widget.book.device(session.host), monitor) &&
       monitor.shares(session.tool.id, session.projectId) &&
       monitor.sessionTool(session).supportsHistory;
 
@@ -88,10 +90,12 @@ class _SessionDetailState extends State<SessionDetail> with WidgetsBindingObserv
   }
 
   int _replyStamp(List<Turn> turns) => Object.hashAll(
-        turns.reversed.take(2).expand(
-              (turn) => turn.messages.where((message) => !message.isUser).map(
-                  (message) => Object.hash(turn.id, message.id, message.text)),
-            ),
+        turns.reversed.take(2).map((turn) => Object.hash(
+          turn.id,
+          turn.status,
+          turn.followupIssue,
+          Object.hashAll(turn.messages.map((message) => Object.hash(message.id, message.text))),
+        )),
       );
 
   List<Turn> _visibleTurns() {
@@ -178,7 +182,8 @@ class _SessionDetailState extends State<SessionDetail> with WidgetsBindingObserv
     _focusRequest++;
     _focusRetry?.cancel();
     setState(() {
-      _targetTurn = _focusError = null;
+      _targetTurn = null;
+      _focusError = null;
       _jumping = false;
       _focused = null;
       _holding = _new = _away = false;
@@ -277,9 +282,9 @@ class _SessionDetailState extends State<SessionDetail> with WidgetsBindingObserv
         _jumping = false;
         if (!retry) {
           _focusError = switch (error) {
-            ApiError(status: 401 || 403) || PinnedIdentityMismatch() => '当前已无权查看这条会话',
-            ApiError(status: 404 || 410) => '电脑上已找不到指定轮次',
-            _ => '电脑无法提供指定轮次',
+            ApiError(status: 401 || 403) || PinnedIdentityMismatch() => MobileCopy.sessionAccessLost,
+            ApiError(status: 404 || 410) => MobileCopy.turnNotFound,
+            _ => MobileCopy.turnUnavailable,
           };
         }
       });
@@ -318,45 +323,45 @@ class _SessionDetailState extends State<SessionDetail> with WidgetsBindingObserv
                       vertical: 3,
                     ),
                     child: Text(
-                      '关注与通知',
+                      MobileCopy.followingAndNotifications.of(context),
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                   ),
                   if (options.toolLive || options.toolCompletion)
                     ListTile(
                       leading: const Icon(Icons.notifications_active_outlined),
-                      title: Text('已随 ${tool.name} 关注'),
-                      subtitle: const Text('此工具的新会话也会自动加入。下方可另外关注当前会话，关闭工具铃铛后仍然有效。'),
+                      title: Text(MobileCopy.followingVia.of(context, [tool.name])),
+                      subtitle: Text(MobileCopy.toolFollowExplanation.of(context)),
                     ),
                   if (tool.supportsActivity) SwitchListTile(
-                    title: const Text('实时关注'),
+                    title: Text(MobileCopy.liveUpdates.of(context)),
                     subtitle: Text(
                       options.live
-                          ? '${follows.liveStatus(current.address)} · ${active ? (support.promoted ? '系统实时更新中' : '系统标准通知关注中') : '当前在应用内同步'}'
-                          : '在通知栏安静显示关注状态',
+                          ? '${follows.liveStatus(current.address)} · ${active ? (support.promoted ? MobileCopy.systemLiveUpdates.of(context) : MobileCopy.standardWatchNotification.of(context)) : MobileCopy.syncingInApp.of(context)}'
+                          : MobileCopy.silentWatchStatus.of(context),
                     ),
                     value: options.sessionLive,
                     onChanged: ready
                         ? (value) => _showFailure(
                               context,
                               follows.setOptions(current, live: value),
-                              '关注设置保存失败',
+                              MobileCopy.couldNotSaveFollowSettings.of(context),
                             )
                         : null,
                   ),
                   if (tool.supportsCompletion) SwitchListTile(
-                    title: const Text('本轮完成时通知我'),
+                    title: Text(MobileCopy.notifyMeWhenThisTurnFinishes.of(context)),
                     subtitle: Text(!options.completion
-                        ? '关注期间，电脑确认轮次完成后提醒一次'
+                        ? MobileCopy.notifyAfterConfirmed.of(context)
                         : options.seen == null
-                            ? '等待首次从电脑同步轮次，随后开始提醒'
-                            : active ? '后台已开启，电脑确认完成后提醒' : '仅在应用内同步，后台关注已暂停'),
+                            ? MobileCopy.waitingForFirstTurn.of(context)
+                            : active ? MobileCopy.backgroundCompletionEnabled.of(context) : MobileCopy.backgroundWatchPaused.of(context)),
                     value: options.sessionCompletion,
                     onChanged: ready
                         ? (value) => _showFailure(
                               context,
                               follows.setOptions(current, completion: value),
-                              '提醒设置保存失败',
+                              MobileCopy.couldNotSaveAlertSettings.of(context),
                             )
                         : null,
                   ),
@@ -365,10 +370,10 @@ class _SessionDetailState extends State<SessionDetail> with WidgetsBindingObserv
                     child: _meta(
                       context,
                       follows.loadFailed
-                          ? '关注设置暂时无法读取，会话仍可查看。'
-                          : !options.enabled ? '开启后，通知栏会显示一张可暂停的后台关注卡。'
-                          : active ? '锁屏或回到桌面仍会继续同步。系统省电或后台时限可能暂停关注，再次打开时会补查。'
-                          : '后台关注未运行。打开应用仍会检查已关注会话的新结果。',
+                          ? MobileCopy.followSettingsReadError.of(context)
+                          : !options.enabled ? MobileCopy.backgroundWatchCardHelp.of(context)
+                          : active ? MobileCopy.backgroundWatchBatteryLimits.of(context)
+                          : MobileCopy.backgroundWatchStopped.of(context),
                       maxLines: 5,
                     ),
                   ),
@@ -376,13 +381,13 @@ class _SessionDetailState extends State<SessionDetail> with WidgetsBindingObserv
                       options.enabled && !support.runningEnabled ||
                       options.completion && !support.completedEnabled)
                     ListTile(
-                      title: const Text('通知设置'),
-                      subtitle: const Text('系统通知权限或对应通知类别已关闭，会话仍可查看。'),
+                      title: Text(MobileCopy.notificationSettings.of(context)),
+                      subtitle: Text(MobileCopy.notificationCategoryDisabled.of(context)),
                       trailing: const Icon(Icons.open_in_new, size: 18),
                       onTap: () => _showFailure(
                         context,
                         follows.notices.openSettings(),
-                        '系统通知设置无法打开',
+                        MobileCopy.couldNotOpenNotificationSettings.of(context),
                       ),
                     ),
                   if (options.enabled &&
@@ -393,7 +398,7 @@ class _SessionDetailState extends State<SessionDetail> with WidgetsBindingObserv
                       alignment: Alignment.centerLeft,
                       child: TextButton(
                         onPressed: () => follows.restartSystemWatch(current),
-                        child: const Text('恢复后台关注'),
+                        child: Text(MobileCopy.resumeBackgroundUpdates.of(context)),
                       ),
                     ),
                 ],
@@ -419,25 +424,27 @@ class _SessionDetailState extends State<SessionDetail> with WidgetsBindingObserv
 
   Widget _firstRead(BuildContext context, double inset) {
     final (message, busy, retry) = switch (monitor.connection) {
-      _ when !monitor.shares(session.tool.id, session.projectId) => ('电脑已停止为此工具共享该项目', false, false),
-      _ when !monitor.sessionTool(session).supportsHistory => ('此工具暂不提供会话正文', false, false),
-      _ when !_readable => ('电脑授权已失效或已解绑', false, false),
-      _ when _live.unavailable => ('电脑当前无法提供这条会话', false, true),
-      Connection.checkingSource => ('电脑正在索引会话记录', true, false),
-      Connection.sourceUnavailable => ('电脑暂时无法读取会话来源', false, true),
-      Connection.offline => ('暂未连接到电脑', false, true),
+      _ when !monitor.shares(session.tool.id, session.projectId) => (MobileCopy.projectNoLongerShared.of(context), false, false),
+      _ when !monitor.sessionTool(session).supportsHistory => (MobileCopy.toolHistoryUnavailable.of(context), false, false),
+      Connection.revoked => (MobileCopy.checkChannelPermission.of(context), false, false),
+      Connection.bindingExpired => (MobileCopy.pairingExpiredRescan.of(context), false, false),
+      _ when !_readable => (MobileCopy.cannotReadThisSession.of(context), false, false),
+      _ when _live.unavailable => (MobileCopy.sessionUnavailable.of(context), false, true),
+      Connection.checkingSource => (MobileCopy.indexingHistory.of(context), true, false),
+      Connection.sourceUnavailable => (MobileCopy.sessionSourceUnavailable.of(context), false, true),
+      Connection.offline => (MobileCopy.noConnectionToTheComputer.of(context), false, true),
       Connection.loading || Connection.connecting || Connection.unpaired => (
-          '正在连接电脑',
+          MobileCopy.connectingToTheComputer.of(context),
           true,
           false
         ),
       _ when _live.loadingInitial || _live.refreshing => (
-          '正在读取会话',
+          MobileCopy.loadingSession.of(context),
           true,
           false,
         ),
-      _ when _live.epoch != null => ('暂无公开消息', false, false),
-      _ => ('暂时未读到会话', false, true),
+      _ when _live.epoch != null => (MobileCopy.noPublicMessagesYet.of(context), false, false),
+      _ => (MobileCopy.noSessionContentAvailableYet.of(context), false, true),
     };
     return Padding(
       padding: EdgeInsets.fromLTRB(inset, 18, inset, 0),
@@ -456,7 +463,7 @@ class _SessionDetailState extends State<SessionDetail> with WidgetsBindingObserv
             if (retry)
               TextButton(
                 onPressed: () => monitor.sync(immediate: true),
-                child: const Text('重试读取'),
+                child: Text(MobileCopy.tryAgain.of(context)),
               ),
           ],
         ),
@@ -465,12 +472,12 @@ class _SessionDetailState extends State<SessionDetail> with WidgetsBindingObserv
   }
 
   String? _readStatus(History page) {
-    if (_live.unavailable) return '刷新未完成，正在显示已读记录';
+    if (_live.unavailable) return MobileCopy.showingReadHistory.of(context);
     if (monitor.connection != Connection.online)
-      return '电脑 · ${_deviceStatus(monitor)}';
+      return MobileCopy.computer.of(context, [_deviceStatus(monitor)]);
     if (page.fromCache) {
       final at = page.cachedAt;
-      return at == null ? '已读缓存' : '已读缓存 · ${_clock(at, includeDate: true)}';
+      return at == null ? MobileCopy.cachedHistory.of(context) : MobileCopy.cachedHistoryMessage.of(context, [_clock(at, includeDate: true)]);
     }
     return null;
   }
@@ -489,7 +496,7 @@ class _SessionDetailState extends State<SessionDetail> with WidgetsBindingObserv
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SelectableText(
-              current.title,
+              current.displayTitle,
               style: Theme.of(context).textTheme.titleLarge,
             ),
             const SizedBox(height: 8),
@@ -516,8 +523,8 @@ class _SessionDetailState extends State<SessionDetail> with WidgetsBindingObserv
     final details = [
       tool.name,
       if (model.reported)
-        model.origin == ModelOrigin.tool ? '${model.label}（工具默认）' : model.label,
-      current.project,
+        model.origin == ModelOrigin.tool ? MobileCopy.modelToolDefault.of(context, [model.label]) : model.label,
+      current.displayProject,
     ].join(' · ');
     final scaler = MediaQuery.textScalerOf(context);
     final showMeta = !compact && scaler.scale(16) <= 23;
@@ -530,7 +537,7 @@ class _SessionDetailState extends State<SessionDetail> with WidgetsBindingObserv
       shape: Border(bottom: BorderSide(color: colors.line)),
       leadingWidth: 48,
       leading: IconButton(
-        tooltip: '返回',
+        tooltip: MobileCopy.back.of(context),
         icon: const Icon(Icons.arrow_back),
         onPressed: () => Navigator.of(context).pop(false),
       ),
@@ -542,7 +549,7 @@ class _SessionDetailState extends State<SessionDetail> with WidgetsBindingObserv
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              current.title,
+              current.displayTitle,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -585,7 +592,7 @@ class _SessionDetailState extends State<SessionDetail> with WidgetsBindingObserv
             _readable &&
             (tool.supportsActivity || tool.supportsCompletion))
           IconButton(
-            tooltip: '关注与通知',
+            tooltip: MobileCopy.followingAndNotifications.of(context),
             onPressed: () => _watchSettings(follows, current),
             icon: Icon(
               follows.forSession(current.address).enabled
@@ -594,7 +601,7 @@ class _SessionDetailState extends State<SessionDetail> with WidgetsBindingObserv
             ),
           ),
         PopupMenuButton<_ReaderAction>(
-          tooltip: '会话操作',
+          tooltip: MobileCopy.sessionActions.of(context),
           icon: const Icon(Icons.more_horiz),
           onSelected: (action) {
             switch (action) {
@@ -612,39 +619,39 @@ class _SessionDetailState extends State<SessionDetail> with WidgetsBindingObserv
                 _showFailure(
                   context,
                   book.setTheme(moe ? CloverTheme.minimal : CloverTheme.moe),
-                  '主题保存失败',
+                  MobileCopy.couldNotSaveTheme.of(context),
                 );
               case _ReaderAction.settings:
-                _openSettings(context);
+                _openSettings(context, book);
             }
           },
           itemBuilder: (_) => [
-            const PopupMenuItem(value: _ReaderAction.info, child: Text('会话信息')),
+             PopupMenuItem(value: _ReaderAction.info, child: Text(MobileCopy.sessionInformation.of(context))),
             if (!current.legacy && _readable && tool.supportsHistory)
               PopupMenuItem(
                 value: _ReaderAction.directory,
                 enabled: !_jumping,
-                child: const Text('轮次目录'),
+                child: Text(MobileCopy.turnIndex.of(context)),
               ),
-            const PopupMenuItem(value: _ReaderAction.sync, child: Text('立即同步')),
+             PopupMenuItem(value: _ReaderAction.sync, child: Text(MobileCopy.syncNow.of(context))),
             const PopupMenuDivider(),
-            const PopupMenuItem(
+             PopupMenuItem(
               value: _ReaderAction.devices,
-              child: Text('设备'),
+              child: Text(MobileCopy.devices.of(context)),
             ),
             if (moe)
-              const PopupMenuItem(
+               PopupMenuItem(
                 value: _ReaderAction.gallery,
-                child: Text('角色图鉴'),
+                child: Text(MobileCopy.gallery.of(context)),
               ),
             PopupMenuItem(
               value: _ReaderAction.theme,
               enabled: !book.loading && !book.loadFailed,
-              child: Text(moe ? '切换到极简' : '切换到萌主题'),
+              child: Text(moe ? MobileCopy.switchToMinimal.of(context) : MobileCopy.switchToMoe.of(context)),
             ),
-            const PopupMenuItem(
+             PopupMenuItem(
               value: _ReaderAction.settings,
-              child: Text('设置'),
+              child: Text(MobileCopy.settings.of(context)),
             ),
           ],
         ),
@@ -669,9 +676,12 @@ class _SessionDetailState extends State<SessionDetail> with WidgetsBindingObserv
         final tool = _currentTool(monitor, current);
         final model = current.modelFor(tool);
         final turns = _visibleTurns().reversed.toList();
+        if (!_readable) _shownFollowups = const [];
+        if (_readable && !_away && !_holding && !_new && _focused == null) {
+          _shownFollowups = monitor.followupTimeline(current, turns).reversed.toList();
+        }
         final followups = _focused == null && _targetTurn == null
-            ? monitor.followupTimeline(current, turns).reversed.toList()
-            : const <FollowupTimelineMessage>[];
+            ? _shownFollowups : const <FollowupTimelineMessage>[];
         final page = _focused ?? _live;
         final readingHistory = _away || _focused != null || _targetTurn != null;
         final canReturn = _away || _focused != null || _new || _holding;
@@ -685,11 +695,17 @@ class _SessionDetailState extends State<SessionDetail> with WidgetsBindingObserv
               compact: readingHistory || MediaQuery.viewInsetsOf(context).bottom > 0,
               readStatus: turns.isEmpty ? null : _readStatus(page)),
           floatingActionButton: canReturn && !hasComposer
-              ? FloatingActionButton.extended(
-                  tooltip: '回到最新',
+              ? _narrowPreview(context)
+                ? FloatingActionButton.small(
+                    tooltip: _new ? MobileCopy.newReplyJumpToLatest.of(context) : MobileCopy.jumpToLatest.of(context),
+                    onPressed: _latest,
+                    child: const Icon(Icons.vertical_align_bottom_rounded),
+                  )
+                : FloatingActionButton.extended(
+                  tooltip: MobileCopy.jumpToLatest.of(context),
                   onPressed: _latest,
                   icon: const Icon(Icons.vertical_align_bottom_rounded),
-                  label: Text(_new ? '有新回复 · 回到最新' : '回到最新'),
+                  label: Text(_new ? MobileCopy.newReplyJumpToLatest.of(context) : MobileCopy.jumpToLatest.of(context)),
                 )
               : null,
           body: SafeArea(
@@ -701,10 +717,10 @@ class _SessionDetailState extends State<SessionDetail> with WidgetsBindingObserv
                 if (_targetTurn != null)
                   ListTile(
                     dense: true,
-                    title: Text(_focusError ?? (_jumping ? '正在定位指定轮次' : '等待连接恢复后自动定位轮次')),
+                    title: Text(_focusError?.of(context) ?? (_jumping ? MobileCopy.locatingTheRequestedTurn.of(context) : MobileCopy.waitingToReconnectAndLocateTheTurn.of(context))),
                     trailing: TextButton(
                       onPressed: _latest,
-                      child: const Text('查看最新'),
+                      child: Text(MobileCopy.viewLatest.of(context)),
                     ),
                   ),
                 Expanded(
@@ -715,7 +731,6 @@ class _SessionDetailState extends State<SessionDetail> with WidgetsBindingObserv
                           child: _observeTimeline(ListView.builder(
                             controller: _scroll,
                             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                            shrinkWrap: true,
                             reverse: true,
                             padding: EdgeInsets.fromLTRB(inset, 10, inset, 10),
                             itemCount: followups.length + turns.length +
@@ -748,7 +763,7 @@ class _SessionDetailState extends State<SessionDetail> with WidgetsBindingObserv
                                             );
                                           },
                                     child: Text(
-                                      '已加载 ${turns.length} 轮 · ${page.loadingEarlier ? '正在读取更早轮次' : '加载更早的轮次'}',
+                                      MobileCopy.loadedTurns.of(context, [turns.length, page.loadingEarlier ? MobileCopy.loadingEarlierTurns.of(context) : MobileCopy.loadEarlierTurns.of(context)]),
                                     ),
                                   ),
                                 );
@@ -775,6 +790,8 @@ class _SessionDetailState extends State<SessionDetail> with WidgetsBindingObserv
                           )),
                         ),
                 ),
+                if (monitor.canHandleCodexInteractions(current))
+                  _CodexInteractionPanel(monitor, current, key: ValueKey('interactions/${current.key}')),
                 if (hasComposer)
                   _FollowupComposer(
                     key: ValueKey(current.key),
@@ -783,11 +800,17 @@ class _SessionDetailState extends State<SessionDetail> with WidgetsBindingObserv
                     availability: followup,
                     inset: inset,
                     onSubmitted: _submittedFollowup,
-                    statusInTimeline: followups.isNotEmpty && !_away,
+                    statusInTimeline: !_away && followups.any((entry) {
+                      final draft = monitor.followupDraft(current);
+                      return entry.id == draft.submittedId ||
+                          entry.state == FollowupMessageState.accepted ||
+                          draft.canRestoreText && (entry.state == FollowupMessageState.rejected ||
+                              entry.state == FollowupMessageState.answerMissing);
+                    }),
                     readingHistory: readingHistory,
                     historyGesture: _historyGesture,
                     onLatest: canReturn || readingHistory ? _latest : null,
-                    latestLabel: _new ? '有新回复 · 回到最新' : '回到最新',
+                    latestLabel: _new ? MobileCopy.newReplyJumpToLatest.of(context) : MobileCopy.jumpToLatest.of(context),
                   ),
               ],
             ),
@@ -796,6 +819,10 @@ class _SessionDetailState extends State<SessionDetail> with WidgetsBindingObserv
       },
     );
   }
+
+  static final _mobileMessageId = RegExp(
+    r'^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+  );
 
   Widget _timelineFollowup(
     FollowupTimelineMessage outgoing,
@@ -827,6 +854,7 @@ class _SessionDetailState extends State<SessionDetail> with WidgetsBindingObserv
           session: current,
           monitor: monitor,
           thumbnailCursor: null,
+          verbatim: true,
           expanded: expanded,
           onExpand: (anchor) => _keepAnchor(anchor, () {
             if (expanded) {
@@ -867,6 +895,12 @@ class _SessionDetailState extends State<SessionDetail> with WidgetsBindingObserv
             ),
           ),
         ),
+        if (outgoing.detail case final detail?)
+          Padding(
+            padding: const EdgeInsets.only(left: 18, right: _messageAvatarSize + _messageAvatarGap, bottom: 12),
+            child: Text(detail, textAlign: TextAlign.end,
+                style: TextStyle(color: colors.ink, fontSize: 12)),
+          ),
       ],
     );
   }
@@ -884,8 +918,38 @@ class _SessionDetailState extends State<SessionDetail> with WidgetsBindingObserv
       TaskStatus.running,
       TaskStatus.lastRunning,
     }.contains(turn.status);
-    Widget messageCard(Message message) =>
-        _message(turn, message, tool, model, thumbnailCursor);
+    bool fromMobile(Message message) {
+      if (!message.isUser) return false;
+      final clientId = message.clientUserMessageId;
+      return (clientId != null && _mobileMessageId.hasMatch(clientId)) ||
+          message.id.startsWith('clover-local-q-') ||
+          message.id.startsWith('clover-remote-q-');
+    }
+    final hasMobileMessage = turn.messages.any(fromMobile);
+    final note = turn.followupIssue?.label;
+    final taskStatus = monitor.turnStatus(current, turn);
+    final seen = <String>{};
+    Widget messageCard(Message message) {
+      final mobileMessage = fromMobile(message);
+      final card = _message(turn, message, tool, model, thumbnailCursor, verbatim: mobileMessage);
+      if (!mobileMessage) return card;
+      if (!seen.add(message.clientUserMessageId ?? message.id)) {
+        return const SizedBox.shrink();
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          card,
+          Padding(
+            padding: const EdgeInsets.only(right: _messageAvatarSize + _messageAvatarGap, bottom: 8),
+            child: Semantics(
+              liveRegion: true,
+              child: _meta(context, taskStatus.label, maxLines: 2),
+            ),
+          ),
+        ],
+      );
+    }
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -904,7 +968,7 @@ class _SessionDetailState extends State<SessionDetail> with WidgetsBindingObserv
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '第 ${turn.order + 1} 轮${open ? '' : ' · ${turn.preview}'}',
+                            MobileCopy.turnWithPreview.of(context, [turn.order + 1, open ? '' : ' · ${turn.preview}']),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -922,7 +986,7 @@ class _SessionDetailState extends State<SessionDetail> with WidgetsBindingObserv
                       ),
                     ),
                     const SizedBox(width: 6),
-                    _TaskStatusTag(monitor.turnStatus(current, turn)),
+                    if (!open || !hasMobileMessage) _TaskStatusTag(taskStatus),
                     Icon(
                       open ? Icons.expand_less : Icons.expand_more,
                       size: 17,
@@ -935,15 +999,15 @@ class _SessionDetailState extends State<SessionDetail> with WidgetsBindingObserv
             if (showHeader) const SizedBox(height: 7),
             if (turn.updatedAt != null) _TurnTime(turn.updatedAt!),
             ..._turnMessages(turn, running, messageCard),
-            if (turn.followupIssue case final issue?)
-              Padding(
-                padding: const EdgeInsets.only(
-                  left: _messageAvatarSize + _messageAvatarGap,
-                  top: 4,
-                ),
-                child: _meta(context, issue.label),
-              ),
           ],
+          if (note != null)
+            Padding(
+              padding: const EdgeInsets.only(
+                left: _messageAvatarSize + _messageAvatarGap,
+                top: 4,
+              ),
+              child: _meta(context, note, maxLines: 3),
+            ),
         ],
       ),
     );
@@ -983,7 +1047,7 @@ class _SessionDetailState extends State<SessionDetail> with WidgetsBindingObserv
                 }
               }),
               icon: Icon(expanded ? Icons.expand_less : Icons.expand_more),
-              label: Text(expanded ? '收起过程更新' : '查看 $count 条过程更新'),
+              label: Text(expanded ? MobileCopy.hideProgressUpdates.of(context) : MobileCopy.showProgressUpdates.of(context, [count])),
             ),
           ),
         ),
@@ -1003,8 +1067,9 @@ class _SessionDetailState extends State<SessionDetail> with WidgetsBindingObserv
     Message message,
     AgentTool tool,
     ModelChoice model,
-    String? thumbnailCursor,
-  ) {
+    String? thumbnailCursor, {
+    bool verbatim = false,
+  }) {
     final id = '${turn.id}/${message.id}';
     final expanded = _fullMessages.contains(id);
     return MessageCard(
@@ -1015,6 +1080,7 @@ class _SessionDetailState extends State<SessionDetail> with WidgetsBindingObserv
       session: session,
       monitor: monitor,
       thumbnailCursor: thumbnailCursor,
+      verbatim: verbatim,
       expanded: expanded,
       onImage: _showImage,
       onExpand: (anchor) => _keepAnchor(anchor, () {
@@ -1050,7 +1116,7 @@ class _TurnTime extends StatelessWidget {
           const SizedBox(width: 8),
           Flexible(
             child: _meta(
-                context, '本轮更新 · ${_clock(updatedAt, includeDate: true)}'),
+                context, MobileCopy.turnUpdated.of(context, [_clock(updatedAt, includeDate: true)])),
           ),
           const SizedBox(width: 8),
           rule,
@@ -1113,7 +1179,7 @@ class _TurnDirectoryState extends State<TurnDirectory> {
           height: MediaQuery.sizeOf(context).height * .66,
           child: Column(
             children: [
-              Text('轮次目录', style: Theme.of(context).textTheme.titleLarge),
+              Text(MobileCopy.turnIndex.of(context), style: Theme.of(context).textTheme.titleLarge),
               Expanded(
                 child: ListView.builder(
                   itemCount: _entries.length + 1,
@@ -1122,7 +1188,7 @@ class _TurnDirectoryState extends State<TurnDirectory> {
                       final turn = _entries[index];
                       return ListTile(
                         title: Text(
-                          '第 ${turn.order + 1} 轮 · ${turn.label}',
+                          MobileCopy.turnIndexEntry.of(context, [turn.order + 1, turn.label]),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -1140,11 +1206,11 @@ class _TurnDirectoryState extends State<TurnDirectory> {
                       return Center(
                         child: TextButton(
                           onPressed: _fetch,
-                          child: Text(_error ? '读取失败，重试' : '加载更早的目录'),
+                          child: Text(_error ? MobileCopy.couldNotLoadRetry.of(context) : MobileCopy.loadEarlierEntries.of(context)),
                         ),
                       );
                     return _entries.isEmpty
-                        ? const Center(child: Text('暂无轮次'))
+                        ?  Center(child: Text(MobileCopy.noTurnsYet.of(context)))
                         : const SizedBox.shrink();
                   },
                 ),
@@ -1167,8 +1233,10 @@ class MessageCard extends StatelessWidget {
     required this.expanded,
     required this.onExpand,
     required this.onImage,
+    this.verbatim = false,
   });
   final Message message;
+  final bool verbatim;
   final AgentTool tool;
   final ModelChoice model;
   final Session session;
@@ -1182,7 +1250,7 @@ class MessageCard extends StatelessWidget {
     await Clipboard.setData(ClipboardData(text: text));
     if (context.mounted)
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('已复制'), duration: Duration(seconds: 1)),
+         SnackBar(content: Text(MobileCopy.copied.of(context)), duration: Duration(seconds: 1)),
       );
   }
 
@@ -1195,11 +1263,11 @@ class MessageCard extends StatelessWidget {
         tool.id == 'codex' &&
         message.id.startsWith(user ? 'clover-local-q-' : 'clover-local-a-');
     final label = user
-        ? (cloverOnly ? '你 · 仅三叶窗' : '你')
+        ? (cloverOnly ? MobileCopy.youClovertapOnly.of(context) : MobileCopy.you.of(context))
         : message.isProgress
-            ? '${tool.name} · 进度'
+            ? MobileCopy.toolProgress.of(context, [tool.name])
             : cloverOnly
-                ? '${tool.name} · 仅三叶窗'
+                ? MobileCopy.toolCloverOnly.of(context, [tool.name])
                 : tool.name;
     final roleText = Text(
       label,
@@ -1216,7 +1284,7 @@ class MessageCard extends StatelessWidget {
       child: cloverOnly
           ? Tooltip(
               triggerMode: TooltipTriggerMode.tap,
-              message: '这组问答保存在三叶窗，Codex 原窗口中不可见。',
+              message: MobileCopy.cloverOnlyConversationHelp.of(context),
               child: roleText,
             )
           : roleText,
@@ -1224,31 +1292,31 @@ class MessageCard extends StatelessWidget {
     final copy = message.text.isEmpty
         ? null
         : IconButton(
-            tooltip: '复制全文',
+            tooltip: MobileCopy.copyFullText.of(context),
             onPressed: () => _copy(context, message.text),
             constraints: const BoxConstraints.tightFor(width: 36, height: 32),
             padding: EdgeInsets.zero,
             icon: Icon(Icons.content_copy_rounded, color: sk.muted, size: 16),
           );
-    final avatar = moe
-        ? user
-            ? const CloverUserAvatar(size: _messageAvatarSize)
-            : CloverModelAvatar(
+    final avatar = user
+        ? const CloverUserAvatar(size: _messageAvatarSize)
+        : moe
+            ? CloverModelAvatar(
                 family: _artFamily(model), size: _messageAvatarSize)
-        : Container(
-            width: _messageAvatarSize,
-            height: _messageAvatarSize,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: user ? sk.tint : sk.surface,
-              border: Border.all(color: sk.line),
-            ),
-            child: Icon(
-              user ? Icons.person_outline_rounded : Icons.terminal_rounded,
-              color: sk.muted,
-              size: 16,
-            ),
-          );
+            : Container(
+                width: _messageAvatarSize,
+                height: _messageAvatarSize,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: sk.surface,
+                  border: Border.all(color: sk.line),
+                ),
+                child: Icon(
+                  Icons.terminal_rounded,
+                  color: sk.muted,
+                  size: 16,
+                ),
+              );
     final content = Flexible(
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: user ? 500 : 680),
@@ -1330,7 +1398,7 @@ class MessageCard extends StatelessWidget {
                 Builder(
                   builder: (anchor) => TextButton(
                     onPressed: () => onExpand(anchor),
-                    child: Text(expanded ? '收起原文' : '展开原文'),
+                    child: Text(expanded ? MobileCopy.collapseOriginal.of(context) : MobileCopy.expandOriginal.of(context)),
                   ),
                 ),
             ],
@@ -1379,12 +1447,14 @@ class MessageCard extends StatelessWidget {
       children.add(
         !expanded && folded.contains(part)
             ? Text(
-                _markdownPreview(part),
+                verbatim ? text : _markdownPreview(part),
                 style: style,
                 maxLines: maxLines,
                 overflow: TextOverflow.ellipsis,
               )
-            : _markdown(context, text, style),
+            : verbatim
+                ? SelectableText(text, style: style)
+                : _markdown(context, text, style),
       );
     }
     finishThumbnails();
@@ -1414,7 +1484,7 @@ class MessageCard extends StatelessWidget {
 
   String _previewText(md.Node node) {
     if (node is! md.Element) return node.textContent;
-    if (node.tag == 'img') return node.attributes['alt'] ?? '原图不可用';
+    if (node.tag == 'img') return node.attributes['alt'] ?? MobileCopy.originalImageUnavailable.current;
     if (node.tag == 'br') return '\n';
     final separator = switch (node.tag) {
       'ul' || 'ol' || 'blockquote' || 'table' || 'thead' || 'tbody' => '\n',
@@ -1452,7 +1522,7 @@ class MessageCard extends StatelessWidget {
         if (href != null) _copy(context, href);
       },
       imageBuilder: (_, title, alt) =>
-          Text(alt ?? title ?? '原图不可用', style: TextStyle(color: sk.muted)),
+          Text(alt ?? title ?? MobileCopy.originalImageUnavailable.of(context), style: TextStyle(color: sk.muted)),
       styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
         p: style,
         a: TextStyle(color: sk.accent, decoration: TextDecoration.underline),
@@ -1529,7 +1599,7 @@ class _ImageThumbState extends State<ImageThumb> {
             builder: (context, snapshot) {
               if (_bytes == null || snapshot.hasError)
                 return Center(
-                  child: Text('原图不可用', style: TextStyle(color: sk.muted)),
+                  child: Text(MobileCopy.originalImageUnavailable.of(context), style: TextStyle(color: sk.muted)),
                 );
               if (!snapshot.hasData)
                 return const Center(
@@ -1542,9 +1612,9 @@ class _ImageThumbState extends State<ImageThumb> {
               return Image.memory(
                 snapshot.data!,
                 fit: BoxFit.contain,
-                semanticLabel: '图片缩略图，点击查看原图',
+                semanticLabel: MobileCopy.imageThumbnailTapToViewOriginal.of(context),
                 errorBuilder: (context, error, stack) =>
-                    const Center(child: Text('原图不可用')),
+                     Center(child: Text(MobileCopy.originalImageUnavailable.of(context))),
               );
             },
           ),
@@ -1598,16 +1668,16 @@ class _ImageViewerState extends State<ImageViewer> {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
-          title: Text('图片 ${_index + 1} / ${widget.parts.length}'),
+          title: Text(MobileCopy.imagePosition.of(context, [_index + 1, widget.parts.length])),
           actions: [
             IconButton(
-              tooltip: '上一张',
+              tooltip: MobileCopy.previousImage.of(context),
               onPressed:
                   _index == 0 ? null : () => _pages.jumpToPage(_index - 1),
               icon: const Icon(Icons.chevron_left),
             ),
             IconButton(
-              tooltip: '下一张',
+              tooltip: MobileCopy.nextImage.of(context),
               onPressed: _index == widget.parts.length - 1
                   ? null
                   : () => _pages.jumpToPage(_index + 1),
@@ -1631,9 +1701,9 @@ class _ImageViewerState extends State<ImageViewer> {
                 future: _original,
                 builder: (context, snapshot) {
                   if (_original == null || snapshot.hasError)
-                    return const Center(
+                    return Center(
                       child:
-                          Text('原图不可用', style: TextStyle(color: Colors.white)),
+                          Text(MobileCopy.originalImageUnavailable.of(context), style: TextStyle(color: Colors.white)),
                     );
                   if (!snapshot.hasData)
                     return Center(
@@ -1648,8 +1718,8 @@ class _ImageViewerState extends State<ImageViewer> {
                       child: Image.memory(
                         snapshot.data!,
                         fit: BoxFit.contain,
-                        errorBuilder: (context, error, stack) => const Text(
-                          '原图不可用',
+                        errorBuilder: (context, error, stack) => Text(
+                          MobileCopy.originalImageUnavailable.of(context),
                           style: TextStyle(color: Colors.white),
                         ),
                       ),

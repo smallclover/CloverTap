@@ -32,6 +32,7 @@ createInterface({ input: process.stdin }).on('line', line => {
       status: ({
         'owner-active': rejectedResume ? 'inProgress' : 'completed',
         'owner-active-during-sample': sampled && params.threadId === thread.id ? 'inProgress' : 'completed',
+        'owner-running': 'inProgress',
         'owner-interrupted': 'interrupted', 'owner-failed': 'failed',
         'unowned-interrupted': 'interrupted', 'unowned-failed': 'failed',
       })[scenario] ?? 'completed' }] });
@@ -66,12 +67,16 @@ createInterface({ input: process.stdin }).on('line', line => {
         return send({ id, error: { code: -32600, message: 'thread already has an active writer' } });
       }
       if (scenario === 'lock-contention') return send({ id, error: { code: -32600, message: 'coordination lock' } });
-      return reply({ thread: { ...thread, status: { type: 'idle' } }, cwd: thread.cwd });
+      return reply({ thread: { ...thread, status: { type: 'idle' } }, cwd: thread.cwd, model: 'fixture-model',
+        ...(scenario === 'saved-plan' ? { collaborationMode: { mode: 'plan',
+          settings: { model: 'saved-model', reasoning_effort: 'high' } } } : {}) });
     }
     case 'thread/queue/add': {
       if (scenario === 'disconnect' || scenario === 'owner-disconnect') return process.exit(1);
       return reply({ queuedSubmission: { id: 'queued-item', clientUserMessageId: params.clientUserMessageId } });
     }
+    case 'command/exec': return reply({ exitCode: 0, stdout: 'CLOVERTAP_COMMAND_READY' });
+    case 'turn/start':
     case 'thread/queue/start': {
       if (scenario === 'race') return send({ id, error: { code: -32600, message: 'thread already has an active or pending turn' } });
       const turn = {id:'new-native-turn', status:'inProgress'};
@@ -250,6 +255,19 @@ test('Codex starts a guarded native turn and drains an interactive refusal throu
   });
 });
 
+test('a background native mobile task identifies the client that received an interactive request', async (t) => {
+  await withCodex(t, 'normal', async (input, trace) => {
+    const states: unknown[] = [];
+    assert.deepEqual(await followUpCodexThread({ ...input, nativeTask: true, allowQueue: true,
+      onState: state => states.push(state) }), { turnId: 'new-native-turn' });
+    for (let attempt = 0; attempt < 30 && !states.length; attempt++) await pause(20);
+    assert.deepEqual(states, [{ turnId: 'new-native-turn', code: 'background_interaction_required' }]);
+    const requests = await protocolRows(trace);
+    assert.equal(requests.some(row => row.method === 'thread/sample' || row.method === 'thread/fork'), false);
+    assert.ok(requests.some(row => row.result?.decision === 'decline'));
+  });
+});
+
 test('Codex refuses an owned thread, a changed predecessor, and revoked permission before dispatch', async (t) => {
   await withCodex(t, 'busy', async (input, trace) => {
     await assert.rejects(followUpCodexThread(input), rejection('session_busy'));
@@ -351,4 +369,41 @@ test('Codex reports a fatal native error for the accepted turn once', async (t) 
     assert.match(await readFile(input.rolloutPath!, 'utf8'), /task_complete/);
     assert.deepEqual(states, [{ turnId: 'new-native-turn', code: 'execution_failed' }]);
   });
+});
+
+test('automatic admission runs the interactive turn with only a verified saved plan', async (t) => {
+  for (const scenario of ['saved-plan', 'normal']) {
+    await withCodex(t, scenario, async (input, trace) => {
+      let resolve: () => void;
+      const completed = new Promise<void>(done => { resolve = done; });
+      await followUpCodexThread({ ...input, nativeTask: true, allowQueue: true, interaction: {
+        plan: false, automatic: true, show: () => false, resolved: () => resolve(),
+      } });
+      await completed;
+      const rows = await protocolRows(trace);
+      const started = rows.filter(row => row.method === 'turn/start');
+      assert.equal(started.length, 1);
+      assert.equal(rows.filter(row => row.method === 'thread/queue/add').length, 0);
+      assert.deepEqual(started[0].params.collaborationMode, scenario === 'saved-plan' ? {
+        mode: 'plan', settings: { model: 'saved-model', reasoning_effort: 'high', developer_instructions: null },
+      } : undefined);
+      await pause(70);
+    });
+  }
+});
+
+test('automatic admission sends one guarded queue item to the desktop owner', async (t) => {
+  for (const scenario of ['owner-idle', 'owner-running']) {
+    await withCodex(t, scenario, async (input, trace) => {
+      const queueBehindTurn = scenario === 'owner-running';
+      const result = await followUpCodexThread({ ...input, nativeTask: true, allowQueue: true, queueBehindTurn,
+        ...(!queueBehindTurn ? { interaction: { plan: false, automatic: true, show: () => false,
+          resolved: () => {} } } : {}),
+      });
+      assert.deepEqual(result, { queuedSubmissionId: 'queued-item' });
+      const rows = await protocolRows(trace);
+      assert.equal(rows.filter(row => row.method === 'thread/queue/add').length, 1);
+      assert.equal(rows.some(row => row.method === 'turn/start' || row.method === 'thread/queue/start'), false);
+    });
+  }
 });

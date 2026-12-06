@@ -1,3 +1,5 @@
+import 'dart:ui' show Locale;
+
 /// Gallery identifiers and display names shared by the CloverTap apps.
 const cloverModelFamilyNames = <String, String>{
   'gpt': 'GPT',
@@ -17,6 +19,15 @@ const cloverModelFamilyNames = <String, String>{
   'doubao': '豆包',
 };
 
+/// Display label for a known family. Persist and compare the original family ID.
+String? cloverModelFamilyName(String? family, Locale locale) {
+  if (locale.languageCode != 'zh') {
+    if (family == 'hunyuan') return 'Hunyuan';
+    if (family == 'doubao') return 'Doubao';
+  }
+  return cloverModelFamilyNames[family];
+}
+
 final _toolIdSeparators = RegExp(r'[\s_-]+');
 String _toolIdKey(String id) =>
     id.trim().toLowerCase().replaceAll(_toolIdSeparators, '');
@@ -33,7 +44,7 @@ String? cloverToolModelFamily(String toolId) => switch (_toolIdKey(toolId)) {
 };
 
 bool isOpenCodeTool(String toolId) => _toolIdKey(toolId) == 'opencode';
-const cloverOpenCodePortrait = 'terminal-opencode.png';
+const cloverOpenCodePortrait = 'opencode-tool-portrait.png';
 
 String? cloverToolBrand(String toolId) => switch (_toolIdKey(toolId)) {
   'codex' || 'codexlocal' || 'codexcli' || 'openaicodex' => 'codex',

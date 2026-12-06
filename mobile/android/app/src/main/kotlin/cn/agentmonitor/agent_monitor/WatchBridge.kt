@@ -50,6 +50,11 @@ internal class WatchBridge(private val context: Context, private val channel: Me
     private fun handle(call: MethodCall, result: MethodChannel.Result) {
         try {
             when (call.method) {
+                "setDisplayLocale" -> {
+                    WatchLocale.update(context, call.argument<String>("preference"), call.argument<String>("language"))
+                    notices.updateChannelNames()
+                    result.success(null)
+                }
                 "capabilities" -> result.success(notices.capabilities())
                 "requestPermission" -> {
                     val activity = activity ?: run { result.success(notices.capabilities("activityClosed")); return }
@@ -101,14 +106,15 @@ internal class WatchBridge(private val context: Context, private val channel: Me
         val running = call.method == "showRunning"
         val confirmed = call.argument<Boolean>("confirmedRunning") != false
         val generic = running && !confirmed
-        val title = if (generic) "三叶窗 · 后台关注中" else call.argument<String>("title")?.trim()?.take(64)?.takeIf { it.isNotEmpty() }
-            ?: if (running) "轮次运行中" else "关注的轮次已有结果"
+        val strings = WatchLocale.resources(context)
+        val title = if (generic) strings.getString(R.string.watch_background) else call.argument<String>("title")?.trim()?.take(64)?.takeIf { it.isNotEmpty() }
+            ?: if (running) strings.getString(R.string.watch_turn_running) else strings.getString(R.string.watch_private_completed)
         val count = (call.argument<Number>("followedCount")?.toInt() ?: 1).coerceAtLeast(0)
         val body = when {
-            generic && call.argument<Boolean>("toolWatch") == true && count == 0 -> "已关注工具，等待新会话"
-            generic && count > 1 -> "正在同步 ${count} 个关注的会话"
-            generic -> "正在同步会话，等待轮次结果"
-            else -> call.argument<String>("body")?.trim()?.take(120)?.takeIf { it.isNotEmpty() } ?: "点按查看对应轮次"
+            generic && call.argument<Boolean>("toolWatch") == true && count == 0 -> strings.getString(R.string.watch_waiting_tool)
+            generic && count > 1 -> strings.getString(R.string.watch_sync_sessions, count)
+            generic -> strings.getString(R.string.watch_sync)
+            else -> call.argument<String>("body")?.trim()?.take(120)?.takeIf { it.isNotEmpty() } ?: strings.getString(R.string.watch_view)
         }
         val card = WatchCard(target, title, body, confirmed)
         if (!running) {

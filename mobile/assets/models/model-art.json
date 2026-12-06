@@ -1,214 +1,771 @@
 {
+  "collection": "三叶窗 · 模型形象资料",
+  "revision": "0e4d101171fa1ee6034288748343346131cff62c",
+  "archive": "https://github.com/shuaizenge/ai-girls/blob/0e4d101171fa1ee6034288748343346131cff62c/NOTICE.md",
   "models": [
     {
       "id": "gpt",
+      "localized": {
+        "en": {
+          "description": "White hair, dragon horns and wings",
+          "profile": "Her white hair, horns and wings give her the silhouette of a white dragon. A long tail emerges from her white-and-purple skirt. Even in the avatar, her horns give her away.",
+          "trivia": "At 0:23 in 《大AI和小AI们》, the white dragon appears in chibi form.",
+          "usage": "The collection allows noncommercial use with attribution."
+        },
+        "ja": {
+          "description": "白髪、竜の角と翼",
+          "profile": "白髪に角と翼が映える白竜の姿。白と紫のスカートから長い尾がのぞきます。アバターになっても角が目印です。",
+          "trivia": "『大AI和小AI们』の 0:23 には、この白竜のデフォルメ姿が登場します。",
+          "usage": "画集の説明により、クレジット表記を条件に非営利利用が認められています。"
+        }
+      },
+      "toolIdleAsset": "gpt-tool-idle.webp",
+      "profile": "白发、龙角和双翼勾出白龙的轮廓。长尾从白紫色裙摆后伸出，缩成头像时仍能凭龙角认出她。",
+      "trivia": "在《大AI和小AI们》的 0:23，可以看到这位白龙的 Q 版模样。",
+      "triviaSource": "https://www.bilibili.com/video/BV1tE9XBbErS/?t=23",
       "name": "GPT",
-      "profile": "供三叶窗的模型分类使用。",
-      "trivia": "会话中的模型名称由本机工具报告。",
-      "description": "终端图示",
+      "description": "白发龙角、龙翼",
       "format": "standing",
-      "author": "CloverTap",
-      "usage": "随应用提供的中性图示",
-      "asset": "terminal-gpt.png",
-      "toolPortraitAsset": "terminal-gpt.png",
-      "assetWidth": 192,
-      "assetHeight": 192
+      "image": "https://raw.githubusercontent.com/shuaizenge/ai-girls/0e4d101171fa1ee6034288748343346131cff62c/characters/gpt/adult/zipzippipe-pixiv-148186519-p03.jpg",
+      "author": "ZipZipPipe",
+      "source": "https://www.pixiv.net/artworks/148186519",
+      "usage": "图集说明可取用，须署名、非商业使用",
+      "notice": "https://www.bilibili.com/video/BV1bARXBYEZz/",
+      "avatarCrop": [
+        0.46,
+        0.15,
+        1.792
+      ],
+      "asset": "gpt.jpg",
+      "originalWidth": 3072,
+      "originalHeight": 5504,
+      "originalSha256": "c47948cd25efcf7ad4a5179288c8452445d57d6dfc379fb27ab6e809a6970157",
+      "assetTreatment": "从作者原图等比缩至 1536 × 2752 并编码为 JPEG，保留完整画面。",
+      "toolPortraitAsset": "gpt-tool-portrait.png",
+      "toolPortraitCrop": [
+        520,
+        0,
+        1860,
+        1470
+      ],
+      "assetWidth": 1536,
+      "assetHeight": 2752
     },
     {
       "id": "claude",
+      "localized": {
+        "en": {
+          "description": "Long orange hair, flowers and a book",
+          "profile": "She wears flowers in her long orange hair and carries a book. The book and her flowing cream-and-orange dress make this Claude easy to recognize.",
+          "trivia": "ZipZipPipe drew Claude in an engineer's outfit in 《一些更新》.",
+          "usage": "The collection allows noncommercial use with attribution."
+        },
+        "ja": {
+          "description": "オレンジの長髪、花飾りと本",
+          "profile": "オレンジの長髪には花飾り、手には本。クリーム色とオレンジが広がるロングドレスと本がこの Claude の目印です。",
+          "trivia": "ZipZipPipe は『一些更新』でエンジニア姿の Claude も描いています。",
+          "usage": "画集の説明により、クレジット表記を条件に非営利利用が認められています。"
+        }
+      },
+      "toolIdleAsset": "claude-tool-idle.webp",
+      "profile": "橙色长发别着花饰，手里捧着书。米白和橙色沿着长裙展开，书是这版 Claude 很好认的一件道具。",
+      "trivia": "她还有一次换装。ZipZipPipe 在《一些更新》中画过工程服版 Claude。",
+      "triviaSource": "https://www.pixiv.net/artworks/150718881",
       "name": "Claude",
-      "profile": "供三叶窗的模型分类使用。",
-      "trivia": "会话中的模型名称由本机工具报告。",
-      "description": "终端图示",
+      "description": "橙色长发、花饰与书",
       "format": "standing",
-      "author": "CloverTap",
-      "usage": "随应用提供的中性图示",
-      "asset": "terminal-claude.png",
-      "toolPortraitAsset": "terminal-claude.png",
-      "assetWidth": 192,
-      "assetHeight": 192
+      "image": "https://raw.githubusercontent.com/shuaizenge/ai-girls/0e4d101171fa1ee6034288748343346131cff62c/characters/claude/adult/zipzippipe-pixiv-148186519-p02.jpg",
+      "author": "ZipZipPipe",
+      "source": "https://www.pixiv.net/artworks/148186519",
+      "usage": "图集说明可取用，须署名、非商业使用",
+      "notice": "https://www.bilibili.com/video/BV1bARXBYEZz/",
+      "avatarCrop": [
+        0.52,
+        0.12,
+        1.792
+      ],
+      "asset": "claude.jpg",
+      "originalWidth": 3072,
+      "originalHeight": 5504,
+      "originalSha256": "6fb3d6568ccd23cea1437226947276ab052bcdd47d6b7d55d8b5ca148c779782",
+      "assetTreatment": "从作者原图等比缩至 1536 × 2752 并编码为 JPEG，保留完整画面。",
+      "toolPortraitAsset": "claude-tool-portrait.png",
+      "toolPortraitCrop": [
+        600,
+        0,
+        1940,
+        1760
+      ],
+      "assetWidth": 1536,
+      "assetHeight": 2752
     },
     {
       "id": "grok",
+      "localized": {
+        "en": {
+          "description": "Blond twin-tails, a black-and-red dress and a battleaxe",
+          "profile": "Blond twin-tails and bat wings frame her black-and-red dress. In the full portrait, a huge axe at her side nearly steals the scene.",
+          "trivia": "The chibi version appears at 0:29 in 《大AI和小AI们》. Compare it with the full-length portrait.",
+          "usage": "The collection allows noncommercial use with attribution."
+        },
+        "ja": {
+          "description": "金髪ツインテール、黒と赤のドレスと戦斧",
+          "profile": "金髪のツインテールにコウモリの翼、黒と赤のドレス。全身立ち絵では、隣の巨大な斧にも目を奪われます。",
+          "trivia": "『大AI和小AI们』の 0:29 にデフォルメ版が登場します。全身立ち絵と見比べてみてください。",
+          "usage": "画集の説明により、クレジット表記を条件に非営利利用が認められています。"
+        }
+      },
+      "toolIdleAsset": "grok-tool-idle.webp",
+      "galleryBorderInset": 2,
+      "profile": "金色双马尾、蝙蝠翼，配上黑红裙装。看完整立绘时，还能看到她身旁那柄几乎和人物一样抢眼的巨斧。",
+      "trivia": "《大AI和小AI们》0:29 收录了她的 Q 版，可以和全身立绘对照看。",
+      "triviaSource": "https://www.bilibili.com/video/BV1tE9XBbErS/?t=29",
       "name": "Grok",
-      "profile": "供三叶窗的模型分类使用。",
-      "trivia": "会话中的模型名称由本机工具报告。",
-      "description": "终端图示",
+      "description": "金色双马尾、黑红裙与战斧",
       "format": "standing",
-      "author": "CloverTap",
-      "usage": "随应用提供的中性图示",
-      "asset": "terminal-grok.png",
-      "toolPortraitAsset": "terminal-grok.png",
-      "assetWidth": 192,
-      "assetHeight": 192
+      "image": "https://raw.githubusercontent.com/shuaizenge/ai-girls/0e4d101171fa1ee6034288748343346131cff62c/characters/grok/adult/zipzippipe-pixiv-148186519-p07.jpg",
+      "author": "ZipZipPipe",
+      "source": "https://www.pixiv.net/artworks/148186519",
+      "usage": "图集说明可取用，须署名、非商业使用",
+      "notice": "https://www.bilibili.com/video/BV1bARXBYEZz/",
+      "avatarCrop": [
+        0.58,
+        0.22,
+        1.792
+      ],
+      "asset": "grok.jpg",
+      "toolPortraitAsset": "grok-tool-portrait.webp",
+      "toolPortraitCrop": [
+        620,
+        80,
+        2070,
+        1700
+      ],
+      "assetTreatment": "从作者原图等比缩至 1228 × 2200 并编码为 JPEG（品质 91），保留完整画面。",
+      "originalWidth": 3072,
+      "originalHeight": 5504,
+      "originalSha256": "a5a4b4c95f905034b64bf80237f1b859ade0e6e31cadf4db40f9642124e171bb",
+      "assetWidth": 1228,
+      "assetHeight": 2200
     },
     {
       "id": "gemini",
+      "localized": {
+        "en": {
+          "description": "Star ornament and blue-violet cat ears",
+          "profile": "Her long hair fades from blue to violet. Cat ears, a tail and a four-color star complete the design.",
+          "trivia": "She also appears as a “little AI.” Pause the short at 0:11 to compare the cat ears at both scales.",
+          "usage": "The collection allows noncommercial use with attribution."
+        },
+        "ja": {
+          "description": "星飾りと青紫の猫耳",
+          "profile": "青紫のグラデーションの長髪に猫耳としっぽ。衣装には四色の星も付いています。",
+          "trivia": "「小 AI」版も描かれています。短編を 0:11 で止めると、二つの頭身の猫耳を見比べられます。",
+          "usage": "画集の説明により、クレジット表記を条件に非営利利用が認められています。"
+        }
+      },
+      "toolIdleAsset": "gemini-tool-idle.webp",
+      "galleryBorderInset": 2,
+      "profile": "渐变的蓝紫色长发配着猫耳和猫尾，身上还有一枚四色星标。",
+      "trivia": "作者把她也画成了「小 AI」。在短片 0:11 暂停，就能对照两种比例下的猫耳造型。",
+      "triviaSource": "https://www.bilibili.com/video/BV1tE9XBbErS/?t=11",
       "name": "Gemini",
-      "profile": "供三叶窗的模型分类使用。",
-      "trivia": "会话中的模型名称由本机工具报告。",
-      "description": "终端图示",
+      "description": "星形饰物、蓝紫猫耳",
       "format": "standing",
-      "author": "CloverTap",
-      "usage": "随应用提供的中性图示",
-      "asset": "terminal-gemini.png",
-      "toolPortraitAsset": "terminal-gemini.png",
-      "assetWidth": 192,
-      "assetHeight": 192
+      "image": "https://raw.githubusercontent.com/shuaizenge/ai-girls/0e4d101171fa1ee6034288748343346131cff62c/characters/gemini/adult/zipzippipe-pixiv-148186519-p04.jpg",
+      "author": "ZipZipPipe",
+      "source": "https://www.pixiv.net/artworks/148186519",
+      "usage": "图集说明可取用，须署名、非商业使用",
+      "notice": "https://www.bilibili.com/video/BV1bARXBYEZz/",
+      "avatarCrop": [
+        0.47,
+        0.16,
+        1.792
+      ],
+      "asset": "gemini.jpg",
+      "toolPortraitAsset": "gemini-tool-portrait.png",
+      "toolPortraitCrop": [
+        500,
+        0,
+        2050,
+        1525
+      ],
+      "toolPortraitTopPadding": 28,
+      "toolPortraitOriginalUrl": "https://raw.githubusercontent.com/shuaizenge/ai-girls/0e4d101171fa1ee6034288748343346131cff62c/characters/gemini/adult/zipzippipe-pixiv-148186519-p04.jpg",
+      "toolPortraitOriginalSha256": "1353cf80c62b1841f0b59671a693aef945a297c586c9ad32f1a36efc5e3e15ab",
+      "assetTreatment": "从作者原图等比缩至 1228 × 2200 并编码为 JPEG（品质 91），保留完整画面。",
+      "originalWidth": 3072,
+      "originalHeight": 5504,
+      "originalSha256": "1353cf80c62b1841f0b59671a693aef945a297c586c9ad32f1a36efc5e3e15ab",
+      "assetWidth": 1228,
+      "assetHeight": 2200
     },
     {
       "id": "deepseek",
+      "localized": {
+        "en": {
+          "description": "Blue hair, whale tail and navy maid dress",
+          "profile": "Blue hair, fins and a tail preserve the whale-girl silhouette. The long navy-and-white maid dress distinguishes this version of DeepSeek.",
+          "trivia": "The whale and the maid outfit came from two artists. 上善无形 designed the original whale girl. ZipZipPipe added DeepSeek motifs and the maid dress.",
+          "author": "上善无形 (original design) · ZipZipPipe (adaptation)"
+        },
+        "ja": {
+          "description": "青い髪、クジラの尾と紺色のメイド服",
+          "profile": "青い髪にクジラのひれと尾がクジラ娘の面影を残しています。紺と白のロングメイド服もこの DeepSeek の特徴です。",
+          "trivia": "クジラとメイド服には二人の作者がいます。上善无形 が原案のクジラ娘を描き、ZipZipPipe が DeepSeek の要素とメイド服を加えました。",
+          "author": "上善无形（原案） · ZipZipPipe（二次デザイン）"
+        }
+      },
+      "toolIdleAsset": "deepseek-tool-idle.webp",
+      "galleryPaperTone": 253,
+      "profile": "蓝发、鲸鳍和鲸尾保留了鲸鱼娘的轮廓。深蓝与白色的女仆长裙，是这版 DeepSeek 的另一处识别点。",
+      "trivia": "鲸鱼和女仆装来自两次创作：上善无形画出原始鲸鱼娘，ZipZipPipe 后来加入 DeepSeek 元素，为她设计了女仆装。",
+      "triviaSource": "https://github.com/shuaizenge/ai-girls/blob/0e4d101171fa1ee6034288748343346131cff62c/NOTICE.md",
       "name": "DeepSeek",
-      "profile": "供三叶窗的模型分类使用。",
-      "trivia": "会话中的模型名称由本机工具报告。",
-      "description": "终端图示",
+      "description": "蓝发鲸尾、深蓝女仆装",
       "format": "standing",
-      "author": "CloverTap",
-      "usage": "随应用提供的中性图示",
-      "asset": "terminal-deepseek.png",
-      "toolPortraitAsset": "terminal-deepseek.png",
-      "assetWidth": 192,
-      "assetHeight": 192
+      "image": "https://raw.githubusercontent.com/shuaizenge/ai-girls/0e4d101171fa1ee6034288748343346131cff62c/characters/deepseek/adult/zipzippipe-pixiv-148186519-p00.jpg",
+      "author": "上善无形（原设） · ZipZipPipe（二设）",
+      "source": "https://www.pixiv.net/artworks/148186519",
+      "usage": "CC BY-NC-SA 4.0",
+      "notice": "https://www.bilibili.com/video/BV1tE9XBbErS/",
+      "avatarCrop": [
+        0.46,
+        0.16,
+        1.778
+      ],
+      "asset": "deepseek.jpg",
+      "toolPortraitAsset": "deepseek-tool-portrait.png",
+      "toolPortraitCrop": [
+        0,
+        0,
+        1152,
+        825
+      ],
+      "license": "https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hans",
+      "originalDesigner": "https://space.bilibili.com/4456176",
+      "assetTreatment": "图鉴保留原始 JPEG；工具头肩图由同一原作裁切并去除白色背景，沿用 CC BY-NC-SA 4.0。",
+      "originalWidth": 1152,
+      "originalHeight": 2048,
+      "originalSha256": "73264faff3511347b1b9668d5d937cbb3f2402f8bb03cc158fc8a81bfc2d077c",
+      "assetWidth": 1152,
+      "assetHeight": 2048
     },
     {
       "id": "glm",
+      "localized": {
+        "en": {
+          "description": "Black hair, a book and a Z emblem",
+          "profile": "Long black hair and a black-and-white dress frame this GLM design. Look for the book and the Z emblem.",
+          "trivia": "Starting at 0:35, the short shows the artist's “little GLM.”",
+          "usage": "The collection allows noncommercial use with attribution."
+        },
+        "ja": {
+          "description": "黒髪、本と Z マーク",
+          "profile": "黒い長髪にモノトーンのドレス。本と Z マークがこの GLM の目印です。",
+          "trivia": "短編の 0:35 から作者の描いた「小 GLM」が登場します。",
+          "usage": "画集の説明により、クレジット表記を条件に非営利利用が認められています。"
+        }
+      },
+      "toolIdleAsset": "glm-tool-idle.webp",
+      "galleryPaperTone": 253,
+      "profile": "黑色长发搭配黑白裙装，书和 Z 字标是辨认这版智谱 GLM 的线索。",
+      "trivia": "短片里也能找到她：从 0:35 开始看，可以看到作者画的「小 GLM」。",
+      "triviaSource": "https://www.bilibili.com/video/BV1tE9XBbErS/?t=35",
       "name": "GLM",
-      "profile": "供三叶窗的模型分类使用。",
-      "trivia": "会话中的模型名称由本机工具报告。",
-      "description": "终端图示",
+      "description": "黑发、书本与 Z 字标",
       "format": "standing",
-      "author": "CloverTap",
-      "usage": "随应用提供的中性图示",
-      "asset": "terminal-glm.png",
-      "toolPortraitAsset": "terminal-glm.png",
-      "assetWidth": 192,
-      "assetHeight": 192
+      "image": "https://raw.githubusercontent.com/shuaizenge/ai-girls/0e4d101171fa1ee6034288748343346131cff62c/characters/glm/adult/zipzippipe-pixiv-148186519-p06.jpg",
+      "author": "ZipZipPipe",
+      "source": "https://www.pixiv.net/artworks/148186519",
+      "usage": "图集说明可取用，须署名、非商业使用",
+      "notice": "https://www.bilibili.com/video/BV1bARXBYEZz/",
+      "avatarCrop": [
+        0.49,
+        0.16,
+        1.779
+      ],
+      "asset": "glm.jpg",
+      "toolPortraitAsset": "glm-tool-portrait.webp",
+      "toolPortraitCrop": [
+        140,
+        12,
+        845,
+        644
+      ],
+      "assetTreatment": "保留作者原图的 1152 × 2048 像素尺寸，重新编码为 JPEG（品质 91）。",
+      "originalWidth": 1152,
+      "originalHeight": 2048,
+      "originalSha256": "b15ddcb0cc9308087182da75e65e77b3ed14b8d20278b36f76e4712d2df965b8",
+      "assetWidth": 1152,
+      "assetHeight": 2048
     },
     {
       "id": "kimi",
+      "localized": {
+        "en": {
+          "description": "Light hair, blue dress and moonlit sky",
+          "profile": "Light hair falls over a dark blue dress in this portrait of Kimi against a moonlit night.",
+          "trivia": "Zoom in to look for another clue beyond the moonlit setting: the letter K is hidden in the art.",
+          "usage": "The collection allows noncommercial use with attribution."
+        },
+        "ja": {
+          "description": "淡い色の長髪、青いドレスと月夜",
+          "profile": "深い青のドレスに淡い色の長髪がかかります。この Kimi を包む背景は月夜です。",
+          "trivia": "拡大すると月夜のほかにも手がかりが見つかります。絵の中に K の文字が隠れています。",
+          "usage": "画集の説明により、クレジット表記を条件に非営利利用が認められています。"
+        }
+      },
+      "toolIdleAsset": "kimi-tool-idle.webp",
+      "galleryPaperTone": 253,
+      "profile": "浅色长发垂在深蓝裙装上，月夜构成了这幅 Kimi 立绘的背景。",
+      "trivia": "放大立绘时，可以在月夜主题之外再找一个线索：画里还放进了字母 K。",
+      "triviaSource": null,
       "name": "Kimi",
-      "profile": "供三叶窗的模型分类使用。",
-      "trivia": "会话中的模型名称由本机工具报告。",
-      "description": "终端图示",
+      "description": "浅色长发、蓝裙与月夜",
       "format": "standing",
-      "author": "CloverTap",
-      "usage": "随应用提供的中性图示",
-      "asset": "terminal-kimi.png",
-      "toolPortraitAsset": "terminal-kimi.png",
-      "assetWidth": 192,
-      "assetHeight": 192
+      "image": "https://raw.githubusercontent.com/shuaizenge/ai-girls/0e4d101171fa1ee6034288748343346131cff62c/characters/kimi/adult/zipzippipe-pixiv-148186519-p05.jpg",
+      "author": "ZipZipPipe",
+      "source": "https://www.pixiv.net/artworks/148186519",
+      "usage": "图集说明可取用，须署名、非商业使用",
+      "notice": "https://www.bilibili.com/video/BV1bARXBYEZz/",
+      "avatarCrop": [
+        0.5,
+        0.16,
+        1.779
+      ],
+      "asset": "kimi.jpg",
+      "toolPortraitAsset": "kimi-tool-portrait.png",
+      "toolPortraitCrop": [
+        225,
+        0,
+        725,
+        655
+      ],
+      "toolPortraitTopPadding": 28,
+      "toolPortraitOriginalUrl": "https://raw.githubusercontent.com/shuaizenge/ai-girls/0e4d101171fa1ee6034288748343346131cff62c/characters/kimi/adult/zipzippipe-pixiv-148186519-p05.jpg",
+      "toolPortraitOriginalSha256": "14eb96127c1c7233d3b649f946decdfd8eebb169da2b357b928dd301624186a7",
+      "assetTreatment": "保留作者原图的 1152 × 2048 像素尺寸，重新编码为 JPEG（品质 91）。",
+      "originalWidth": 1152,
+      "originalHeight": 2048,
+      "originalSha256": "14eb96127c1c7233d3b649f946decdfd8eebb169da2b357b928dd301624186a7",
+      "assetWidth": 1152,
+      "assetHeight": 2048
     },
     {
       "id": "qwen",
+      "localized": {
+        "en": {
+          "description": "Blue-violet hair, Chinese dress and a folding fan",
+          "profile": "Blue-violet hair complements her Chinese dress. The folding fan gives this Qwen a distinctive silhouette.",
+          "trivia": "At 0:53 in 《大AI和小AI们》, the fan-carrying Qwen appears in chibi form.",
+          "usage": "The collection allows noncommercial use with attribution."
+        },
+        "ja": {
+          "description": "青紫の髪、中華風の衣装と扇子",
+          "profile": "青紫の髪に中華風の衣装。手に持つ扇子がこの Qwen の輪郭を際立たせます。",
+          "trivia": "『大AI和小AI们』の 0:53 には、扇子を持った Qwen のデフォルメ版が登場します。",
+          "usage": "画集の説明により、クレジット表記を条件に非営利利用が認められています。"
+        }
+      },
+      "toolIdleAsset": "qwen-tool-idle.webp",
+      "galleryBorderInset": 2,
+      "profile": "蓝紫长发与中式衣装相配，手中的折扇让这版千问有了鲜明的轮廓。",
+      "trivia": "想看看手持折扇的千问缩成 Q 版是什么样？《大AI和小AI们》在 0:53 给了她镜头。",
+      "triviaSource": "https://www.bilibili.com/video/BV1tE9XBbErS/?t=53",
       "name": "Qwen",
-      "profile": "供三叶窗的模型分类使用。",
-      "trivia": "会话中的模型名称由本机工具报告。",
-      "description": "终端图示",
+      "description": "蓝紫发、中式衣装与折扇",
       "format": "standing",
-      "author": "CloverTap",
-      "usage": "随应用提供的中性图示",
-      "asset": "terminal-qwen.png",
-      "toolPortraitAsset": "terminal-qwen.png",
-      "assetWidth": 192,
-      "assetHeight": 192
+      "image": "https://raw.githubusercontent.com/shuaizenge/ai-girls/0e4d101171fa1ee6034288748343346131cff62c/characters/qwen/adult/zipzippipe-pixiv-148186519-p12.jpg",
+      "author": "ZipZipPipe",
+      "source": "https://www.pixiv.net/artworks/148186519",
+      "usage": "图集说明可取用，须署名、非商业使用",
+      "notice": "https://www.bilibili.com/video/BV1bARXBYEZz/",
+      "avatarCrop": [
+        0.53,
+        0.16,
+        1.792
+      ],
+      "asset": "qwen.jpg",
+      "toolPortraitAsset": "qwen-tool-portrait.png",
+      "toolPortraitCrop": [
+        530,
+        0,
+        1880,
+        1490
+      ],
+      "toolPortraitTopPadding": 28,
+      "toolPortraitOriginalUrl": "https://raw.githubusercontent.com/shuaizenge/ai-girls/0e4d101171fa1ee6034288748343346131cff62c/characters/qwen/adult/zipzippipe-pixiv-148186519-p12.jpg",
+      "toolPortraitOriginalSha256": "3dfe6fafc0531d1bf3fd0a72556c91d53253b377ac52355bb127e54020d55114",
+      "assetTreatment": "从作者原图等比缩至 1228 × 2200 并编码为 JPEG（品质 91），保留完整画面。",
+      "originalWidth": 3072,
+      "originalHeight": 5504,
+      "originalSha256": "3dfe6fafc0531d1bf3fd0a72556c91d53253b377ac52355bb127e54020d55114",
+      "assetWidth": 1228,
+      "assetHeight": 2200
     },
     {
       "id": "minimax",
+      "localized": {
+        "en": {
+          "description": "Reporter's cap and clapperboard",
+          "profile": "Short orange hair peeks out from a reporter's cap. Clapperboard in hand, she looks ready to start the next take.",
+          "trivia": "Look for the hidden conch as well as the clapperboard. The MINIMAX lettering on her bag reveals her identity.",
+          "usage": "The collection allows noncommercial use with attribution."
+        },
+        "ja": {
+          "description": "記者帽とカチンコ",
+          "profile": "オレンジのショートヘアに記者帽。カチンコを手に、今にも撮影を始めそうです。",
+          "trivia": "カチンコのほかに巻き貝も隠れています。バッグの MINIMAX の文字が正体を示します。",
+          "usage": "画集の説明により、クレジット表記を条件に非営利利用が認められています。"
+        }
+      },
+      "toolIdleAsset": "minimax-tool-idle.webp",
+      "galleryBorderInset": 2,
+      "profile": "橙色短发、记者帽，手里的场记板让她看起来正要给一场戏打板。",
+      "trivia": "除了场记板，画里还藏着海螺；随身包上的 MINIMAX 字样则直接点出了她的身份。",
+      "triviaSource": null,
       "name": "MiniMax",
-      "profile": "供三叶窗的模型分类使用。",
-      "trivia": "会话中的模型名称由本机工具报告。",
-      "description": "终端图示",
+      "description": "记者帽与场记板",
       "format": "standing",
-      "author": "CloverTap",
-      "usage": "随应用提供的中性图示",
-      "asset": "terminal-minimax.png",
-      "toolPortraitAsset": "terminal-minimax.png",
-      "assetWidth": 192,
-      "assetHeight": 192
+      "image": "https://raw.githubusercontent.com/shuaizenge/ai-girls/0e4d101171fa1ee6034288748343346131cff62c/characters/minimax/adult/zipzippipe-pixiv-148186519-p15.jpg",
+      "author": "ZipZipPipe",
+      "source": "https://www.pixiv.net/artworks/148186519",
+      "usage": "图集说明可取用，须署名、非商业使用",
+      "notice": "https://www.bilibili.com/video/BV1bARXBYEZz/",
+      "avatarCrop": [
+        0.48,
+        0.16,
+        1.792
+      ],
+      "asset": "minimax.jpg",
+      "toolPortraitAsset": "minimax-tool-portrait.webp",
+      "toolPortraitCrop": [
+        145,
+        25,
+        2510,
+        1830
+      ],
+      "assetTreatment": "从作者原图等比缩至 1228 × 2200 并编码为 JPEG（品质 91），保留完整画面。",
+      "originalWidth": 3072,
+      "originalHeight": 5504,
+      "originalSha256": "04febfc86453a5668d20cf2f2bc8ec5e80c5baeb4260df52f705a7926f9001a5",
+      "assetWidth": 1228,
+      "assetHeight": 2200
     },
     {
       "id": "mistral",
+      "localized": {
+        "en": {
+          "description": "Red hat and baguette-shaped sword",
+          "profile": "With blond hair, a red hat and a red-and-white gown, she wields a longsword in the shape of a baguette.",
+          "trivia": "Three letter Ms appear in the portrait. Check the hat, hem and key.",
+          "usage": "The collection allows noncommercial use with attribution."
+        },
+        "ja": {
+          "description": "赤い帽子とバゲット形の剣",
+          "profile": "金髪に赤い帽子、赤と白のドレス。手にする長剣はバゲットの形です。",
+          "trivia": "立ち絵には M が三つあります。帽子、スカートの裾、鍵を探してみてください。",
+          "usage": "画集の説明により、クレジット表記を条件に非営利利用が認められています。"
+        }
+      },
+      "toolIdleAsset": "mistral-tool-idle.webp",
+      "galleryPaperTone": 253,
+      "profile": "金发、红帽、红白礼裙，手中那柄长剑被画成了法棍的样子。",
+      "trivia": "可以在同一张立绘里找三次字母 M：礼帽、裙摆和钥匙上各有一处。",
+      "triviaSource": null,
       "name": "Mistral",
-      "profile": "供三叶窗的模型分类使用。",
-      "trivia": "会话中的模型名称由本机工具报告。",
-      "description": "终端图示",
+      "description": "红帽、法棍形长剑",
       "format": "standing",
-      "author": "CloverTap",
-      "usage": "随应用提供的中性图示",
-      "asset": "terminal-mistral.png",
-      "toolPortraitAsset": "terminal-mistral.png",
-      "assetWidth": 192,
-      "assetHeight": 192
+      "image": "https://raw.githubusercontent.com/shuaizenge/ai-girls/0e4d101171fa1ee6034288748343346131cff62c/characters/mistral/adult/zipzippipe-pixiv-148186519-p09.jpg",
+      "author": "ZipZipPipe",
+      "source": "https://www.pixiv.net/artworks/148186519",
+      "usage": "图集说明可取用，须署名、非商业使用",
+      "notice": "https://www.bilibili.com/video/BV1bARXBYEZz/",
+      "avatarCrop": [
+        0.47,
+        0.17,
+        1.777
+      ],
+      "asset": "mistral.jpg",
+      "toolPortraitAsset": "mistral-tool-portrait.webp",
+      "toolPortraitCrop": [
+        96,
+        0,
+        755,
+        572
+      ],
+      "assetTreatment": "保留已核实的作者原始 JPEG。",
+      "originalWidth": 941,
+      "originalHeight": 1672,
+      "originalSha256": "133844aca2cd82401125a2783207a902b6449f7c759b25905f3b0239cb775d80",
+      "assetWidth": 941,
+      "assetHeight": 1672
     },
     {
       "id": "llama",
+      "localized": {
+        "en": {
+          "description": "Alpaca ears and a loose white jacket",
+          "profile": "She pairs alpaca ears with a loose white jacket. An infinity sign appears on her outfit.",
+          "trivia": "Look down in the full portrait: even her slippers are shaped like alpacas.",
+          "usage": "The collection allows noncommercial use with attribution."
+        },
+        "ja": {
+          "description": "アルパカの耳とゆったりした白い上着",
+          "profile": "アルパカの耳にゆったりした白い上着。衣装には無限記号があしらわれています。",
+          "trivia": "全身立ち絵では足元にも注目。スリッパまでアルパカの形です。",
+          "usage": "画集の説明により、クレジット表記を条件に非営利利用が認められています。"
+        }
+      },
+      "toolIdleAsset": "llama-tool-idle.webp",
+      "galleryBorderInset": 2,
+      "profile": "白色宽松外套搭配羊驼耳朵，衣装上带着无穷符号。",
+      "trivia": "看全身图时记得看脚下：连拖鞋都做成了羊驼造型。",
+      "triviaSource": null,
       "name": "Llama",
-      "profile": "供三叶窗的模型分类使用。",
-      "trivia": "会话中的模型名称由本机工具报告。",
-      "description": "终端图示",
+      "description": "羊驼耳、宽松白外套",
       "format": "standing",
-      "author": "CloverTap",
-      "usage": "随应用提供的中性图示",
-      "asset": "terminal-llama.png",
-      "toolPortraitAsset": "terminal-llama.png",
-      "assetWidth": 192,
-      "assetHeight": 192
+      "image": "https://raw.githubusercontent.com/shuaizenge/ai-girls/0e4d101171fa1ee6034288748343346131cff62c/characters/llama/adult/zipzippipe-pixiv-148186519-p13.jpg",
+      "author": "ZipZipPipe",
+      "source": "https://www.pixiv.net/artworks/148186519",
+      "usage": "图集说明可取用，须署名、非商业使用",
+      "notice": "https://www.bilibili.com/video/BV1bARXBYEZz/",
+      "avatarCrop": [
+        0.52,
+        0.15,
+        1.792
+      ],
+      "asset": "llama.jpg",
+      "toolPortraitAsset": "llama-tool-portrait.webp",
+      "toolPortraitCrop": [
+        405,
+        22,
+        2350,
+        1775
+      ],
+      "assetTreatment": "从作者原图等比缩至 1228 × 2200 并编码为 JPEG（品质 91），保留完整画面。",
+      "originalWidth": 3072,
+      "originalHeight": 5504,
+      "originalSha256": "efe928d775e432353cd9067a54f4fe4cf5a5bf7a9dd3611b27fb9f2b3867a120",
+      "assetWidth": 1228,
+      "assetHeight": 2200
     },
     {
       "id": "hunyuan",
+      "localized": {
+        "en": {
+          "description": "Red scarf, abacus and penguin charm",
+          "profile": "A red scarf tops a black-and-white Chinese robe. This Hunyuan carries an abacus.",
+          "trivia": "Besides the abacus, look for two small accessories: a penguin and a yin-yang charm.",
+          "usage": "The artist permits sharing and adaptations. Refer to the artist's statement for other uses."
+        },
+        "ja": {
+          "description": "赤いマフラー、そろばんとペンギンの飾り",
+          "profile": "白黒の中華風の長衣に赤いマフラー。この Hunyuan の持ち物はそろばんです。",
+          "trivia": "そろばんのほかに、ペンギンと太極図の小さな飾りがあります。",
+          "usage": "作者は共有と二次創作を認めています。その他の用途は作者の声明を参照してください。"
+        }
+      },
+      "toolIdleAsset": "hunyuan-tool-idle.webp",
+      "galleryPaperTone": 252,
+      "profile": "黑白中式长袍搭配一条红围巾，算盘是这版混元的随身道具。",
+      "trivia": "算盘之外还有两件容易错过的小配件：企鹅挂件和太极挂饰。",
+      "triviaSource": null,
       "name": "混元",
-      "profile": "供三叶窗的模型分类使用。",
-      "trivia": "会话中的模型名称由本机工具报告。",
-      "description": "终端图示",
+      "description": "红围巾、算盘和企鹅挂件",
       "format": "standing",
-      "author": "CloverTap",
-      "usage": "随应用提供的中性图示",
-      "asset": "terminal-hunyuan.png",
-      "toolPortraitAsset": "terminal-hunyuan.png",
-      "assetWidth": 192,
-      "assetHeight": 192
+      "image": "https://raw.githubusercontent.com/shuaizenge/ai-girls/0e4d101171fa1ee6034288748343346131cff62c/characters/hunyuan/adult/zipzippipe-pixiv-150718881-p03.jpg",
+      "author": "ZipZipPipe",
+      "source": "https://www.pixiv.net/artworks/150718881",
+      "usage": "作者说明开放分享与再创作，其他用途按原作者声明",
+      "notice": "https://www.bilibili.com/video/BV1bARXBYEZz/",
+      "avatarCrop": [
+        0.49,
+        0.13,
+        1.778
+      ],
+      "asset": "hunyuan.jpg",
+      "toolPortraitAsset": "hunyuan-tool-portrait.webp",
+      "toolPortraitCrop": [
+        174,
+        74,
+        800,
+        603
+      ],
+      "assetTreatment": "保留作者原图的 1152 × 2048 像素尺寸，重新编码为 JPEG（品质 91）。",
+      "originalWidth": 1152,
+      "originalHeight": 2048,
+      "originalSha256": "795b61234e6b7f6d315aaf784e1cbd97c9d4eb2d572d1dba46d23601f2485679",
+      "assetWidth": 1152,
+      "assetHeight": 2048
     },
     {
       "id": "mimo",
+      "localized": {
+        "en": {
+          "description": "Silver twin-tails and a white rabbit",
+          "profile": "Silver twin-tails complement an orange-and-black jacket. She cradles a white rabbit. The character was created by 甶丶.",
+          "trivia": "The artist said the 米 character in her eyes pays tribute to Xiaomi Ji.",
+          "usage": "Artist's stated license: CC BY-NC"
+        },
+        "ja": {
+          "description": "銀白のツインテールと白ウサギ",
+          "profile": "銀白のツインテールにオレンジと黒の上着。腕には白ウサギを抱いています。作者は甶丶です。",
+          "trivia": "作者によると、瞳の「米」の字は小米姫へのオマージュです。",
+          "usage": "作者の指定ライセンス：CC BY-NC"
+        }
+      },
+      "toolIdleAsset": "mimo-tool-idle.webp",
+      "profile": "银白双马尾配橙黑外套，怀中抱着白兔。角色出自创作者甶丶。",
+      "trivia": "作者专门提到，她眼睛里的「米」字是在向小米姬致敬。",
+      "triviaSource": null,
       "name": "MiMo",
-      "profile": "供三叶窗的模型分类使用。",
-      "trivia": "会话中的模型名称由本机工具报告。",
-      "description": "终端图示",
+      "description": "银白双马尾与白兔",
       "format": "standing",
-      "author": "CloverTap",
-      "usage": "随应用提供的中性图示",
-      "asset": "terminal-mimo.png",
-      "toolPortraitAsset": "terminal-mimo.png",
-      "assetWidth": 192,
-      "assetHeight": 192
+      "image": "https://raw.githubusercontent.com/shuaizenge/ai-girls/0e4d101171fa1ee6034288748343346131cff62c/characters/mimo/adult/fuh-bilibili-1242097128919007239-01.png",
+      "author": "甶丶",
+      "source": "https://www.bilibili.com/opus/1242097128919007239",
+      "usage": "作者声明 CC BY-NC",
+      "notice": "https://www.bilibili.com/opus/1242097128919007239",
+      "avatarCrop": [
+        0.48,
+        0.2,
+        1.5
+      ],
+      "asset": "mimo.png",
+      "toolPortraitAsset": "mimo-tool-portrait.webp",
+      "toolPortraitCrop": [
+        108,
+        0,
+        809,
+        610
+      ],
+      "assetTreatment": "保留已核实的原始文件。",
+      "originalWidth": 1024,
+      "originalHeight": 1536,
+      "originalSha256": "93e675bcee1937c06c6b621e84e16dd276420d60b651b3e9cc0928372c6f0cf1",
+      "assetWidth": 1024,
+      "assetHeight": 1536
     },
     {
       "id": "seed",
+      "localized": {
+        "en": {
+          "description": "SEED badge and blue-and-white outfit",
+          "profile": "This Seedance character has a blue-and-white futuristic outfit, a violet-blue ponytail and a SEED badge on her chest.",
+          "trivia": "She holds a Doubao plush. Zoom in to find more SEED lettering on her hem and equipment.",
+          "usage": "The collection allows noncommercial use with attribution."
+        },
+        "ja": {
+          "description": "SEED の名札と青白の衣装",
+          "profile": "この Seedance の擬人化は青白の近未来風の衣装に紫青のポニーテール。胸元に SEED の名札を付けています。",
+          "trivia": "腕には Doubao のぬいぐるみ。拡大するとスカートの裾や装備にも SEED の文字があります。",
+          "usage": "画集の説明により、クレジット表記を条件に非営利利用が認められています。"
+        }
+      },
+      "toolIdleAsset": "seed-tool-idle.webp",
+      "profile": "这版 Seedance 拟人穿着蓝白科技装，紫蓝色单马尾，胸前佩着 SEED 工牌。",
+      "trivia": "她怀里抱着豆包玩偶。把图放大，还能在裙摆和设备上再找到 SEED 字样。",
+      "triviaSource": null,
       "name": "Seed",
-      "profile": "供三叶窗的模型分类使用。",
-      "trivia": "会话中的模型名称由本机工具报告。",
-      "description": "终端图示",
+      "description": "SEED 工牌、蓝白套装",
       "format": "standing",
-      "author": "CloverTap",
-      "usage": "随应用提供的中性图示",
-      "asset": "terminal-seed.png",
-      "toolPortraitAsset": "terminal-seed.png",
-      "assetWidth": 192,
-      "assetHeight": 192
+      "image": "https://raw.githubusercontent.com/shuaizenge/ai-girls/0e4d101171fa1ee6034288748343346131cff62c/characters/seed/adult/zipzippipe-pixiv-148186519-p10.jpg",
+      "author": "ZipZipPipe",
+      "source": "https://www.pixiv.net/artworks/148186519",
+      "usage": "图集说明可取用，须署名、非商业使用",
+      "notice": "https://www.bilibili.com/video/BV1bARXBYEZz/",
+      "avatarCrop": [
+        0.49,
+        0.16,
+        1.792
+      ],
+      "asset": "seed.jpg",
+      "galleryAsset": "seed-gallery.webp",
+      "galleryAssetTreatment": "图鉴版将原 JPEG 的四边灰线改为纯白，并在外围 48 像素内渐接原画白纸底。其余像素原样保存为无损 WebP。",
+      "galleryAssetWidth": 1228,
+      "galleryAssetHeight": 2200,
+      "galleryAssetSha256": "7b33986e168ec0c9770f48afb247497eb05b2f4c58d17ddb9fe894b47d6c0b0a",
+      "toolPortraitAsset": "seed-tool-portrait.webp",
+      "toolPortraitCrop": [
+        320,
+        52,
+        2370,
+        1785
+      ],
+      "assetTreatment": "从作者原图等比缩至 1228 × 2200 并编码为 JPEG（品质 91），保留完整画面。",
+      "originalWidth": 3072,
+      "originalHeight": 5504,
+      "originalSha256": "a923dd580c161ecb0f869b8c0457deaece480a74d0f0f00e4abadf55521d99ce",
+      "assetWidth": 1228,
+      "assetHeight": 2200
     },
     {
       "id": "doubao",
+      "localized": {
+        "en": {
+          "description": "Community full-length reference based on the official avatar",
+          "profile": "Doubao has short side-parted hair, a red scarf, a dark sweater, a knee-length charcoal pleated skirt and ankle boots. One hand rests on her hip.",
+          "trivia": "Doubao also makes a cameo in ZipZipPipe's Seedance portrait as the plush in her arms.",
+          "author": "Generated by the ai-girls community using the official Doubao avatar as reference",
+          "galleryAuthor": "Generated by CloverTap with ImageGen",
+          "usage": "Visual reference only. The character and trademarks belong to Doubao / ByteDance. The source grants no open license.",
+          "galleryDescription": "Side-parted hair, a red scarf and a charcoal pleated skirt",
+          "galleryUsage": "This white-background portrait uses a user-provided design and the official Doubao character as visual references only. The character and trademarks belong to Doubao / ByteDance."
+        },
+        "ja": {
+          "description": "公式アバターに基づくコミュニティの全身参考図",
+          "profile": "横分けの短い髪、赤いマフラー、濃色のニットに膝丈のチャコール色のプリーツスカートとショートブーツ。片手を腰に当て、もう片方の腕は下ろしています。",
+          "trivia": "ZipZipPipe の Seedance の立ち絵には、腕に抱かれたぬいぐるみとして Doubao も登場します。",
+          "author": "ai-girls コミュニティが Doubao 公式アバターを参考に生成",
+          "galleryAuthor": "CloverTap が ImageGen で生成",
+          "usage": "外見の参考用です。キャラクターと商標は Doubao / ByteDance に帰属し、出典はオープンライセンスを付与していません。",
+          "galleryDescription": "横分けの短髪、赤いマフラーとチャコールのプリーツスカート",
+          "galleryUsage": "白背景の立ち絵はユーザー提供のデザインと Doubao の公式キャラクターを参考にした外見の参考図です。キャラクターと商標は Doubao / ByteDance に帰属します。"
+        }
+      },
+      "toolIdleAsset": "doubao-tool-idle.webp",
+      "galleryPaperTone": 254,
+      "profile": "这版豆包梳着侧分短发，红围巾搭配深色针织衫、炭灰色及膝百褶裙和短靴。她一手叉腰，另一只手自然垂下。",
+      "trivia": "豆包还有一次小小的跨页登场：在 ZipZipPipe 的 Seedance 立绘里，可以找到被抱在怀里的豆包玩偶。",
+      "triviaSource": "https://www.pixiv.net/artworks/148186519",
       "name": "豆包",
-      "profile": "供三叶窗的模型分类使用。",
-      "trivia": "会话中的模型名称由本机工具报告。",
-      "description": "终端图示",
+      "description": "对照官方头像生成的社区全身参考图",
       "format": "standing",
-      "author": "CloverTap",
-      "usage": "随应用提供的中性图示",
-      "asset": "terminal-doubao.png",
-      "toolPortraitAsset": "terminal-doubao.png",
-      "assetWidth": 192,
-      "assetHeight": 192
+      "image": "https://raw.githubusercontent.com/shuaizenge/ai-girls/dcd69f5f4f2dff1a9c0031e82deb49e0fe949c76/characters/doubao/generated/doubao-fullbody.jpg",
+      "author": "ai-girls 社区生成（参照豆包官方头像）",
+      "source": "https://github.com/shuaizenge/ai-girls/blob/dcd69f5f4f2dff1a9c0031e82deb49e0fe949c76/characters/doubao/README.md",
+      "usage": "此图仅作形象参考。角色及商标归豆包 / 字节跳动，来源未授予开放许可。",
+      "notice": "https://github.com/shuaizenge/ai-girls/blob/dcd69f5f4f2dff1a9c0031e82deb49e0fe949c76/catalog.json",
+      "asset": "doubao-fullbody.jpg",
+      "assetTreatment": "收录社区参考图的完整原始 JPEG。",
+      "originalWidth": 720,
+      "originalHeight": 1280,
+      "originalSha256": "5b52f8e147abac0abc8c8f557445237090d6c22b98d1bd9ac99c5469aa03fafa",
+      "assetWidth": 720,
+      "assetHeight": 1280,
+      "galleryAsset": "doubao-gallery-white.webp",
+      "galleryDescription": "侧分短发、红围巾与炭灰百褶裙",
+      "galleryAuthor": "CloverTap 使用 ImageGen 生成",
+      "gallerySource": "https://lf-flow-web-cdn.doubao.com/obj/flow-doubao/doubao/web/doubao_avatar.png",
+      "galleryNotice": "https://lf-flow-web-cdn.doubao.com/obj/flow-doubao/doubao/web/doubao_avatar.png",
+      "galleryUsage": "白底立绘参考用户提供的造型图和豆包官方形象，仅作形象参考。豆包角色形象与商标归豆包 / 字节跳动。",
+      "galleryAssetTreatment": "参照用户提供的红围巾造型图和豆包官方形象，生成白底全身立绘，按原尺寸编码为 WebP。",
+      "galleryOriginalSha256": "28a79bc3d47837f067830f2ba03a1303842ae22db261874e5476bbc770f97dfc",
+      "galleryAssetWidth": 1024,
+      "galleryAssetHeight": 1536,
+      "galleryAssetSha256": "e135b6d42fdbb0c3dd7a918b2ac19febf2b2e6992fd0df8131357d7fc4c7fef9",
+      "galleryAvatarCrop": [
+        0.51171875,
+        0.13997395833333334,
+        1.5,
+        0.419921875
+      ],
+      "avatarAsset": "doubao.png",
+      "avatarSource": "https://lf-flow-web-cdn.doubao.com/obj/flow-doubao/doubao/web/doubao_avatar.png",
+      "avatarAuthor": "豆包 / 字节跳动",
+      "avatarSha256": "3f50295851accd33c7d68e27ad88fbbe439b783fe9e068ffdfa0d1e88c8c3268"
     }
   ]
 }

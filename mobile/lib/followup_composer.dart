@@ -82,28 +82,27 @@ class _FollowupComposerState extends State<_FollowupComposer> {
 
   String _status(FollowupDraft draft) {
     if (draft.queued) {
-      return draft.sending ? '正在查看排队状态' : '已排队，等待执行';
+      return draft.sending ? MobileCopy.checkingQueueStatus.of(context) : MobileCopy.queuedForExecution.of(context);
     }
-    if (draft.awaitingAnswer) return '正在等待 Codex 回答';
-    if (draft.sending &&
-        widget.monitor.followupRetryChecksStatus(widget.session)) {
-      return '正在查询送达状态';
+    if (draft.awaitingAnswer) return MobileCopy.waitingForCodexToReply.of(context);
+    if (draft.sending && draft.checkingReceipt) {
+      return MobileCopy.checkingDelivery.of(context);
     }
-    if (draft.sending) return '正在发送';
-    if (draft.canRestoreText) return '未发送';
+    if (draft.sending) return MobileCopy.sending.of(context);
+    if (draft.canRestoreText) return MobileCopy.draftAvailableToRestore.of(context);
     return switch (widget.availability) {
-      FollowupAvailability.offline => draft.text.isEmpty ? '等待连接' : '草稿已保留',
-      FollowupAvailability.remote => '远程只读',
-      FollowupAvailability.pairingRequired => '只读',
-      FollowupAvailability.authorization => '需要授权',
-      FollowupAvailability.storageUnavailable => '无法读取草稿',
-      _ when draft.needsRetry => '送达待确认',
-      _ when draft.text.isNotEmpty && draft.notice != null => '草稿已恢复',
-      _ when draft.received => '电脑已接收',
-      FollowupAvailability.busy => 'Codex 正在处理',
-      FollowupAvailability.awaitingTurn => '电脑已接收',
-      FollowupAvailability.ready => '可追问',
-      _ => '正在确认会话状态',
+      FollowupAvailability.offline => draft.text.isEmpty ? MobileCopy.waitingForConnection.of(context) : MobileCopy.draftSaved.of(context),
+      FollowupAvailability.remote => MobileCopy.remoteReadOnly.of(context),
+      FollowupAvailability.pairingRequired when draft.needsRetry => MobileCopy.deliveryUnconfirmed.of(context),
+      FollowupAvailability.pairingRequired =>
+        widget.monitor.activePolicy?.channel == DeviceChannel.remote ? MobileCopy.remoteReadOnly.of(context) : MobileCopy.readOnly.of(context),
+      FollowupAvailability.storageUnavailable => MobileCopy.cannotReadDraft.of(context),
+      _ when draft.needsRetry => MobileCopy.deliveryUnconfirmed.of(context),
+      _ when draft.text.isNotEmpty && draft.notice != null => MobileCopy.draftRestored.of(context),
+      FollowupAvailability.busy => MobileCopy.codexIsWorking.of(context),
+      FollowupAvailability.awaitingTurn => MobileCopy.checkingSessionStatus.of(context),
+      FollowupAvailability.ready => MobileCopy.readyForFollowUp.of(context),
+      _ => MobileCopy.checkingSessionStatus.of(context),
     };
   }
 
@@ -115,29 +114,21 @@ class _FollowupComposerState extends State<_FollowupComposer> {
     unawaited(submission);
   }
 
-  Future<void> _authorize() => showDialog<void>(
-        context: context,
-        builder: (_) => _FollowupAuthorizationDialog(
-          monitor: widget.monitor,
-          session: widget.session,
-        ),
-      );
-
   Future<void> _finishWaiting() async {
     final queued = _draft.queued;
     final submitted = _draft.submittedText;
     final discard = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('结束等待？'),
+        title: Text(MobileCopy.stopWaiting.of(context)),
         scrollable: true,
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(queued
-                ? '这条追问已交给 Codex，仍可能执行。结束等待会清除手机上的这条记录。'
-                : '追问可能已经到达电脑。请先核对当前会话记录。结束等待会移除手机上的待确认草稿。'),
+                ? MobileCopy.stopWaitingSubmittedHelp.of(context)
+                : MobileCopy.stopWaitingUnconfirmedHelp.of(context)),
             if (submitted != null) ...[
               const SizedBox(height: 12),
               SelectableText(submitted),
@@ -147,11 +138,11 @@ class _FollowupComposerState extends State<_FollowupComposer> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('继续等待'),
+            child: Text(MobileCopy.keepWaiting.of(context)),
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('结束等待'),
+            child: Text(MobileCopy.stopWaitingMessage.of(context)),
           ),
         ],
       ),
@@ -163,81 +154,59 @@ class _FollowupComposerState extends State<_FollowupComposer> {
 
   @override
   Widget build(BuildContext context) {
-    final sk = _colors(context);
-    final moe = sk == _moeColors;
+    final colors = _colors(context);
     final draft = _draft;
     final availability = widget.availability;
-    final authorization = availability == FollowupAvailability.authorization;
-    final pairingRequired =
-        availability == FollowupAvailability.pairingRequired;
-    final pending = draft.submittedText != null;
+    final readOnly = availability == FollowupAvailability.pairingRequired ||
+        availability == FollowupAvailability.remote;
+    final pending = draft.submittedId != null;
     final recoverable = draft.canRestoreText;
-    final pairingHelp = Align(
-      alignment: Alignment.centerLeft,
-      child: _meta(context, '请在电脑上生成「可追问」配对码，再用手机扫码。', maxLines: 3),
-    );
-    final collapsed =
-        widget.readingHistory && !_expandedInHistory && !_focus.hasFocus;
-    final editable =
-        !draft.sending && !draft.needsRetry && !draft.queued && !recoverable;
-    final sendable = availability == FollowupAvailability.ready &&
+    final editable = !readOnly && !pending && !recoverable &&
+        availability != FollowupAvailability.storageUnavailable;
+    final sendable = editable && availability == FollowupAvailability.ready &&
         FollowupDraft.validText(draft.text);
-    final checkQueue = draft.queued && !draft.sending;
-    final retry = (draft.needsRetry || checkQueue) &&
-        !draft.discarding &&
+    final retry = pending && !draft.sending && !draft.discarding &&
         widget.monitor.canRetryFollowup(widget.session);
-    final latest = widget.onLatest == null
-        ? null
-        : TextButton.icon(
-            key: const ValueKey('followup-latest'),
-            onPressed: widget.onLatest,
-            icon: const Icon(Icons.vertical_align_bottom_rounded, size: 17),
-            label: Text(widget.latestLabel),
-          );
+    final latest = widget.onLatest == null ? null : TextButton.icon(
+      key: const ValueKey('followup-latest'),
+      onPressed: widget.onLatest,
+      icon: const Icon(Icons.vertical_align_bottom_rounded, size: 17),
+      label: Text(widget.latestLabel, maxLines: 2, overflow: TextOverflow.ellipsis),
+    );
+    final collapsed = widget.readingHistory && !_expandedInHistory && !_focus.hasFocus;
     if (collapsed) {
-      final status =
-          pending || recoverable || availability != FollowupAvailability.ready
-              ? recoverable
-                  ? '恢复草稿'
-                  : _status(draft)
-              : draft.hasDraft
-                  ? '继续草稿'
-                  : '追问';
       return _surface(
-        sk,
+        colors,
         Row(
           children: [
             Expanded(
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: TextButton.icon(
+                child: TextButton(
                   key: const ValueKey('expand-followup'),
-                  onPressed: () {
-                    if (recoverable) {
-                      widget.monitor.restoreFollowupText(widget.session);
-                    }
-                    _openFromHistory((editable || recoverable) &&
-                        !authorization &&
-                        !pairingRequired &&
-                        availability != FollowupAvailability.remote);
-                  },
-                  icon: Icon(
-                    pending ? Icons.schedule_rounded : Icons.edit_outlined,
-                    size: 17,
-                  ),
-                  label: Semantics(
-                    liveRegion: pending,
-                    child: Text(status,
-                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                  onPressed: () => _openFromHistory(editable),
+                  child: Text(
+                    pending || recoverable || availability != FollowupAvailability.ready
+                        ? _status(draft)
+                        : draft.hasDraft
+                            ? MobileCopy.continueDraft.of(context)
+                            : MobileCopy.followUp.of(context),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
               ),
             ),
-            if (latest != null) latest,
+            if (latest != null) Flexible(child: latest),
           ],
         ),
       );
     }
+    final checkOrRestore = pending || recoverable;
+    final showStatus = !widget.statusInTimeline &&
+        (checkOrRestore || availability != FollowupAvailability.ready);
+    final send = MobileCopy.send.of(context);
+    final showEditor = !readOnly || draft.hasDraft || checkOrRestore;
     final editor = TextField(
       controller: _controller,
       focusNode: _focus,
@@ -248,168 +217,127 @@ class _FollowupComposerState extends State<_FollowupComposer> {
       textInputAction: TextInputAction.newline,
       inputFormatters: [
         TextInputFormatter.withFunction((oldValue, newValue) =>
-            newValue.text.runes.length <= FollowupDraft.maxLength
-                ? newValue
-                : oldValue),
+            newValue.text.runes.length <= FollowupDraft.maxLength ? newValue : oldValue),
       ],
-      style: TextStyle(fontSize: 15, color: sk.ink, height: 1.4),
+      style: TextStyle(fontSize: 15, color: colors.ink, height: 1.4),
       decoration: InputDecoration(
-        hintText: pending || recoverable ? null : '追问当前会话…',
-        hintStyle: TextStyle(color: sk.muted),
+        hintText: checkOrRestore ? null : MobileCopy.askAFollowUpInThisSession.of(context),
+        hintMaxLines: 1,
+        hintStyle: TextStyle(color: colors.muted),
         filled: false,
         isDense: true,
-        contentPadding: const EdgeInsets.fromLTRB(4, 9, 4, 9),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
         border: InputBorder.none,
         enabledBorder: InputBorder.none,
         focusedBorder: InputBorder.none,
       ),
-      onChanged: (text) {
-        setState(() => widget.monitor.editFollowupDraft(widget.session, text));
-      },
+      onChanged: (text) => setState(() => widget.monitor.editFollowupDraft(widget.session, text)),
     );
-    final action = recoverable
-        ? FilledButton(
-            onPressed: () => widget.monitor.restoreFollowupText(widget.session),
-            child: const Text('恢复草稿'),
-          )
-        : authorization
-            ? FilledButton(onPressed: _authorize, child: const Text('输入授权码'))
-            : FilledButton.icon(
-                onPressed: (editable && sendable || retry) ? _submit : null,
-                icon: Icon(
-                    draft.needsRetry || draft.queued
-                        ? Icons.refresh_rounded
-                        : Icons.arrow_upward_rounded,
-                    size: 17),
-                label: Text(
-                  draft.queued
-                      ? '查看状态'
-                      : draft.needsRetry
-                          ? widget.monitor
-                                  .followupRetryChecksStatus(widget.session)
-                              ? '查看状态'
-                              : '重试同一条'
-                          : '发送',
-                ),
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(0, 44),
-                  padding: const EdgeInsets.symmetric(horizontal: 13),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10)),
-                ),
-              );
-    final actions = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (draft.needsRetry || draft.queued && !draft.sending)
-          TextButton(
-            onPressed: draft.canDiscard ? _finishWaiting : null,
-            child: const Text('结束等待'),
-          ),
-        action,
-      ],
-    );
-    final showStatus = !widget.statusInTimeline &&
-        (availability != FollowupAvailability.ready ||
-            draft.received ||
-            pending ||
-            recoverable);
-    final showLatest = latest != null &&
-        !_focus.hasFocus &&
-        MediaQuery.viewInsetsOf(context).bottom == 0;
     return _surface(
-      sk,
+      colors,
       Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (showStatus || showLatest)
-            Row(
-              children: [
-                if (!showStatus) const Spacer(),
-                if (showStatus)
-                  Expanded(
-                      child: Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        _status(draft),
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: switch (availability) {
-                            FollowupAvailability.storageUnavailable when moe =>
-                              _moeError.ink,
-                            FollowupAvailability.busy when moe => _moeLive.ink,
-                            _ when moe && draft.needsRetry => _moeHistory.ink,
-                            FollowupAvailability.ready ||
-                            FollowupAvailability.awaitingTurn =>
-                              sk.accent,
-                            _ when draft.queued => sk.accent,
-                            _ => sk.muted,
-                          },
+          if (latest != null) Align(alignment: Alignment.centerRight, child: latest),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: colors.paper,
+              border: Border.all(color: _focus.hasFocus ? colors.accent : colors.line),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (showStatus)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 5, 8, 4),
+                      child: Semantics(liveRegion: true, child: _meta(context, _status(draft), maxLines: 2)),
+                    ),
+                  if (showEditor && checkOrRestore) Offstage(child: editor),
+                  if (showEditor && !checkOrRestore)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Expanded(child: editor),
+                        Padding(
+                          padding: const EdgeInsets.all(2),
+                          child: Tooltip(
+                            message: send,
+                            child: FilledButton(
+                              key: const ValueKey('send-followup'),
+                              onPressed: sendable ? _submit : null,
+                              style: FilledButton.styleFrom(
+                                minimumSize: const Size(48, 48),
+                                padding: const EdgeInsets.symmetric(horizontal: 12),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.arrow_upward_rounded, size: 19),
+                                  const SizedBox(width: 5),
+                                  Text(send),
+                                ],
+                              ),
+                            ),
+                          ),
                         ),
+                      ],
+                    ),
+                  if (checkOrRestore)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: Wrap(
+                        alignment: WrapAlignment.end,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 6,
+                        children: [
+                          if (pending && draft.canDiscard)
+                            TextButton(
+                              onPressed: _finishWaiting,
+                              child: Text(MobileCopy.stopWaitingMessage.of(context)),
+                            ),
+                          if (recoverable)
+                            FilledButton(
+                              onPressed: () => widget.monitor.restoreFollowupText(widget.session),
+                              child: Text(MobileCopy.restoreDraft.of(context)),
+                            )
+                          else if (!draft.sending)
+                            FilledButton(
+                              onPressed: retry ? _submit : null,
+                              child: Text(MobileCopy.checkStatus.of(context)),
+                            )
+                          else
+                            const IconButton.filled(
+                              onPressed: null,
+                              icon: Icon(Icons.arrow_upward_rounded, size: 19),
+                            ),
+                        ],
                       ),
                     ),
-                  )),
-                if (latest != null && showLatest) latest,
-              ],
-            ),
-          if (pairingRequired && !draft.hasDraft && !pending)
-            pairingHelp
-          else if (availability == FollowupAvailability.remote &&
-              !draft.hasDraft &&
-              !pending)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: _meta(context, '连接电脑的局域网或 USB 后可查看追问权限。', maxLines: 3),
-            )
-          else if (authorization && !draft.hasDraft && !pending)
-            Row(
-              children: [
-                Expanded(
-                  child: _meta(context, '在电脑设置中打开「手机追问授权」', maxLines: 2),
-                ),
-                const SizedBox(width: 8),
-                action,
-              ],
-            )
-          else
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: sk.paper,
-                border: Border.all(
-                  color: moe && _focus.hasFocus ? sk.accent : sk.line,
-                ),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 7),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [Expanded(child: editor), actions],
-                ),
+                  if (readOnly)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
+                      child: _meta(context, (availability == FollowupAvailability.remote
+                          ? MobileCopy.lanPermissionHelp : MobileCopy.phonePermissionHelp).of(context), maxLines: 3),
+                    ),
+                  if (draft.notice case final notice? when !widget.statusInTimeline)
+                    Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Semantics(liveRegion: true, child: _meta(context, notice, maxLines: 3)),
+                    ),
+                  if (availability == FollowupAvailability.storageUnavailable)
+                    TextButton(
+                      onPressed: widget.monitor.restoreFollowupDrafts,
+                      child: Text(MobileCopy.retryLoadingDraft.of(context)),
+                    ),
+                ],
               ),
             ),
-          if (pairingRequired && (draft.hasDraft || pending) ||
-              authorization && widget.monitor.canPairForRemoteFollowup)
-            pairingHelp,
-          if (draft.notice case final notice?)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Semantics(
-                  liveRegion: true,
-                  child: _meta(context, notice, maxLines: 4),
-                ),
-              ),
-            ),
-          if (availability == FollowupAvailability.storageUnavailable)
-            TextButton(
-              onPressed: widget.monitor.restoreFollowupDrafts,
-              child: const Text('重试读取草稿'),
-            ),
+          ),
         ],
       ),
     );
@@ -421,94 +349,8 @@ class _FollowupComposerState extends State<_FollowupComposer> {
           border: Border(top: BorderSide(color: colors.line)),
         ),
         child: Padding(
-          padding: EdgeInsets.fromLTRB(widget.inset, 4, widget.inset, 4),
+          padding: EdgeInsets.fromLTRB(widget.inset, 6, widget.inset, 6),
           child: child,
         ),
-      );
-}
-
-class _FollowupAuthorizationDialog extends StatefulWidget {
-  const _FollowupAuthorizationDialog(
-      {required this.monitor, required this.session});
-
-  final Monitor monitor;
-  final Session session;
-
-  @override
-  State<_FollowupAuthorizationDialog> createState() =>
-      _FollowupAuthorizationDialogState();
-}
-
-class _FollowupAuthorizationDialogState
-    extends State<_FollowupAuthorizationDialog> {
-  var _code = '';
-  var _checking = false;
-  String? _error;
-
-  Future<void> _confirm() async {
-    if (_checking || _code.length != 6) return;
-    setState(() {
-      _checking = true;
-      _error = null;
-    });
-    try {
-      await widget.monitor.authorizeFollowup(widget.session, _code);
-      if (mounted) Navigator.of(context).pop();
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _checking = false;
-        _error = switch (error) {
-          ApiError(code: 'invalid_or_expired_followup_code') =>
-            '授权码有误或已过期，请在电脑上获取新码',
-          ApiError(status: 401) => '设备绑定已失效',
-          _ => '授权待确认，请保持局域网或 USB 连接后重试',
-        };
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-        scrollable: true,
-        title: const Text('授权手机追问'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('在 ${widget.monitor.deviceName} 的设置中为这台手机生成高级权限授权码，再输入显示的 6 位数字。'),
-            const SizedBox(height: 12),
-            TextField(
-              autofocus: true,
-              enabled: !_checking,
-              keyboardType: TextInputType.number,
-              textInputAction: TextInputAction.done,
-              inputFormatters: [
-                FilteringTextInputFormatter.digitsOnly,
-                LengthLimitingTextInputFormatter(6),
-              ],
-              decoration: InputDecoration(
-                labelText: '6 位授权码',
-                errorText: _error,
-                errorMaxLines: 2,
-              ),
-              onChanged: (code) => setState(() {
-                _code = code;
-                _error = null;
-              }),
-              onSubmitted: (_) => unawaited(_confirm()),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: _checking ? null : () => Navigator.of(context).pop(),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: !_checking && _code.length == 6 ? _confirm : null,
-            child: Text(_checking ? '正在授权…' : '授权'),
-          ),
-        ],
       );
 }

@@ -48,7 +48,7 @@ class _DeviceOverviewState extends State<_DeviceOverview> {
       return Center(
         child: OutlinedButton(
           onPressed: book.restore,
-          child: const Text('重新读取设备与设置'),
+          child: Text(MobileCopy.reloadDevicesAndSettings.of(context)),
         ),
       );
     }
@@ -57,6 +57,7 @@ class _DeviceOverviewState extends State<_DeviceOverview> {
     final confirming = <Monitor>[];
     final offline = <Monitor>[];
     final needsPairing = <Monitor>[];
+    final needsPermission = <Monitor>[];
     var onlineCount = 0;
     var pendingInPlace = 0;
     for (final device in devices) {
@@ -70,6 +71,8 @@ class _DeviceOverviewState extends State<_DeviceOverview> {
         confirming.add(device);
       } else if (device.invalid) {
         needsPairing.add(device);
+      } else if (device.accessRevoked) {
+        needsPermission.add(device);
       } else if (device.connection == Connection.offline) {
         offline.add(device);
       }
@@ -86,14 +89,14 @@ class _DeviceOverviewState extends State<_DeviceOverview> {
             children: [
               Expanded(
                 child: _PreviewHeading(
-                  '我的设备',
+                  MobileCopy.myDevices.of(context),
                   moe: book.theme == CloverTheme.moe,
                   size: 29,
                 ),
               ),
               if (devices.isNotEmpty) ...[
                 IconButton(
-                  tooltip: '刷新设备',
+                  tooltip: MobileCopy.refreshDevices.of(context),
                   onPressed: _refreshing ? null : _refresh,
                   icon: _refreshing
                       ? const SizedBox.square(
@@ -103,7 +106,7 @@ class _DeviceOverviewState extends State<_DeviceOverview> {
                       : const Icon(Icons.refresh_rounded, size: 21),
                 ),
                 IconButton(
-                  tooltip: '配对电脑',
+                  tooltip: MobileCopy.pairPhone.of(context),
                   onPressed: _pair,
                   icon: const Icon(Icons.add, size: 21),
                 ),
@@ -112,20 +115,20 @@ class _DeviceOverviewState extends State<_DeviceOverview> {
           ),
           if (devices.isEmpty) ...[
             const SizedBox(height: 16),
-            _meta(context, '还没有配对的电脑'),
+            _meta(context, MobileCopy.noPairedComputersYet.of(context)),
             const SizedBox(height: 8),
             Align(
               alignment: Alignment.centerLeft,
               child: OutlinedButton.icon(
                 onPressed: _pair,
                 icon: const Icon(Icons.add, size: 17),
-                label: const Text('配对电脑'),
+                label: Text(MobileCopy.pairPhone.of(context)),
               ),
             ),
           ] else ...[
             const SizedBox(height: 4),
             _DeviceGroupHeader(
-              title: pendingInPlace == 0 ? '在线设备' : '在线与确认中',
+              title: pendingInPlace == 0 ? MobileCopy.onlineDevices.of(context) : MobileCopy.onlineAndChecking.of(context),
               online: pendingInPlace == 0 || onlineCount > 0,
               expanded: widget.onlineExpanded,
               count: onlineCount,
@@ -133,23 +136,28 @@ class _DeviceOverviewState extends State<_DeviceOverview> {
               onTap: widget.toggleOnline,
             ),
             if (widget.onlineExpanded)
-              ..._banners(context, available, '暂无在线设备'),
+              ..._banners(context, available, MobileCopy.noDevicesOnline.of(context)),
             if (confirming.isNotEmpty) ...[
               const SizedBox(height: 12),
-              _DeviceGroupHeader(title: '正在确认', count: confirming.length),
+              _DeviceGroupHeader(title: MobileCopy.checking.of(context), count: confirming.length),
               ..._banners(context, confirming, ''),
             ],
             const SizedBox(height: 12),
             _DeviceGroupHeader(
-              title: '离线设备',
+              title: MobileCopy.offlineDevices.of(context),
               expanded: widget.offlineExpanded,
               count: offline.length,
               onTap: widget.toggleOffline,
             ),
-            if (widget.offlineExpanded) ..._banners(context, offline, '暂无离线设备'),
+            if (widget.offlineExpanded) ..._banners(context, offline, MobileCopy.noOfflineDevices.of(context)),
+            if (needsPermission.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              _DeviceGroupHeader(title: MobileCopy.noAccessOnThisConnection.of(context), count: needsPermission.length),
+              ..._banners(context, needsPermission, ''),
+            ],
             if (needsPairing.isNotEmpty) ...[
               const SizedBox(height: 12),
-              _DeviceGroupHeader(title: '需要重新配对', count: needsPairing.length),
+              _DeviceGroupHeader(title: MobileCopy.pairAgain.of(context), count: needsPairing.length),
               ..._banners(context, needsPairing, ''),
             ],
           ],
@@ -175,7 +183,7 @@ class _DeviceOverviewState extends State<_DeviceOverview> {
                   device: device,
                   moe: widget.book.theme == CloverTheme.moe,
                   session:
-                      device.invalid || widget.book.theme == CloverTheme.minimal
+                      !device.canViewShared || widget.book.theme == CloverTheme.minimal
                           ? null
                           : widget.book.recentFor(device).firstOrNull,
                   onTap: () => widget.openDevice(device.hostId),
@@ -208,8 +216,8 @@ class _DeviceGroupHeader extends StatelessWidget {
     final onlineFill = moe ? _moeLive.fill : colors.tint;
     return Semantics(
       label: pendingCount == 0
-          ? '$title，$count 台'
-          : '在线设备，$count 台，正在确认 $pendingCount 台',
+          ? MobileCopy.deviceGroupCount.of(context, [title, count])
+          : MobileCopy.onlineCheckingCount.of(context, [count, pendingCount]),
       expanded: expanded,
       button: onTap != null,
       onTap: onTap,
@@ -243,7 +251,7 @@ class _DeviceGroupHeader extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Text(
-                pendingCount == 0 ? '$count' : '在线 $count · 确认 $pendingCount',
+                pendingCount == 0 ? '$count' : MobileCopy.onlineCheckingShort.of(context, [count, pendingCount]),
                 style: TextStyle(
                     color: colors.muted, fontSize: 11, fontFamily: 'monospace'),
               ),
@@ -384,11 +392,11 @@ class _DeviceArtwork {
       );
     }
     final tool = session == null ? fallbackTool : device.sessionTool(session);
-    if (tool == null) return const _DeviceArtwork('代班终端');
+    if (tool == null) return _DeviceArtwork(MobileCopy.standInTerminal.current);
     final family = _toolModelVisualFamily(tool.defaultModel) ??
         cloverToolModelFamily(tool.id);
     return _DeviceArtwork(
-      '${tool.name} · 工具默认',
+      MobileCopy.toolDefault.format([tool.name]),
       family: family,
       portrait: family ?? (isOpenCodeTool(tool.id) ? tool.id : null),
     );
@@ -410,15 +418,17 @@ class _DeviceBanner extends StatelessWidget {
   final VoidCallback onTap;
 
   String get _connection {
-    if (device.online) return 'Windows · ${device.access.label}';
+    if (device.online) {
+      return ['Windows', device.channelLabel, ...[if (device.permissionLabel case final permission?) permission]].join(' · ');
+    }
     if (device.confirming) {
       final lastSync = device.lastSync;
       return lastSync == null
-          ? '正在确认连接'
-          : '正在确认 · 上次在线 ${_clock(lastSync, includeDate: true)}';
+          ? MobileCopy.checkingConnection.current
+          : MobileCopy.checkingLastOnline.format([_clock(lastSync, includeDate: true)]);
     }
     if (device.connection == Connection.offline && device.lastSync != null) {
-      return '上次在线 ${_clock(device.lastSync, includeDate: true)}';
+      return MobileCopy.lastOnline.format([_clock(device.lastSync, includeDate: true)]);
     }
     return 'Windows · ${_deviceStatus(device)}';
   }
@@ -494,6 +504,7 @@ class _DeviceBanner extends StatelessWidget {
                           toolId: artwork.portrait ?? '',
                           alignment: Alignment.topRight,
                           fallbackToTerminal: true,
+                          deviceBanner: true,
                         );
                         return Stack(
                           children: [

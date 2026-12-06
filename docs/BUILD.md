@@ -1,5 +1,7 @@
 # 从源码构建
 
+本页适用于 **0.4.30（41）**。可直接下载 [Android APK](https://github.com/smallclover/CloverTap/releases/download/v0.4.30/CloverTap-v0.4.30.apk)。Windows 管理端可从源码构建。
+
 以下 PowerShell 命令均从仓库根目录运行，代码块中的 `Push-Location` 会临时切换目录。建议使用只包含 ASCII 字符的检出路径。首次依赖解析需要访问 npm、pub.dev、crates.io、Gradle 和 Android Maven 仓库，后续可利用各自的本机缓存。
 
 ## Node 服务
@@ -63,9 +65,11 @@ flutter build apk --debug --target-platform=android-arm64,android-x64
 Pop-Location
 ```
 
-Flutter 测试中的 TLS 夹具需要 OpenSSL 3，可通过 `CLOVERTAP_OPENSSL` 指定。调试 APK 位于 `mobile/build/app/outputs/flutter-apk/app-debug.apk`，可用 `adb install` 安装到授权测试设备。分发时配置自己的 Android release 签名后使用 `flutter build apk --release --target-platform=android-arm64,android-x64`。已有安装若签名不同，Android 会拒绝覆盖。
+Flutter 测试中的 TLS 夹具需要 OpenSSL 3，可通过 `CLOVERTAP_OPENSSL` 指定。调试 APK 位于 `mobile/build/app/outputs/flutter-apk/app-debug.apk`，可用 `adb install` 安装到授权测试设备。公开源码的 release 构建留有签名配置入口。自行分发时，在本地的 `mobile/android/app/build.gradle.kts` 设置自己的 release 签名，再使用 `flutter build apk --release --target-platform=android-arm64,android-x64`。覆盖升级要求签名与已安装的版本一致。
 
-分发 APK 时随附 Rust 依赖的许可归档。安装 Python 3.11+，完成原生构建后从仓库根目录运行以下命令。
+分发 APK 时随附 Rust 依赖的许可归档，并遵守随包美术的署名、非商业、相同方式共享等适用的上游条款。[素材与许可](../THIRD_PARTY_NOTICES.md)
+
+安装 Python 3.11+，完成原生构建后从仓库根目录运行以下命令。
 
 ```powershell
 cargo fetch --locked --manifest-path transport/iroh/Cargo.toml

@@ -18,13 +18,12 @@ namespace CloverTap {
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
         readonly NotifyIcon tray = new NotifyIcon();
         readonly Label state = LabelFor("", 15, true), remote = LabelFor("", 10, false), foot = LabelFor("", 9, false);
-        readonly ComboBox adapter = new ComboBox();
+        readonly Label addresses = LabelFor("正在确认网络", 10, false);
         readonly ListView list = new ListView();
-        readonly Button start = Action("启动服务", false), pair = Action("远程配对", true),
+        readonly Button start = Action("启动服务", false), pair = Action("配对手机", true),
             add = Action("添加目录", false), remove = Action("移除", false), apply = Action("应用更改", false);
         List<string> roots = new List<string>();
         string[] savedRoots = new string[0];
-        string savedIP;
         bool valid, exiting, pendingPair, initialized;
         ContextMenuStrip menu;
 
@@ -101,9 +100,8 @@ namespace CloverTap {
 
             var network = Grid(2, 28, -1); Split(network);
             Widen(network, LabelFor("局域网地址", 11, true), 0);
-            adapter.DropDownStyle = ComboBoxStyle.DropDownList; adapter.Dock = DockStyle.Fill;
-            adapter.AccessibleName = "局域网网卡"; adapter.Margin = new Padding(0, 5, 16, 0); adapter.Font = Face(10, false);
-            network.Controls.Add(adapter, 0, 1);
+            addresses.Dock = DockStyle.Fill;
+            network.Controls.Add(addresses, 0, 1);
             var port = LabelFor("端口  " + options.Port, 10, false); port.AutoSize = true; network.Controls.Add(port, 1, 1);
             outer.Controls.Add(Card(network), 0, 2);
 
@@ -124,7 +122,7 @@ namespace CloverTap {
             var toTray = Action("收起到托盘", false); var exit = Action("退出", false);
             footer.Controls.Add(Buttons(toTray, exit), 1, 0); outer.Controls.Add(footer, 0, 4);
             menu = new ContextMenuStrip(); menu.Items.Add("打开三叶窗", null, delegate { Restore(); });
-            menu.Items.Add("远程配对", null, delegate { RequestPair(); });
+            menu.Items.Add("配对手机", null, delegate { RequestPair(); });
             menu.Items.Add(new ToolStripSeparator()); menu.Items.Add("退出三叶窗", null, delegate { ExitManager(); });
             tray.Icon = Icon; tray.Text = "三叶窗 · 电脑管理"; tray.ContextMenuStrip = menu; tray.Visible = true;
             tray.DoubleClick += delegate { Restore(); };
@@ -133,7 +131,6 @@ namespace CloverTap {
             pair.Click += delegate { RequestPair(); }; add.Click += delegate { AddProject(); };
             remove.Click += delegate { if (list.SelectedIndices.Count > 0) { roots.RemoveAt(list.SelectedIndices[0]); RenderProjects(); Changed(); } };
             apply.Click += delegate { ApplyChanges(); }; list.SelectedIndexChanged += delegate { if (initialized) UpdateView(); };
-            adapter.SelectedIndexChanged += delegate { if (initialized) Changed(); };
             Shown += delegate { Initialize(); timer.Start(); };
             Resize += delegate { if (WindowState == FormWindowState.Minimized) Hide(); };
             FormClosing += delegate(object sender, FormClosingEventArgs e) {
@@ -143,21 +140,13 @@ namespace CloverTap {
             timer.Interval = 680; timer.Tick += delegate { Tick(); };
         }
         void Initialize() {
-            var networks = Adapter.Current();
-            string wanted = options.Lan;
             try {
-                string file = Path.Combine(options.State, "desktop-lan.txt");
-                if (wanted == null && File.Exists(file)) wanted = File.ReadAllText(file);
                 savedRoots = projects.Read(); roots = savedRoots.ToList(); valid = true;
             } catch { foot.Text = "无法读取共享设置，请检查 projects.json 后重新打开。"; }
-            adapter.Items.AddRange(networks.ToArray());
-            int idx = networks.FindIndex(n => (n.IP ?? "") == wanted);
-            adapter.SelectedIndex = idx < 0 ? 0 : idx; savedIP = SelectedIP;
             initialized = true; RenderProjects();
             if (valid) Launch(); else UpdateView();
         }
-        string SelectedIP { get { var a = adapter.SelectedItem as Adapter; return a == null ? null : a.IP; } }
-        bool Dirty { get { return SelectedIP != savedIP || !roots.SequenceEqual(savedRoots, StringComparer.OrdinalIgnoreCase); } }
+        bool Dirty { get { return !roots.SequenceEqual(savedRoots, StringComparer.OrdinalIgnoreCase); } }
         void RenderProjects() {
             list.BeginUpdate(); list.Items.Clear();
             foreach (string path in roots) {
@@ -184,11 +173,6 @@ namespace CloverTap {
                 service.Poll();
                 if (service.Foreign) { UpdateView(); return; }
                 if (!roots.SequenceEqual(savedRoots, StringComparer.OrdinalIgnoreCase)) { projects.Save(roots); savedRoots = roots.ToArray(); }
-                if (savedIP != SelectedIP) {
-                    Directory.CreateDirectory(options.State);
-                    File.WriteAllText(Path.Combine(options.State, "desktop-lan.txt"), SelectedIP ?? "");
-                    savedIP = SelectedIP;
-                }
                 if (service.Child != null) { service.Stop(); Launch(); }
                 foot.Text = "已应用更改。";
             } catch (Exception e) { Explain(e, "更改未能完整应用，请检查设置文件后重试。"); }
@@ -200,7 +184,7 @@ namespace CloverTap {
                 service.Poll();
                 if (!service.Foreign && service.Child == null) {
                     if (projects.Missing) projects.Save(savedRoots);
-                    service.Start(savedIP);
+                    service.Start();
                     foot.Text = "";
                 }
             } catch (Exception error) { Explain(error, "启动失败，请检查完整发行包与本地设置。"); }
@@ -219,7 +203,7 @@ namespace CloverTap {
         }
         void TryPair() {
             if (pendingPair && service.Running && service.Pair()) {
-                pendingPair = false; foot.Text = "已请求打开远程配对窗口。";
+                pendingPair = false; foot.Text = "已请求打开配对手机窗口。";
             }
         }
         void Tick() {
@@ -233,6 +217,7 @@ namespace CloverTap {
             bool foreign = service.Foreign, hasChild = service.Child != null;
             state.Text = foreign ? "端口被其他程序占用" : service.Running ? "运行中" : hasChild ? "正在启动" : "已停止";
             state.ForeColor = service.Running && !foreign ? Green : Ink;
+            addresses.Text = service.LanUrls.Length > 0 ? string.Join("  ·  ", service.LanUrls) : "局域网暂不可用";
             remote.Text = foreign ? "请先从原窗口停止占用端口的服务。" :
                 service.IrohReady ? (service.RelayKnown ? "Iroh 已就绪 · 已获得中继地址" : "Iroh 已就绪 · 等待中继地址") :
                 hasChild ? "Iroh 外网入口准备中" : "Iroh 外网入口已停止";
@@ -240,7 +225,7 @@ namespace CloverTap {
             start.Text = hasChild ? "停止服务" : (service.Failure != null || foreign ? "重试启动" : "启动服务");
             start.AccessibleName = start.Text;
             start.Enabled = valid; pair.Enabled = valid && !foreign;
-            adapter.Enabled = add.Enabled = valid && !foreign; remove.Enabled = valid && !foreign && list.SelectedIndices.Count > 0;
+            add.Enabled = valid && !foreign; remove.Enabled = valid && !foreign && list.SelectedIndices.Count > 0;
             apply.Enabled = valid && !foreign && Dirty;
         }
         void Restore() {

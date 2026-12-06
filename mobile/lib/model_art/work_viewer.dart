@@ -75,40 +75,43 @@ class _WorkViewerState extends State<_WorkViewer> {
   }
 
   void _showDetails() {
-    final work = widget.work;
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
       useSafeArea: true,
       isScrollControlled: true,
-      builder: (context) => SafeArea(
-        top: false,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(context).height * .76),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(work?.name ?? _defaultRobotName,
-                    style: Theme.of(context).textTheme.headlineMedium),
-                _GalleryLore(
-                    title: '人物设定', body: work?.profile ?? _defaultRobotProfile),
-                _GalleryLore(
-                  title: '趣闻',
-                  body: work?.trivia ?? _defaultRobotTrivia,
-                  source: work?.triviaSource ?? work?.gallerySource,
-                ),
-                if (work != null) ...[
-                  const SizedBox(height: 12),
-                  _GalleryCredit(model: work),
+      builder: (context) {
+        final work = widget.work?.inLocale(Localizations.localeOf(context));
+        return SafeArea(
+          top: false,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * .76),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(work?.name ?? _defaultRobotName,
+                      style: Theme.of(context).textTheme.headlineMedium),
+                  _GalleryLore(
+                      title: MobileCopy.characterProfile.of(context),
+                      body: work?.profile ?? _defaultRobotProfile),
+                  _GalleryLore(
+                    title: MobileCopy.trivia.of(context),
+                    body: work?.trivia ?? _defaultRobotTrivia,
+                    source: work?.triviaSource ?? work?.gallerySource,
+                  ),
+                  if (work != null) ...[
+                    const SizedBox(height: 12),
+                    _GalleryCredit(model: work),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -116,52 +119,57 @@ class _WorkViewerState extends State<_WorkViewer> {
     final work = widget.work;
     final unlistedName = widget.unlistedName;
     final colors = Theme.of(context).colorScheme;
+    final details = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Semantics(
+            header: true,
+            child: Text(work?.name ?? _defaultRobotName,
+                style: TextStyle(
+                    fontFamily: 'serif',
+                    fontSize: 34,
+                    fontWeight: FontWeight.w600,
+                    height: 1.12,
+                    color: colors.onSurface))),
+        const SizedBox(height: 4),
+        Text(work?.galleryDescription ?? _defaultRobotDescription,
+            style:
+                TextStyle(fontSize: 13, color: colors.onSurface, height: 1.45)),
+        if (work != null) ...[
+          const SizedBox(height: 4),
+          Text(MobileCopy.artist.of(context, [work.galleryAuthor]),
+              style: TextStyle(
+                  fontSize: 12, color: colors.onSurfaceVariant, height: 1.4)),
+        ],
+        if (work == null && unlistedName != null) ...[
+          const SizedBox(height: 4),
+          Text(unlistedName,
+              style: TextStyle(
+                  fontSize: 12, color: colors.onSurfaceVariant, height: 1.4)),
+        ],
+      ],
+    );
+    final button = OutlinedButton(
+      onPressed: _showDetails,
+      child: Text(MobileCopy.artworkDetails.of(context),
+          textAlign: TextAlign.center),
+    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Semantics(
-                    header: true,
-                    child: Text(work?.name ?? _defaultRobotName,
-                        style: TextStyle(
-                            fontFamily: 'serif',
-                            fontSize: 34,
-                            fontWeight: FontWeight.w600,
-                            height: 1.12,
-                            color: colors.onSurface))),
-                const SizedBox(height: 4),
-                Text(work?.galleryDescription ?? _defaultRobotDescription,
-                    style: TextStyle(
-                        fontSize: 13, color: colors.onSurface, height: 1.45)),
-                if (work != null) ...[
-                  const SizedBox(height: 4),
-                  Text('作者 · ${work.galleryAuthor}',
-                      style: TextStyle(
-                          fontSize: 12,
-                          color: colors.onSurfaceVariant,
-                          height: 1.4)),
-                ],
-                if (work == null && unlistedName != null) ...[
-                  const SizedBox(height: 4),
-                  Text(unlistedName,
-                      style: TextStyle(
-                          fontSize: 12,
-                          color: colors.onSurfaceVariant,
-                          height: 1.4)),
-                ],
-              ],
-            ),
-          ),
+      child: LayoutBuilder(builder: (context, limits) {
+        if (limits.maxWidth < MediaQuery.textScalerOf(context).scale(360)) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [details, const SizedBox(height: 8), button],
+          );
+        }
+        return Row(children: [
+          Expanded(child: details),
           const SizedBox(width: 12),
-          OutlinedButton(onPressed: _showDetails, child: const Text('作品资料')),
-        ],
-      ),
+          button
+        ]);
+      }),
     );
   }
 
@@ -171,9 +179,11 @@ class _WorkViewerState extends State<_WorkViewer> {
     final image = Image.asset(
       '$_assetDirectory${work?.galleryAsset ?? _defaultRobotAsset}',
       fit: BoxFit.contain,
-      semanticLabel: '${work?.name ?? _defaultRobotName}大图',
+      semanticLabel:
+          MobileCopy.fullSize.of(context, [work?.name ?? _defaultRobotName]),
       filterQuality: FilterQuality.high,
-      errorBuilder: (context, error, stack) => const Text('图片暂不可用'),
+      errorBuilder: (context, error, stack) =>
+          Text(MobileCopy.imageUnavailable.of(context)),
     );
     return ColoredBox(
       color: work?.galleryPaper ?? Colors.white,
@@ -205,7 +215,9 @@ class _WorkViewerState extends State<_WorkViewer> {
     final colors = Theme.of(context).colorScheme;
     final art = _art(context);
     final toggle = IconButton(
-      tooltip: _artOnly ? '显示作品信息' : '只看原图',
+      tooltip: _artOnly
+          ? MobileCopy.showArtworkInformation.of(context)
+          : MobileCopy.imageOnly.of(context),
       onPressed: _toggleView,
       color: _artOnly ? Colors.black87 : null,
       icon: Icon(
@@ -218,7 +230,7 @@ class _WorkViewerState extends State<_WorkViewer> {
           : AppBar(
               backgroundColor: colors.surfaceContainerLow,
               toolbarHeight: 48,
-              title: Text('角色图鉴',
+              title: Text(MobileCopy.gallery.of(context),
                   style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w600,

@@ -14,7 +14,9 @@ import sharp from 'sharp';
 import { discoverProjects, project, selectProjects } from '../projects.ts';
 import { isClipboardImage } from '../images.ts';
 import { Identity } from '../identity.ts';
+import { phoneKey, lanHost } from './pairing-fixture.ts';
 
+const hostAddress = lanHost();
 const at = '2026-12-02T10:00:00Z';
 const row = (type: string, payload: object) => JSON.stringify({ timestamp: at, type, payload }) + '\n';
 const event = (type: string, turn_id: string, fields = {}) => row('event_msg', { type, turn_id, ...fields });
@@ -82,7 +84,7 @@ test('shares chosen projects, keeps v1 authorization, and scopes ordered images 
 
   const httpPort = await port();
   const child = spawn(process.execPath, [fileURLToPath(new URL('../main.ts', import.meta.url)), '--port', String(httpPort),
-    '--codex-home', home, '--state-dir', state, '--private-stdio'], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    '--codex-home', home, '--lan', hostAddress, '--state-dir', state, '--private-stdio'], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   const lines = createInterface({ input: child.stdout });
   t.after(async () => {
     lines.close();
@@ -95,8 +97,9 @@ test('shares chosen projects, keeps v1 authorization, and scopes ordered images 
   });
   let stderr = '';
   child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
-  const invites: string[] = [];
-  lines.on('line', (line) => { if (line.startsWith('{"v":1,')) invites.push(JSON.parse(line).code); });
+  const invites: { code: string; pin: string }[] = [];
+  const phone = phoneKey();
+  lines.on('line', (line) => { if (line.startsWith('{"v":2,')) invites.push(JSON.parse(line)); });
   async function nextInvite() {
     for (let i = 0; i < 120; i++) {
       const first = invites.shift();
@@ -114,7 +117,7 @@ test('shares chosen projects, keeps v1 authorization, and scopes ordered images 
     const headers: Record<string, string | number> = {};
     if (token) headers.authorization = `Bearer ${token}`;
     if (text) { headers['content-type'] = 'application/json'; headers['content-length'] = Buffer.byteLength(text); }
-    const req = request({ host: '127.0.0.1', port: httpPort, path: route, ca: cert, checkServerIdentity: () => undefined,
+    const req = request({ host: hostAddress, port: httpPort, path: route, ca: cert, checkServerIdentity: () => undefined,
       method: text === undefined ? 'GET' : 'POST', headers }, (res) => {
       const chunks: Buffer[] = [];
       res.on('data', (chunk) => chunks.push(chunk));
@@ -127,7 +130,8 @@ test('shares chosen projects, keeps v1 authorization, and scopes ordered images 
     req.end(text);
   });
 
-  const old = await call('/v1/pair', undefined, { code: first });
+  assert.equal((await call('/v1/pair', undefined, phone.proof(first))).status, 404);
+  const old = await call('/v2/pair', undefined, phone.proof(first));
   assert.equal(old.status, 200);
   const token = old.json().token;
   let list = await call('/v2/sessions', token);
@@ -141,7 +145,7 @@ test('shares chosen projects, keeps v1 authorization, and scopes ordered images 
   const { sessions, device } = list.json();
   assert.ok(device.name);
   assert.deepEqual(device.tools, [{ id: 'codex', name: 'Codex',
-    capabilities: { history: true, images: true, activity: true, completion: true, followupPairing: true } }]);
+    capabilities: { history: true, images: true, activity: true, completion: true, followup: true, codexTaskFollowup: true, codexInteractive: true, codexAutomaticFollowup: true } }]);
   assert.deepEqual(new Set(device.projects.map((item: any) => item.parent)), new Set(['first', 'second']));
   assert.deepEqual(new Set(sessions.map((item: any) => item.projectId)), new Set([projectId, other]));
   const route = `/v2/sessions/codex/${projectId}/same`;
@@ -201,12 +205,12 @@ test('shares chosen projects, keeps v1 authorization, and scopes ordered images 
   assert.equal((await call('/v1/sessions', token)).status, 401);
   child.stdin.write('pair\n');
   const newCode = await nextInvite();
-  const pair = await call('/v2/pair', undefined, { code: newCode });
+  const pair = await call('/v2/pair', undefined, phone.proof(newCode));
   assert.equal(pair.status, 200);
   assert.equal((await call('/v2/device', pair.json().token)).status, 200);
   child.stdin.write('revoke\n');
   for (let i = 0; i < 12; i++) {
-    if ((await call('/v2/device', pair.json().token)).status === 401) return;
+    if ((await call('/v2/device', pair.json().token)).status === 403) return;
     await delay(50);
   }
   assert.fail('computer revocation did not take effect');
@@ -221,7 +225,7 @@ test('applies tool and project changes with the original pairing and scopes desk
   const unshared = path.join(temp, 'unshared');
   await Promise.all([mkdir(journal, { recursive: true }), mkdir(shared), mkdir(unshared)]);
   const identity = new Identity(state);
-  const token = identity.pair(JSON.parse(identity.invite('https://127.0.0.1:47831')).code)!;
+  const token = identity.pair(phoneKey().proof(JSON.parse(identity.invite(['https://192.168.1.20:47831']))), 'lan')!;
   const phone = await readFile(path.join(state, 'phone.json'), 'utf8');
   const projectId = project(await realpath(shared)).id;
   const otherId = project(await realpath(unshared)).id;
@@ -262,7 +266,7 @@ test('applies tool and project changes with the original pairing and scopes desk
     await writeFile(path.join(state, 'tools.json'), JSON.stringify({ version: 1, tools }));
     const localPort = await port();
     const child = spawn(process.execPath, [fileURLToPath(new URL('../main.ts', import.meta.url)), '--port', String(localPort),
-      '--codex-home', home, '--state-dir', state, '--opencode-url', compatibilityUrl, '--private-stdio'],
+      '--codex-home', home, '--lan', hostAddress, '--state-dir', state, '--opencode-url', compatibilityUrl, '--private-stdio'],
     { windowsHide: true, stdio: 'pipe', env: { ...process.env, CLOVERTAP_OPENCODE_PASSWORD: 'fixture_secret' } });
     const closed = new Promise<void>((resolve) => child.once('close', () => resolve()));
     const lines = createInterface({ input: child.stdout });
@@ -272,7 +276,7 @@ test('applies tool and project changes with the original pairing and scopes desk
     const listening = new Promise<void>((resolve, reject) => {
       child.once('close', () => reject(new Error(stderr || 'Service exited before listening')));
       lines.on('line', (line) => {
-        if (line.includes('已监听')) resolve();
+        if (line.includes('已启动')) resolve();
         if (!line.startsWith('{"type":"desktop-read",')) return;
         const reply = JSON.parse(line);
         pending.get(reply.id)?.(reply);
@@ -292,7 +296,7 @@ test('applies tool and project changes with the original pairing and scopes desk
       child.stdin.write(`desktop-read ${JSON.stringify({ id, path: route, ...extra })}\n`);
     });
     const https = (route: string) => new Promise<any>((resolve, reject) => {
-      const req = request({ host: '127.0.0.1', port: localPort, path: route, ca: identity.cert, checkServerIdentity: () => undefined,
+      const req = request({ host: hostAddress, port: localPort, path: route, ca: identity.cert, checkServerIdentity: () => undefined,
         agent: false, headers: { Authorization: `Bearer ${token}` } }, (res) => {
         const chunks: Buffer[] = [];
         res.on('data', (chunk) => chunks.push(chunk));
@@ -395,5 +399,7 @@ test('applies tool and project changes with the original pairing and scopes desk
   const off = await start([]);
   assert.deepEqual((await off.https('/v2/device')).data.device.tools, []);
   assert.deepEqual((await off.https('/v2/sessions')).data.sessions, []);
-  assert.equal(await readFile(path.join(state, 'phone.json'), 'utf8'), phone);
+  const bindings = (raw: string) => JSON.parse(raw).devices.map(({ id, tokenDigest, permissions }) =>
+    ({ id, tokenDigest, permissions }));
+  assert.ok(JSON.stringify(bindings(await readFile(path.join(state, 'phone.json'), 'utf8'))) === JSON.stringify(bindings(phone)));
 });

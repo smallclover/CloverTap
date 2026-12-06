@@ -5,7 +5,6 @@ enum FollowupAvailability {
   offline,
   remote,
   pairingRequired,
-  authorization,
   storageUnavailable,
   checking,
   busy,
@@ -17,28 +16,32 @@ typedef _FollowupRequest = ({
   String id,
   String text,
   String? queuedSubmissionId,
-  bool statusOnly,
 });
 
 enum FollowupMessageState {
-  sending('正在发送'),
-  answering('正在等待 Codex 回答'),
-  checking('正在查询送达状态'),
-  checkingQueue('正在查看排队状态'),
-  queued('已排队，等待执行'),
-  uncertain('送达待确认'),
-  rejected('未发送'),
-  accepted('电脑已接收，等待同步');
+  sending(MobileCopy.sending),
+  answering(MobileCopy.waitingForCodexToReply),
+  checking(MobileCopy.checkingDelivery),
+  checkingQueue(MobileCopy.checkingQueueStatus),
+  queued(MobileCopy.queuedForExecution),
+  uncertain(MobileCopy.deliveryUnconfirmed),
+  rejected(MobileCopy.computerDidNotReceiveTheTask),
+  answerMissing(MobileCopy.receivedButNoReplyGenerated),
+  accepted(MobileCopy.receivedByComputer);
 
-  const FollowupMessageState(this.label);
-  final String label;
+  const FollowupMessageState(this._copy);
+  final MobileCopy _copy;
+  String get label => _copy.current;
 }
 
 typedef FollowupTimelineMessage = ({
   String id,
   String text,
   FollowupMessageState state,
+  String? detail,
 });
+
+typedef _FailedFollowup = ({String text, String detail, bool answerMissing});
 
 class FollowupDraft {
   static const maxLength = 2000;
@@ -50,6 +53,7 @@ class FollowupDraft {
   String? _recoverableId;
   _FollowupRequest? _pending;
   final Map<String, String> _accepted = {};
+  final Map<String, _FailedFollowup> _failed = {};
   Object? _activeSend;
   String? _acceptedTurnId;
   String? _notice;
@@ -58,20 +62,19 @@ class FollowupDraft {
   bool _discarding = false;
   bool _awaitingAnswer = false;
   bool _checkingReceipt = false;
-  bool _receiptVisible = false;
 
   String get text => _text;
-  String? get notice => _notice;
+  String? get notice => _notice == null ? null : _displayFollowupNotice(_notice!);
+  bool get received => _acceptedTurnId != null;
   bool get sending => _sending;
   bool get awaitingAnswer => _awaitingAnswer;
-  bool get received => _receiptVisible;
+  bool get checkingReceipt => _checkingReceipt;
   String? get submittedText => _pending?.text;
   String? get submittedId => _pending?.id;
   bool get canRestoreText => _recoverableText != null;
   bool get hasDraft => text.isNotEmpty || canRestoreText;
   bool get queued => _pending?.queuedSubmissionId != null;
   bool get needsRetry => _pending != null && !queued && !_sending;
-  bool get needsStatus => _pending?.statusOnly == true;
   bool get canDiscard => _pending != null && !_sending && !_discarding;
   bool get discarding => _discarding;
 }
@@ -79,7 +82,6 @@ class FollowupDraft {
 final _followupId = RegExp(
   r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
 );
-final _followupCode = RegExp(r'^[0-9]{6}$');
 
 String _newFollowupId() {
   final random = Random.secure();
@@ -113,11 +115,9 @@ extension MonitorFollowups on Monitor {
 
   bool get _localFollowups =>
       !testingRemote &&
-      (_api?.access == AccessPath.lan || _api?.access == AccessPath.usb);
+      _api?.access == AccessPath.lan;
 
-  bool get _remoteFollowups =>
-      _api?.access == AccessPath.remoteDirect ||
-      _api?.access == AccessPath.remoteRelay;
+  bool get _remoteFollowups => _api?.access.isRemote == true;
 
   bool get _currentFollowupMetadata =>
       _followupMetadataRoute != null &&
@@ -126,16 +126,11 @@ extension MonitorFollowups on Monitor {
   AgentTool? get _followupTool =>
       device?.tools.where((tool) => tool.id == 'codex').firstOrNull;
 
-  bool get canPairForRemoteFollowup =>
-      _currentFollowupMetadata && _followupTool?.offersRemoteFollowupPairing == true;
-
-  bool followupRetryChecksStatus(Session session) =>
-      _remoteFollowups ||
-      _followupTool?.usesSafeFollowup == true ||
-      followupDraft(session).needsStatus;
+  bool get _canWrite =>
+      online && activePolicy?.permission == DevicePermission.readWrite;
 
   bool _followupScope(Session session) =>
-      !invalid &&
+      canViewShared &&
       !_legacyServer &&
       !session.legacy &&
       session.tool.id == 'codex' &&
@@ -147,11 +142,8 @@ extension MonitorFollowups on Monitor {
       _followupDrafts.putIfAbsent(session.key, FollowupDraft.new);
 
   String? _followupClientId(Session session, String id) {
-    final token = pairing?.key;
-    if (token == null) return null;
-    // Matches followupClientMessageId on the server, without sending the
-    // bearer outside the authenticated HTTP request.
-    final device = sha256.convert(utf8.encode(token)).toString();
+    final device = this.device?.accessPolicy?.deviceId;
+    if (device == null) return null;
     final bytes = sha256.convert(utf8.encode(jsonEncode([
       device, session.projectId, session.id, id.toLowerCase(),
     ]))).bytes.take(16).toList();
@@ -181,14 +173,19 @@ extension MonitorFollowups on Monitor {
     final draft = _followupDrafts[session.key];
     if (draft == null || !_followupScope(session)) return const [];
     return [
+      for (final failure in draft._failed.entries)
+        (id: failure.key, text: failure.value.text, detail: _displayFollowupNotice(failure.value.detail),
+            state: failure.value.answerMissing ? FollowupMessageState.answerMissing : FollowupMessageState.rejected),
       for (final accepted in draft._accepted.entries)
         if (_followupEcho(session, accepted.key, visibleTurns) == null)
-          (id: accepted.key, text: accepted.value, state: FollowupMessageState.accepted),
+          (id: accepted.key, text: accepted.value, state: FollowupMessageState.accepted, detail: null),
       if (draft._pending case final request?)
         if (_followupEcho(session, request.id, visibleTurns) == null)
           (
             id: request.id,
             text: request.text,
+            detail: draft.notice ?? (draft.needsRetry
+                ? MobileCopy.missingReceiptRetry.current : null),
             state: switch (draft) {
               _ when draft.queued => draft.sending
                   ? FollowupMessageState.checkingQueue
@@ -200,9 +197,10 @@ extension MonitorFollowups on Monitor {
               _ => FollowupMessageState.uncertain,
             },
           ),
-      if (draft._recoverableId case final id?)
+      if (draft._recoverableId case final id? when !draft._failed.containsKey(id))
         if (draft._recoverableText case final text?)
-          (id: id, text: text, state: FollowupMessageState.rejected),
+          (id: id, text: text, state: FollowupMessageState.rejected,
+              detail: MobileCopy.restoreRejectedDraft.current),
     ];
   }
 
@@ -219,7 +217,6 @@ extension MonitorFollowups on Monitor {
       draft._activeSend = null;
       draft._sending = draft._awaitingAnswer = draft._checkingReceipt = false;
       draft._acceptedTurnId = echo.id;
-      draft._receiptVisible = true;
       draft._notice = null;
     }
     if (echo != null || before != draft._accepted.length) {
@@ -231,9 +228,10 @@ extension MonitorFollowups on Monitor {
     if (!_followupScope(session)) return FollowupAvailability.hidden;
     final tool = _followupTool;
     final draft = _followupDrafts[session.key];
+    if (online && _currentFollowupMetadata && !_canWrite) {
+      return FollowupAvailability.pairingRequired;
+    }
     if (tool?.supportsFollowup != true &&
-        tool?.offersFollowupAuthorization != true &&
-        tool?.offersRemoteFollowupPairing != true &&
         !_remoteFollowups &&
         (draft == null ||
             !draft.hasDraft && draft._pending == null && draft._acceptedTurnId == null)) {
@@ -245,12 +243,7 @@ extension MonitorFollowups on Monitor {
       return FollowupAvailability.offline;
     }
     if (tool == null || !tool.supportsFollowup) {
-      if (_localFollowups && tool?.offersFollowupAuthorization == true) {
-        return FollowupAvailability.authorization;
-      }
-      if (tool?.offersRemoteFollowupPairing == true) {
-        return FollowupAvailability.pairingRequired;
-      }
+      if (activePolicy != null) return FollowupAvailability.pairingRequired;
       if (_remoteFollowups) return FollowupAvailability.remote;
       return draft?._pending != null || draft?.hasDraft == true
           ? FollowupAvailability.offline
@@ -273,6 +266,9 @@ extension MonitorFollowups on Monitor {
       return FollowupAvailability.checking;
     }
     final latest = page.turns.lastOrNull;
+    if (tool.usesCodexTasks && _running(latest?.status) && _running(live.status)) {
+      return FollowupAvailability.ready;
+    }
     if (_running(live.status) || _running(latest?.status)) {
       return FollowupAvailability.busy;
     }
@@ -291,14 +287,14 @@ extension MonitorFollowups on Monitor {
       (_localFollowups || _remoteFollowups) &&
       _currentFollowupMetadata &&
       _followupDraftsLoaded &&
-      _followupTool?.supportsFollowup == true;
+      activePolicy?.permission != null &&
+      activePolicy?.permission != DevicePermission.none;
 
   void editFollowupDraft(Session session, String text) {
     final draft = followupDraft(session);
     if (draft._pending != null || draft.canRestoreText) return;
     draft._text = text;
     draft._notice = null;
-    draft._receiptVisible = false;
     if (_followupDraftsLoaded) {
       unawaited(_saveFollowupDrafts().catchError((Object _) {}));
     }
@@ -314,26 +310,35 @@ extension MonitorFollowups on Monitor {
     _followupChanged();
   }
 
-  Future<void> authorizeFollowup(Session session, String code) async {
+  bool canHandleCodexInteractions(Session session) => _followupScope(session) &&
+      _currentFollowupMetadata && _canWrite && _followupTool?.allowsCodexInteraction == true;
+
+  Future<List<Json>> codexInteractions(Session session) async {
     final api = _api;
-    if (api == null ||
-        followupAvailability(session) != FollowupAvailability.authorization) {
-      throw const ApiError(405, 'iroh_read_only');
+    if (api == null || !_foreground || !canHandleCodexInteractions(session)) return const [];
+    final response = await api.fetch('${session.path}/interactions');
+    return (response['pending'] as List).whereType<Json>().toList();
+  }
+
+  Future<String> codexInteractionStatus(Session session, String id) async {
+    final api = _api;
+    if (api == null || !canHandleCodexInteractions(session)) {
+      throw const ApiError(403, 'interaction_not_authorized');
     }
-    if (!_followupCode.hasMatch(code)) {
-      throw const ApiError(403, 'invalid_or_expired_followup_code');
+    final result = await api.fetch('${session.path}/interactions', query: {'id': id});
+    return result['status'] as String;
+  }
+
+  Future<void> answerCodexInteraction(Session session, Json answer) async {
+    final api = _api;
+    if (api == null || !canHandleCodexInteractions(session)) {
+      throw const ApiError(403, 'interaction_not_authorized');
     }
     try {
-      final result = await api.authorizeFollowup(code);
-      if (_disposed || api != _api || invalid) return;
-      if (result['authorized'] != true || result['device'] is! Json) {
-        throw const FormatException('Missing followup authorization');
-      }
-      _readDevice(result);
-      _followupChanged();
-      unawaited(sync(immediate: true));
+      await api.answerCodexInteraction(session.path, answer);
     } catch (error) {
       _applyFollowupSecurityError(api, error);
+      unawaited(sync(immediate: true));
       rethrow;
     }
   }
@@ -352,13 +357,14 @@ extension MonitorFollowups on Monitor {
                 !FollowupDraft.validText(draft.text))) {
       return;
     }
-    final safeMode = _remoteFollowups || _followupTool?.usesSafeFollowup == true;
+    final taskMode = _followupTool?.usesCodexTasks == true;
+    final automatic = !retry && _followupTool?.usesAutomaticFollowup == true;
+    final safeMode = !taskMode && (_remoteFollowups || _followupTool?.usesSafeFollowup == true);
     final request = draft._pending ??
         (
           id: _newFollowupId(),
           text: draft.text,
           queuedSubmissionId: null,
-          statusOnly: safeMode,
         );
     final attempt = Object();
     bool current() =>
@@ -367,13 +373,11 @@ extension MonitorFollowups on Monitor {
         !invalid &&
         identical(_followupDrafts[session.key], draft) &&
         identical(draft._activeSend, attempt);
-    final checkQueue = request.queuedSubmissionId != null ||
-        retry && (request.statusOnly || safeMode);
+    final checkQueue = retry;
     draft._activeSend = attempt;
     draft._pending = request;
     draft._text = '';
     draft._sending = true;
-    draft._receiptVisible = false;
     draft._awaitingAnswer = safeMode && !retry;
     draft._checkingReceipt = checkQueue;
     draft._notice = null;
@@ -392,7 +396,7 @@ extension MonitorFollowups on Monitor {
       draft._sending = false;
       draft._awaitingAnswer = false;
       draft._checkingReceipt = false;
-      draft._notice = '无法保存草稿，请重试';
+      draft._notice = MobileCopy.draftSaveFailed.zh;
       _followupChanged();
       return;
     }
@@ -402,11 +406,9 @@ extension MonitorFollowups on Monitor {
       final allowed = retry
           ? canRetryFollowup(session)
           : followupAvailability(session) == FollowupAvailability.ready;
-      if (selectedOnly && (!_foreground || _selected?.key != session.key)) {
-        return;
-      }
       api.refreshPath();
-      if (!allowed || !identical(route, api.followupRoute)) {
+      if (!allowed || !identical(route, api.followupRoute) ||
+          selectedOnly && (!_foreground || _selected?.key != session.key)) {
         throw const ApiError(409, 'followup_state_changed');
       }
       if (checkQueue) _deferQueueCheck(draft);
@@ -416,6 +418,8 @@ extension MonitorFollowups on Monitor {
         request.text,
         checkQueue: checkQueue,
         safeMode: safeMode,
+        taskMode: taskMode,
+        interactionMode: automatic ? 'auto' : null,
       );
       if (!current()) return;
       if (result['requestId'] != request.id) {
@@ -430,10 +434,9 @@ extension MonitorFollowups on Monitor {
       if (result['status'] == 'accepted' && turn is String && turn.isNotEmpty) {
         draft._pending = null;
         draft._acceptedTurnId = turn;
-        draft._receiptVisible = true;
-        if (clientId != null &&
-            _followupEcho(session, request.id, _histories[session.key]?.turns ?? const []) == null) {
+        if (_followupEcho(session, request.id, _histories[session.key]?.turns ?? const []) == null) {
           draft._accepted[request.id] = request.text;
+          if (draft._accepted.length > 20) draft._accepted.remove(draft._accepted.keys.first);
         }
       } else if (result['status'] == 'queued' &&
           submission is String &&
@@ -444,14 +447,13 @@ extension MonitorFollowups on Monitor {
           id: request.id,
           text: request.text,
           queuedSubmissionId: submission,
-          statusOnly: request.statusOnly,
         );
         _deferQueueCheck(draft);
         if (request.queuedSubmissionId == null) {
           try {
             await _saveFollowupDrafts();
           } catch (_) {
-            if (current()) draft._notice = '无法保存排队状态，已保留原请求编号';
+            if (current()) draft._notice = MobileCopy.queueStateSaveFailed.zh;
           }
         }
       } else {
@@ -459,25 +461,32 @@ extension MonitorFollowups on Monitor {
       }
     } catch (error) {
       if (!current()) return;
-      final notice =
-          draft.queued && error is ApiError && error.code == 'invalid_followup'
-              ? '电脑暂不支持查看排队状态'
-              : _followupRejection(error);
-      final definite = notice != null &&
-          (error is! ApiError ||
-              error.requestId == null ||
-              error.requestId == request.id);
-      final rejectionReceipt = error is ApiError && error.requestId == request.id;
-      if (definite && (!retry || rejectionReceipt)) {
+      final code = error is ApiError ? error.code : null;
+      final matchingReceipt = error is ApiError && error.requestId == request.id;
+      final notice = _followupRejection(error);
+      final canRestore = code != 'request_conflict' && code != 'access_revoked' &&
+          !(error is ApiError && error.status == 401) && notice != null &&
+          (matchingReceipt || (!retry && (error is! ApiError || error.requestId == null)));
+      final errorCode = code != null && RegExp(r'^[a-z0-9_]{1,64}$').hasMatch(code)
+          ? '（$code）' : '';
+      if (canRestore) {
         draft._pending = null;
         draft._recoverableText = request.text;
         draft._recoverableId = request.id;
+        final detail = '$notice$errorCode';
+        draft._failed[request.id] = (text: request.text, detail: detail,
+            answerMissing: code == 'remote_text_only' || code == 'remote_provider_unavailable');
+        if (draft._failed.length > 20) draft._failed.remove(draft._failed.keys.first);
       }
-      draft._notice = (definite ? notice : null) ?? (draft.queued
-          ? '暂时无法确认排队进度，请稍后查看'
-          : request.statusOnly || _remoteFollowups
-              ? '暂时无法确认送达，请查看会话记录或稍后查询状态'
-              : '可查看会话记录，或重试同一条');
+      draft._notice = canRestore ? null : draft.queued && code == 'invalid_followup'
+          ? MobileCopy.queueUnsupported.zh.replaceAll('{0}', errorCode)
+          : draft.queued
+              ? MobileCopy.queueUnconfirmed.zh.replaceAll('{0}', errorCode)
+          : '${notice == null ? MobileCopy.deliveryNotConfirmed.zh : '$notice。'}'
+            '${MobileCopy.checkOriginalOrStatus.zh.replaceAll('{0}', errorCode)}';
+      if (!canRestore) {
+        unawaited(_saveFollowupDrafts().catchError((Object _) {}));
+      }
       _applyFollowupSecurityError(api, error);
     } finally {
       if (current()) {
@@ -488,7 +497,7 @@ extension MonitorFollowups on Monitor {
         if (draft._pending == null) {
           unawaited(_saveFollowupDrafts().catchError((Object _) {
             if (current() && draft.hasDraft) {
-              draft._notice = '草稿仍可恢复，暂时无法保存到手机';
+              draft._notice = MobileCopy.recoverableDraftSaveFailed.zh;
               _followupChanged();
             }
           }));
@@ -528,7 +537,7 @@ extension MonitorFollowups on Monitor {
       draft._text = '';
       draft._notice = null;
     } catch (_) {
-      draft._notice = '无法结束等待，请重试';
+      draft._notice = MobileCopy.couldNotStopWaitingTryAgain.zh;
     } finally {
       draft._discarding = false;
       if (!_disposed) _followupChanged();
@@ -537,7 +546,12 @@ extension MonitorFollowups on Monitor {
 
   void _applyFollowupSecurityError(MonitorApi api, Object error) {
     if (_disposed || api != _api) return;
-    if (error is PinnedIdentityMismatch ||
+    if (error is ApiError && (error.code == 'access_revoked' ||
+        error.code == 'followup_not_authorized' || error.code == 'followup_state_changed')) {
+      _followupMetadataRoute = null;
+      _followupChanged();
+      unawaited(sync(immediate: true));
+    } else if (error is PinnedIdentityMismatch ||
         error is ApiError && error.status == 401) {
       _failure(error);
       _followupChanged();
@@ -577,6 +591,17 @@ extension MonitorFollowups on Monitor {
           final id = value['requestId'], message = value['text'];
           final draft =
               _followupDrafts.putIfAbsent(item.key, FollowupDraft.new);
+          final failures = value['failed'];
+          if (failures is Json) {
+            for (final failure in failures.entries.take(20)) {
+              final row = failure.value;
+              if (!_followupId.hasMatch(failure.key) || row is! Json) continue;
+              final text = row['text'], detail = row['detail'];
+              if (text is String && FollowupDraft.validText(text) && detail is String && detail.length <= 512) {
+                draft._failed[failure.key] = (text: text, detail: detail, answerMissing: row['answerMissing'] == true);
+              }
+            }
+          }
           final accepted = value['accepted'];
           if (accepted is Json) {
             draft._accepted.addEntries(accepted.entries
@@ -608,14 +633,10 @@ extension MonitorFollowups on Monitor {
             text: message,
             queuedSubmissionId:
                 submission is String && submission.isNotEmpty ? submission : null,
-            statusOnly: value['statusOnly'] == true,
           );
           draft._text = '';
-          if (!draft.queued) {
-            draft._notice = draft.needsStatus
-                ? '暂时无法确认送达，请查看会话记录或稍后查询状态'
-                : '可查看会话记录，或重试同一条';
-          }
+          final notice = value['pendingNotice'];
+          if (notice is String && notice.length <= 512) draft._notice = notice;
         }
       }
       _followupDraftsLoaded = true;
@@ -633,12 +654,18 @@ extension MonitorFollowups on Monitor {
       final draft = entry.value;
       final request = draft._discarding ? null : draft._pending;
       final saved = <String, dynamic>{
+        if (draft._failed.isNotEmpty)
+          'failed': {
+            for (final failure in draft._failed.entries)
+              failure.key: {'text': failure.value.text, 'detail': failure.value.detail,
+                'answerMissing': failure.value.answerMissing},
+          },
         if (draft._accepted.isNotEmpty)
           'accepted': Map<String, String>.of(draft._accepted),
         if (request != null) ...{
           'requestId': request.id,
           'text': request.text,
-          if (request.statusOnly) 'statusOnly': true,
+          if (draft._notice != null) 'pendingNotice': draft._notice,
           if (request.queuedSubmissionId case final submission?)
             'queuedSubmissionId': submission,
         } else if (draft._recoverableText case final text?) ...{
@@ -663,29 +690,81 @@ extension MonitorFollowups on Monitor {
   }
 }
 
+// Older installations store these app-authored messages alongside the draft.
+String _displayFollowupNotice(String stored) {
+  final suffix = RegExp(r'（([a-z0-9_]{1,64})）$').firstMatch(stored);
+  final text = suffix == null ? stored : stored.substring(0, suffix.start);
+  final code = suffix == null ? '' : MobileCopy.activeLocale.languageCode == 'en'
+      ? ' (${suffix[1]})' : suffix[0]!;
+  for (final message in const [MobileCopy.queueUnsupported, MobileCopy.queueUnconfirmed]) {
+    if (text == message.zh.replaceAll('{0}', '')) return message.format([code]);
+  }
+  final instruction = MobileCopy.checkOriginalOrStatus;
+  final ending = instruction.zh.replaceAll('{0}', '');
+  final combined = text.endsWith(ending);
+  final reason = combined ? text.substring(0, text.length - ending.length) : text;
+  for (final message in const [
+    MobileCopy.draftSaveFailed,
+    MobileCopy.queueStateSaveFailed,
+    MobileCopy.deliveryNotConfirmed,
+    MobileCopy.recoverableDraftSaveFailed,
+    MobileCopy.couldNotStopWaitingTryAgain,
+    MobileCopy.threadBusy,
+    MobileCopy.queueDesktopOwned,
+    MobileCopy.interactionDesktopOwned,
+    MobileCopy.interactionNotAuthorized,
+    MobileCopy.resumeOnDesktop,
+    MobileCopy.remoteSessionUnavailable,
+    MobileCopy.remoteProviderUnavailable,
+    MobileCopy.remoteTextOnly,
+    MobileCopy.sessionStateUnknown,
+    MobileCopy.handleDesktopConfirmation,
+    MobileCopy.workingDirectoryUnavailable,
+    MobileCopy.accessRevoked,
+    MobileCopy.followupNotAuthorized,
+    MobileCopy.followupUnavailable,
+    MobileCopy.followupStateChanged,
+    MobileCopy.followupConflict,
+    MobileCopy.enterCharacters,
+    MobileCopy.sessionNotShared,
+    MobileCopy.followupRequiresLan,
+    MobileCopy.renewPairingOnDesktop,
+  ]) {
+    if (reason == message.zh || reason == '${message.zh}。') {
+      return combined
+          ? '${message.current} ${instruction.format([code])}'
+          : '${message.current}$code';
+    }
+  }
+  return stored;
+}
+
 String? _followupRejection(Object error) => switch (error) {
-      ApiError(code: 'thread_busy') => '原会话仍在运行，完成后可重试',
-      ApiError(code: 'thread_desktop_owned') => '桌面仍占用原会话，暂时无法排队，请在电脑上发送',
-      ApiError(code: 'desktop_resume_required') => '请在电脑端继续或释放该会话，再发送追问',
+      ApiError(code: 'thread_busy') => MobileCopy.threadBusy.zh,
+      ApiError(code: 'thread_desktop_owned') => MobileCopy.queueDesktopOwned.zh,
+      ApiError(code: 'interaction_desktop_owned') => MobileCopy.interactionDesktopOwned.zh,
+      ApiError(code: 'interaction_not_authorized') => MobileCopy.interactionNotAuthorized.zh,
+      ApiError(code: 'desktop_resume_required') => MobileCopy.resumeOnDesktop.zh,
       ApiError(code: 'remote_session_unavailable' || 'remote_protocol_unavailable') =>
-        '电脑上的 Codex 暂不支持这条远程纯文字追问。请更新 Codex，或在电脑上继续。',
+        MobileCopy.remoteSessionUnavailable.zh,
       ApiError(code: 'remote_provider_unavailable') =>
-        '电脑上的 Codex 未能生成回答。请在电脑上检查模型连接、登录状态或额度后重试。',
+        MobileCopy.remoteProviderUnavailable.zh,
       ApiError(code: 'remote_text_only') =>
-        'Codex 没有给出纯文字回答。请换个问法，需要使用工具时可在电脑上继续。',
-      ApiError(code: 'thread_state_unknown') => '电脑尚未确认原会话已空闲',
-      ApiError(code: 'interaction_required') => '请先在电脑上处理原会话中的确认',
-      ApiError(code: 'cwd_unavailable') => '请在电脑上确认原会话的工作目录可用',
-      ApiError(code: 'followup_not_authorized') => '请在电脑上重新授权手机追问',
+        MobileCopy.remoteTextOnly.zh,
+      ApiError(code: 'thread_state_unknown') => MobileCopy.sessionStateUnknown.zh,
+      ApiError(code: 'interaction_required') => MobileCopy.handleDesktopConfirmation.zh,
+      ApiError(code: 'cwd_unavailable') => MobileCopy.workingDirectoryUnavailable.zh,
+      ApiError(code: 'access_revoked') => MobileCopy.accessRevoked.zh,
+      ApiError(code: 'followup_not_authorized') => MobileCopy.followupNotAuthorized.zh,
       ApiError(
         code: 'codex_unavailable' || 'source_unavailable' || 'indexing'
       ) =>
-        '电脑暂时无法处理追问，请稍后重试',
-      ApiError(code: 'followup_state_changed') => '会话状态已变化，请稍后重试',
-      ApiError(code: 'request_conflict') => '电脑上的请求与本条草稿不一致。请核对会话记录后再发送。',
-      ApiError(code: 'invalid_followup') => '请输入 1–2000 个字符',
-      ApiError(code: 'session_mismatch' || 'not_found') => '电脑上无法打开原会话',
-      ApiError(code: 'iroh_read_only') => '请连接电脑的局域网或 USB 后发送',
-      ApiError(status: 401) || PinnedIdentityMismatch() => '电脑授权已失效',
+        MobileCopy.followupUnavailable.zh,
+      ApiError(code: 'followup_state_changed') => MobileCopy.followupStateChanged.zh,
+      ApiError(code: 'request_conflict') => MobileCopy.followupConflict.zh,
+      ApiError(code: 'invalid_followup') => MobileCopy.enterCharacters.zh,
+      ApiError(code: 'session_mismatch' || 'not_found') => MobileCopy.sessionNotShared.zh,
+      ApiError(code: 'iroh_read_only') => MobileCopy.followupRequiresLan.zh,
+      ApiError(status: 401) || PinnedIdentityMismatch() => MobileCopy.renewPairingOnDesktop.zh,
       _ => null,
     };

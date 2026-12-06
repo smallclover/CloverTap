@@ -7,13 +7,14 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as pause } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import type { InteractionRequest } from './codex-interactions.ts';
 import { journalHeader, within } from './projects.ts';
 
 type ObjectValue = Record<string, unknown>;
-export type CodexFollowupIssue = 'interaction_required' | 'execution_failed' | 'outcome_unknown';
+export type CodexFollowupIssue = 'interaction_required' | 'background_interaction_required' | 'execution_failed' | 'outcome_unknown';
 type FollowupCode = 'unauthorized' | 'session_not_found' | 'session_mismatch' | 'session_busy' |
   'desktop_resume_required' | 'remote_protocol_unavailable' | 'remote_provider_unavailable' |
-  'remote_text_only' | 'codex_unavailable' | 'interaction_required' | 'outcome_unknown';
+  'remote_text_only' | 'codex_unavailable' | 'interaction_required' | 'outcome_unknown' | 'interaction_desktop_owned';
 export type RemoteExchange = { turnId: string; clientUserMessageId: string; text: string; answer: string };
 export type CodexFollowupInput = {
   threadId: string;
@@ -24,6 +25,14 @@ export type CodexFollowupInput = {
   lastTurnId?: string;
   clientUserMessageId?: string;
   allowQueue?: boolean;
+  nativeTask?: boolean;
+  interaction?: {
+    plan: boolean;
+    automatic?: boolean;
+    show: (turnId: string, request: InteractionRequest) => boolean;
+    resolved: (turnId?: string, requestId?: string | number) => void;
+  };
+  queueBehindTurn?: boolean;
   remote?: boolean;
   remoteContext?: ReadonlyArray<{ text: string; answer: string }>;
   persistRemoteExchange?: (exchange: RemoteExchange) => void;
@@ -43,7 +52,9 @@ const messages: Record<FollowupCode | CodexFollowupIssue, string> = {
   remote_provider_unavailable: 'Codex 模型或服务商暂时无法完成这次纯文字追问。',
   remote_text_only: 'Codex 没有给出纯文字回答。请换个问法，或在电脑上继续。',
   codex_unavailable: '电脑端 Codex 暂时无法安全续接这条会话。',
+  interaction_desktop_owned: 'Codex 桌面仍持有此会话。请在原窗口处理，或等会话空闲并关闭原会话后再发起手机互动。',
   interaction_required: 'Codex 请求了电脑端确认或输入，手机端已拒绝此次请求。',
+  background_interaction_required: '后台 Codex 请求了确认或输入，因没有可操作的客户端而关闭。请在电脑上的 Codex 原会话继续。',
   execution_failed: 'Codex 未能完成这次追问。',
   outcome_unknown: '电脑端连接中断，无法确认追问结果。请先查看会话。',
 };
@@ -213,12 +224,13 @@ async function verifyThread(value: unknown, id: string, cwd: string, sessions: s
   return { status: field(thread.status, 'type'), rollout };
 }
 
-async function latestTurn(server: AppServer, threadId: string, expected?: string, remote = false) {
+async function latestTurn(server: AppServer, threadId: string, expected?: string, remote = false, allowInProgress = false) {
   const result = record(await server.call('thread/turns/list', { threadId, limit: 1, sortDirection: 'desc', itemsView: 'notLoaded' }));
   if (remote && !Array.isArray(result?.data)) throw protocolUnavailable();
   const turn = Array.isArray(result?.data) ? record(result.data[0]) : undefined;
   const status = field(turn, 'status');
-  if (!validId(turn?.id) || !status || !terminal.has(status) || (expected && turn.id !== expected)) {
+  if (!validId(turn?.id) || !status || (!terminal.has(status) && !(allowInProgress && status === 'inProgress')) ||
+      (expected && turn.id !== expected)) {
     throw new CodexFollowupError('session_busy');
   }
   return { id: turn.id, status };
@@ -233,20 +245,36 @@ async function verifyNoPendingWork(server: AppServer, threadId: string, remote =
   if (field(goal.goal, 'status') === 'active') throw new CodexFollowupError('session_busy');
 }
 
-async function journalCompleted(rollout: string, offset: number, turnId: string) {
+async function* journalEvents(rollout: string, offset: number) {
   const input = createReadStream(rollout, { start: offset });
   const lines = createInterface({ input });
   try {
     for await (const line of lines) {
       let row: ObjectValue | undefined;
       try { row = record(JSON.parse(line)); } catch { continue; }
-      if (row?.type === 'event_msg' && field(row.payload, 'turn_id') === turnId &&
-          journalTerminal.has(field(row.payload, 'type') ?? '')) return true;
+      const event = record(row?.payload);
+      if (row?.type === 'event_msg' && event) yield event;
     }
-    return false;
   } finally {
     lines.close();
     input.destroy();
+  }
+}
+
+async function journalCompleted(rollout: string, offset: number, turnId: string) {
+  for await (const event of journalEvents(rollout, offset)) {
+    if (event.turn_id === turnId && journalTerminal.has(field(event, 'type') ?? '')) return true;
+  }
+  return false;
+}
+
+async function journalAdmission(rollout: string, offset: number, id: string, text: string) {
+  for await (const event of journalEvents(rollout, offset)) {
+    const item = record(event.item);
+    if (!validId(event.turn_id) || event.type !== 'item_completed' || item?.type !== 'UserMessage' ||
+        item.client_id !== id || !Array.isArray(item.content) || item.content.length !== 1) continue;
+    const message = record(item.content[0]);
+    if (message?.type === 'text' && message.text === text) return event.turn_id;
   }
 }
 
@@ -255,7 +283,11 @@ function rejectInteraction(server: AppServer, message: ObjectValue) {
   const method = message.method;
   if (typeof id !== 'string' && typeof id !== 'number') return false;
   const approval = method === 'item/commandExecution/requestApproval' || method === 'item/fileChange/requestApproval';
-  if (approval) server.send({ id, result: { decision: 'decline' } });
+  if (approval) {
+    const choices = record(message.params)?.availableDecisions;
+    const decision = Array.isArray(choices) && !choices.includes('decline') && choices.includes('cancel') ? 'cancel' : 'decline';
+    server.send({ id, result: { decision } });
+  }
   else if (method === 'execCommandApproval' || method === 'applyPatchApproval') {
     server.send({ id, result: { decision: { denied: { rejection: 'This client cannot approve Codex requests.' } } } });
   }
@@ -354,7 +386,34 @@ async function sampleFork(app: AppServer, input: CodexFollowupInput, cwd: string
   return answer;
 }
 
-export async function followUpCodexThread(input: CodexFollowupInput): Promise<CodexFollowupResult> {
+async function interactiveCommandReady(app: AppServer, cwd: string) {
+  const systemRoot = process.env.SystemRoot;
+  if (process.platform !== 'win32' || !systemRoot || !path.isAbsolute(systemRoot)) return false;
+  const marker = 'CLOVERTAP_COMMAND_READY';
+  const command = path.join(systemRoot, 'System32', 'cmd.exe');
+  try {
+    const check = record(await app.call('command/exec', {
+      command: [command, '/d', '/c', 'echo', marker], cwd, timeoutMs: 3_000,
+      sandboxPolicy: { type: 'readOnly', networkAccess: false },
+    }, 7_000));
+    return check?.exitCode === 0 && field(check, 'stdout')?.trim() === marker;
+  } catch {
+    return false;
+  }
+}
+
+async function openWindowsCodexThread(threadId: string) {
+  const systemRoot = process.env.SystemRoot;
+  if (!systemRoot || !path.isAbsolute(systemRoot)) return false;
+  const powershell = path.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  // The Windows Store runtime requires the desktop package identity for some local tools.
+  // Open the existing thread so its native desktop owner can consume our shared queue.
+  return runFile(powershell, ['-NoProfile', '-NonInteractive', '-Command',
+    "Start-Process -ErrorAction Stop -FilePath 'codex://threads/" + threadId + "' -WindowStyle Hidden"],
+  { cwd: systemRoot, windowsHide: true, timeout: 5_000 }).then(() => true, () => false);
+}
+
+export async function followUpCodexThread(input: CodexFollowupInput, offerDesktop = true): Promise<CodexFollowupResult> {
   const { threadId, text } = input;
   if (!validId(threadId) || typeof text !== 'string' || !text.trim()) throw new CodexFollowupError('session_mismatch');
   const [cwd, home] = await Promise.all([canonical(input.cwd), canonical(input.home ?? process.env.CODEX_HOME ?? path.join(homedir(), '.codex'))]);
@@ -366,14 +425,19 @@ export async function followUpCodexThread(input: CodexFollowupInput): Promise<Co
   const owner = `${home.toLowerCase()}\0${threadId.toLowerCase()}`;
   if (owned.has(owner)) throw new CodexFollowupError('session_busy');
   owned.add(owner);
+  const automatic = input.interaction?.automatic === true;
   let server: AppServer | undefined;
   let handled = false;
   let submitted = false;
   try {
-    const executable = await codexExecutable(cwd);
+    const configuredInteractive = input.interaction && process.env.CLOVERTAP_INTERACTIVE_CODEX_EXECUTABLE;
+    const executable = configuredInteractive ? await verifiedExecutable(configuredInteractive) : await codexExecutable(cwd);
     if (!executable) throw input.remote ? protocolUnavailable() : unavailable();
     server = new AppServer(executable, cwd, home, input.remote === true);
     const app = server;
+    const fileChanges = new Map<string, unknown>();
+    const deferredInteractions: Array<{ turnId: string; request: InteractionRequest }> = [];
+    let canApprove = false;
     const clientUserMessageId = validId(input.clientUserMessageId) ? input.clientUserMessageId : randomUUID();
     const finished = new Set<string>();
     const issues = new Map<string, Set<CodexFollowupIssue>>();
@@ -422,16 +486,42 @@ export async function followUpCodexThread(input: CodexFollowupInput): Promise<Co
       const params = record(message.params);
       if (typeof message.id === 'string' || typeof message.id === 'number') {
         const turnId = field(params, 'turnId') ?? activeTurnId;
-        if (params?.threadId === threadId && validId(turnId) && submitted) rememberIssue(turnId, 'interaction_required');
+        if (params?.threadId === threadId && validId(turnId) && submitted) {
+          if (input.interaction && validId(params.turnId) && params.turnId === turnId) {
+            const request: InteractionRequest = { method: String(message.method), params, requestId: message.id,
+              canApprove, fileChanges: () => fileChanges.get(JSON.stringify([turnId, params.itemId])), reply: result => app.send({ id: message.id, result }), decline: () => { rejectInteraction(app, message); } };
+            if (!acceptedTurnId && deferredInteractions.length < 8) {
+              deferredInteractions.push({ turnId, request });
+              return;
+            }
+            if (acceptedTurnId === turnId && input.interaction.show(turnId, request)) return;
+          }
+          rememberIssue(turnId, input.nativeTask ? 'background_interaction_required' : 'interaction_required');
+        }
         try { rejectInteraction(app, message); } catch { /* disconnect is observed by the lifecycle */ }
         return;
       }
       if (params?.threadId !== threadId) return;
+      if (message.method === 'serverRequest/resolved') {
+        const id = params.requestId;
+        if (typeof id === 'string' || typeof id === 'number') {
+          const index = deferredInteractions.findIndex(({ request }) => request.requestId === id);
+          if (index >= 0) deferredInteractions.splice(index, 1);
+          input.interaction?.resolved(undefined, id);
+        }
+      }
       if (message.method === 'thread/status/changed') active = field(params.status, 'type') === 'active';
       if (message.method === 'error' && params.willRetry === false && validId(params.turnId)) {
         rememberIssue(params.turnId, 'execution_failed');
       }
       const item = record(params.item);
+      if (input.interaction && validId(params.turnId)) {
+        if (message.method === 'item/started' && item?.type === 'fileChange' && validId(item.id)) {
+          fileChanges.set(JSON.stringify([params.turnId, item.id]), item.changes);
+        } else if (message.method === 'item/fileChange/patchUpdated' && validId(params.itemId)) {
+          fileChanges.set(JSON.stringify([params.turnId, params.itemId]), params.changes);
+        }
+      }
       if ((message.method === 'item/started' || message.method === 'item/completed') && item?.type === 'userMessage' &&
           item.clientId === clientUserMessageId && validId(params.turnId)) observedTurnId = params.turnId;
       const turn = record(params.turn);
@@ -444,6 +534,8 @@ export async function followUpCodexThread(input: CodexFollowupInput): Promise<Co
         if (turn.id === activeTurnId) activeTurnId = undefined;
         if (turn.status === 'failed') rememberIssue(turn.id, 'execution_failed');
         finished.add(turn.id);
+        input.interaction?.resolved(turn.id);
+        if (input.interaction) fileChanges.clear();
       }
       settle();
     };
@@ -458,7 +550,7 @@ export async function followUpCodexThread(input: CodexFollowupInput): Promise<Co
     const stored = await verifyThread(read?.thread, threadId, cwd, sessions, expected);
     if (stored.status === 'active') throw new CodexFollowupError('session_busy');
     if (stored.status !== 'notLoaded') throw input.remote ? protocolUnavailable() : unavailable();
-    const { id: predecessor } = await latestTurn(app, threadId, input.lastTurnId, input.remote);
+    const { id: predecessor } = await latestTurn(app, threadId, input.lastTurnId, input.remote, input.queueBehindTurn);
     await verifyNoPendingWork(app, threadId, input.remote);
     let resume: ObjectValue | undefined;
     try {
@@ -485,11 +577,14 @@ export async function followUpCodexThread(input: CodexFollowupInput): Promise<Co
         if (error instanceof RpcError && providerError.test(error.message)) throw providerUnavailable();
         throw protocolUnavailable();
       }
+      if (error instanceof RpcError && writerBusy.test(error.message) && input.interaction && !automatic) {
+        throw new CodexFollowupError('interaction_desktop_owned');
+      }
       if (error instanceof RpcError && writerBusy.test(error.message) && input.allowQueue) {
         // App servers share this queue. The process that owns the thread can
         // start the queued message when eligible.
-        const { status } = await latestTurn(app, threadId, predecessor);
-        if (status !== 'completed') throw new CodexFollowupError('desktop_resume_required');
+        const { status } = await latestTurn(app, threadId, predecessor, false, input.queueBehindTurn);
+        if (status !== 'completed' && !input.queueBehindTurn) throw new CodexFollowupError('desktop_resume_required');
         await verifyNoPendingWork(app, threadId);
         return { queuedSubmissionId: await queueInput() };
       }
@@ -503,7 +598,16 @@ export async function followUpCodexThread(input: CodexFollowupInput): Promise<Co
     if (!runtimeCwd || !samePath(cwd, runtimeCwd) || record(resume?.thread)?.canAcceptDirectInput === false) {
       throw new CodexFollowupError('session_mismatch');
     }
-    if (loaded.status !== 'idle') throw new CodexFollowupError('session_busy');
+    if (input.queueBehindTurn || loaded.status !== 'idle') throw new CodexFollowupError('session_busy');
+    if (input.nativeTask && !input.interaction && offerDesktop && process.platform === 'win32' &&
+        path.dirname(executable).split(path.sep).some(segment => segment.toLowerCase() === 'windowsapps')) {
+      requireGrant(input);
+      await app.close();
+      owned.delete(owner);
+      handled = true;
+      if (await openWindowsCodexThread(threadId)) await pause(4_000);
+      return followUpCodexThread(input, false);
+    }
     if (!(await stat(path.join(home, 'thread-writer-locks', `${threadId}.lock`)).catch(() => undefined))?.isFile()) {
       throw input.remote ? protocolUnavailable() : unavailable();
     }
@@ -530,19 +634,47 @@ export async function followUpCodexThread(input: CodexFollowupInput): Promise<Co
 
     // turn/start is also allowed to steer. The native queue consumes its selected
     // message with idle-only admission, including when Core starts it automatically.
-    const queuedSubmissionId = await queueInput();
-    let turnId = observedTurnId;
-    if (!turnId) {
-      if (input.canStart && !input.canStart()) return await discardUnauthorized(queuedSubmissionId);
+    const queuedSubmissionId = input.interaction ? undefined : await queueInput();
+    const findAdmission = async () => observedTurnId ?? (input.nativeTask
+      ? await journalAdmission(loaded.rollout, offset, clientUserMessageId, text) : undefined);
+    let turnId = await findAdmission();
+    if (input.interaction) {
+      canApprove = await interactiveCommandReady(app, cwd);
+      requireGrant(input);
+      if (active) throw new CodexFollowupError('session_busy');
+      const model = field(resume, 'model');
+      const savedMode = record(resume?.collaborationMode);
+      const savedSettings = record(savedMode?.settings);
+      const savedModel = field(savedSettings, 'model');
+      const plan = input.interaction.plan || (automatic && savedMode?.mode === 'plan' && !!savedModel);
+      if (plan && !model && !automatic) throw unavailable();
+      submitted = true;
+      const result = record(await app.call('turn/start', { threadId, clientUserMessageId,
+        input: [{ type: 'text', text, text_elements: [] }],
+        ...(plan ? { collaborationMode: { mode: 'plan', settings: {
+          model: automatic ? savedModel : model,
+          reasoning_effort: (automatic ? savedSettings?.reasoning_effort : resume?.reasoningEffort) ?? null,
+          developer_instructions: null,
+        } } } : {}),
+      }));
+      turnId = field(result?.turn, 'id') ?? await findAdmission();
+    }
+    if (!turnId && queuedSubmissionId) {
+      if (input.canStart && !input.canStart()) {
+        turnId = await findAdmission();
+        if (!turnId) return await discardUnauthorized(queuedSubmissionId);
+      }
+    }
+    if (!turnId && queuedSubmissionId) {
       try {
         const started = record(await app.call('thread/queue/start', { threadId, queuedSubmissionId }));
         turnId = field(started?.turn, 'id');
       } catch (error) {
         if (!(error instanceof RpcError)) throw error;
-        turnId = observedTurnId;
+        turnId = await findAdmission();
         if (!turnId) {
           const removed = record(await app.call('thread/queue/delete', { threadId, queuedSubmissionId }));
-          if (removed?.deleted === true && !observedTurnId) {
+          if (removed?.deleted === true && !(await findAdmission())) {
             submitted = false;
             throw /active or pending/i.test(error.message) ? new CodexFollowupError('session_busy') : unavailable();
           }
@@ -552,13 +684,20 @@ export async function followUpCodexThread(input: CodexFollowupInput): Promise<Co
           // Auto admission may delete the row before its first item is emitted.
           const ready = new Promise<void>(resolve => { settle = () => { if (observedTurnId) resolve(); }; });
           await Promise.race([ready, app.closed, pause(3_000, undefined, { ref: false })]);
-          turnId = observedTurnId;
+          turnId = await findAdmission();
         }
       }
     }
+    if (!turnId) turnId = await findAdmission();
     if (!validId(turnId) || turnId === predecessor) throw unknownOutcome();
     const startedId = turnId;
     acceptedTurnId = startedId;
+    for (const entry of deferredInteractions.splice(0)) {
+      if (entry.turnId !== startedId || !input.interaction?.show(startedId, entry.request)) {
+        try { entry.request.decline(); } catch { /* Native transport closed. */ }
+        if (entry.turnId === startedId) rememberIssue(startedId, 'background_interaction_required');
+      }
+    }
     const completed = new Promise<void>(resolve => {
       settle = () => { if (finished.has(startedId)) resolve(); };
       settle();
@@ -566,7 +705,16 @@ export async function followUpCodexThread(input: CodexFollowupInput): Promise<Co
     const lifecycle = async () => {
       try {
         for (const code of issues.get(startedId) ?? []) publish(startedId, code);
-        await Promise.race([completed, app.closed]);
+        if (input.nativeTask) {
+          let disconnected = false;
+          void app.closed.then(() => { disconnected = true; });
+          while (!disconnected && !finished.has(startedId)) {
+            if (await journalCompleted(loaded.rollout, offset, startedId)) return;
+            await Promise.race([completed, app.closed, pause(1_000)]);
+          }
+        } else {
+          await Promise.race([completed, app.closed]);
+        }
         // Confirm the native journal contains the final state before disconnecting.
         for (let attempt = 0; attempt < 20; attempt++) {
           if (await journalCompleted(loaded.rollout, offset, startedId)) return;
@@ -575,7 +723,7 @@ export async function followUpCodexThread(input: CodexFollowupInput): Promise<Co
         }
         rememberIssue(startedId, 'outcome_unknown');
       } catch { rememberIssue(startedId, 'outcome_unknown'); }
-      finally { await app.close(); owned.delete(owner); }
+      finally { input.interaction?.resolved(startedId); await app.close(); owned.delete(owner); }
     };
     handled = true;
     void lifecycle();

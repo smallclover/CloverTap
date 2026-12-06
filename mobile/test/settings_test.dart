@@ -1,3 +1,4 @@
+import 'chinese_test_app.dart';
 import 'dart:convert';
 
 import 'package:agent_monitor/devices.dart';
@@ -8,7 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'device_book_test.dart' show FakeApi, FakeHost, a, invite;
+import 'device_book_test.dart' show FakeApi, FakeHost, fixturePairingBody, a, invite;
 
 void main() {
   testWidgets(
@@ -29,6 +30,8 @@ void main() {
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     Finder headerIcon(String color) => find.image(
         AssetImage('assets/icons/$color.png', package: 'clovertap_about'));
+    tester.binding.platformDispatcher.localesTestValue = const [Locale('zh', 'CN')];
+    addTearDown(tester.binding.platformDispatcher.clearLocalesTestValue);
     await tester.pumpWidget(const CloverTapApp());
     await tester.pumpAndSettle();
     expect(headerIcon('white'), findsOneWidget);
@@ -82,6 +85,8 @@ void main() {
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
+    tester.binding.platformDispatcher.localesTestValue = const [Locale('zh', 'CN')];
+    addTearDown(tester.binding.platformDispatcher.clearLocalesTestValue);
     await tester.pumpWidget(const CloverTapApp());
     await tester.pumpAndSettle();
     final book = tester.widget<MonitorHome>(find.byType(MonitorHome)).book;
@@ -128,12 +133,12 @@ void main() {
       (tester) async {
     FlutterSecureStorage.setMockInitialValues({});
     final host = FakeHost('工作电脑');
-    final book = DeviceBook(buildApi: (pair) => FakeApi(pair, host))
+    final book = DeviceBook(pairingBody: fixturePairingBody, buildApi: (pair) => FakeApi(pair, host))
       ..foreground(false);
     addTearDown(book.dispose);
     await book.restore();
-    await (await book.pair(invite(a, '192.0.2.10'))).sync();
-    await tester.pumpWidget(MaterialApp(
+    await (await book.pair(invite(a, '192.168.31.161'))).sync();
+    await tester.pumpWidget(ChineseTestApp(
       theme: cloverThemeData(book.theme)
           .copyWith(platform: TargetPlatform.windows),
       home: MonitorHome(book: book),

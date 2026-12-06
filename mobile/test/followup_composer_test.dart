@@ -1,3 +1,5 @@
+import 'package:agent_monitor/mobile_copy.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -11,7 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'device_book_test.dart' show FakeApi, FakeHost, a, credential, invite;
+import 'device_book_test.dart' show FakeApi, FakeHost, fixturePairingBody, fixtureAccessPolicy, fixtureDeviceId, a, invite;
 
 const _prompt = '  请对比两张图 🍀  ';
 const _route = '/v2/sessions/codex/same-project/same-thread';
@@ -25,15 +27,22 @@ class _Host extends FakeHost {
   Json? capabilities = {'history': true, 'followup': true};
   bool codex = true;
   var path = AccessPath.lan;
+  var permission = 'readWrite';
   var status = 'completed';
   String? followupIssue;
   bool echo = false;
   int olderTurns = 0;
+  int revisionOffset = 0;
+  bool nativeReply = true;
+  bool repeatNativeEcho = false;
   bool oldSameText = false;
   final correlated = <({String id, String text})>[];
   final requests = <({String id, String text})>[];
   final queueChecks = <bool>[];
-  final codes = <String>[];
+  final taskModes = <bool>[];
+  final interactionModes = <String?>[];
+  final pendingInteractions = <Json>[];
+  final submittedInteractions = <Json>[];
   Future<Json> Function(String)? receive;
 
   Json get tool => {
@@ -45,6 +54,10 @@ class _Host extends FakeHost {
   @override
   Json get device => {
         ...super.device,
+        'accessPolicy': fixtureAccessPolicy(
+          channel: path == AccessPath.lan ? 'lan' : 'remote',
+          permission: permission,
+        ),
         'tools': [tool]
       };
 
@@ -60,7 +73,7 @@ class _Host extends FakeHost {
 
   Json detail() => {
         'epoch': 'followup-test',
-        'revision': correlated.length + (echo ? 2 : 1),
+        'revision': revisionOffset + correlated.length + (echo ? 2 : 1),
         'reset': true,
         'hasEarlier': false,
         'turns': [
@@ -97,8 +110,15 @@ class _Host extends FakeHost {
               'status': status,
               if (followupIssue != null) 'followupIssue': followupIssue,
               'messages': [
-                {'id': 'request', 'role': 'user', 'text': requests.last.text},
-                {'id': 'response', 'role': 'assistant', 'text': '这是电脑同步的回复'},
+                {'id': 'request', 'role': 'user', 'text': requests.last.text,
+                  'clientUserMessageId': _clientId(requests.last.id)},
+                if (repeatNativeEcho)
+                  {'id': 'duplicate-request', 'role': 'user', 'text': requests.last.text,
+                    'clientUserMessageId': _clientId(requests.last.id)},
+                if (nativeReply)
+                  {'id': 'response', 'role': 'assistant', 'text': '这是电脑同步的回复'}
+                else
+                  {'id': 'progress', 'role': 'assistant', 'phase': 'commentary', 'text': '正在整理本轮结果'},
               ],
             },
         ],
@@ -120,7 +140,7 @@ Json _queued(String id) => {
 // The gateway formats the digest as UUIDv8 by editing the hex nibbles.
 String _clientId(String id) {
   String digest(String value) => sha256.convert(utf8.encode(value)).toString();
-  final hex = digest(jsonEncode([digest(credential), 'same-project', 'same-thread', id]));
+  final hex = digest(jsonEncode([fixtureDeviceId, 'same-project', 'same-thread', id]));
   final variant = ((int.parse(hex[16], radix: 16) & 3) | 8).toRadixString(16);
   return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-8${hex.substring(13, 16)}-'
       '$variant${hex.substring(17, 20)}-${hex.substring(20, 32)}';
@@ -156,20 +176,22 @@ class _Api extends FakeApi {
     Json? body,
     bool authorized = true,
   }) async {
-    if (path == '/v2/device/authorize-followup') {
-      expect(authorized, isTrue);
-      final code = body!['code'] as String;
-      fixture.codes.add(code);
-      if (code != '012345') {
-        throw const ApiError(403, 'invalid_or_expired_followup_code');
-      }
-      fixture.capabilities = {'history': true, 'followup': true};
-      return {'authorized': true, 'device': fixture.device};
+    if (path.endsWith('/interactions')) {
+      if (query?['id'] != null) return {'status': 'resolved'};
+      return {'pending': fixture.pendingInteractions};
     }
     if (path.endsWith('/same-thread') && !fixture.offline && !fixture.revoked) {
       return fixture.detail();
     }
     return super.fetch(path, query: query, body: body, authorized: authorized);
+  }
+
+  @override
+  Future<Json> answerCodexInteraction(String path, Json answer) async {
+    expectSync(path, _route);
+    fixture.submittedInteractions.add(answer);
+    fixture.pendingInteractions.clear();
+    return {'status': 'submitted'};
   }
 
   @override
@@ -179,6 +201,8 @@ class _Api extends FakeApi {
     String text, {
     bool checkQueue = false,
     bool safeMode = false,
+    bool taskMode = false,
+    String? interactionMode,
   }) async {
     expectSync(path, _route);
     expectSync(
@@ -188,6 +212,8 @@ class _Api extends FakeApi {
     );
     fixture.requests.add((id: requestId, text: text));
     fixture.queueChecks.add(checkQueue);
+    fixture.taskModes.add(taskMode);
+    fixture.interactionModes.add(interactionMode);
     final receive = fixture.receive;
     return receive == null ? _accepted(requestId) : await receive(requestId);
   }
@@ -197,13 +223,16 @@ Future<(DeviceBook, Monitor, Session)> _start(
   WidgetTester tester,
   _Host host, {
   bool restore = false,
+  double width = 320,
+  Locale locale = const Locale('zh', 'CN'),
+  CloverTheme theme = CloverTheme.moe,
 }) async {
   tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = const Size(320, 700);
+  tester.view.physicalSize = Size(width, 740);
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(tester.view.resetPhysicalSize);
   if (!restore) FlutterSecureStorage.setMockInitialValues({});
-  final book = DeviceBook(
+  final book = DeviceBook(pairingBody: fixturePairingBody,
     storage: _storage,
     buildApi: (pair) => _Api(pair, host),
     cache: SessionCache(
@@ -212,25 +241,30 @@ Future<(DeviceBook, Monitor, Session)> _start(
   )..foreground(false);
   await book.restore();
   final monitor =
-      restore ? book.device(a)! : await book.pair(invite(a, '192.0.2.10'));
+      restore ? book.device(a)! : await book.pair(invite(a, '192.168.31.161'));
   await monitor.sync();
   final session = monitor.sessions.single;
   monitor.select(session);
+  MobileCopy.activeLocale = locale;
+  addTearDown(() => MobileCopy.activeLocale = const Locale('zh', 'CN'));
   await tester.pumpWidget(MaterialApp(
-    theme: cloverThemeData(CloverTheme.moe),
+    locale: locale,
+    supportedLocales: const [Locale('zh', 'CN'), Locale('en'), Locale('ja')],
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
+    theme: cloverThemeData(theme),
     home: SessionDetail(book: book, monitor: monitor, session: session),
   ));
   await tester.pumpAndSettle();
   return (book, monitor, session);
 }
 
-final _field = find.byType(TextField);
+final _field = find.byType(TextField, skipOffstage: false);
 Finder _filledButton(String label) => find.ancestor(
   of: find.text(label),
   matching: find.byWidgetPredicate((widget) => widget is FilledButton),
 );
 final _send = _filledButton('发送');
-final _retry = _filledButton('重试同一条');
+final _retry = _filledButton('查看状态');
 final _checkQueue = _filledButton('查看状态');
 final _restoreDraft = _filledButton('恢复草稿');
 final _expandComposer = find.byKey(const ValueKey('expand-followup'));
@@ -255,20 +289,21 @@ void main() {
     await tester.enterText(_field, _prompt);
     await tester.pump();
     await tester.tap(_send);
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
     expect(host.requests.single.text, _prompt);
     expect(_outgoing(host.requests.single.id), findsOneWidget);
     expect(_draft(tester), isEmpty);
     expect(find.text('正在发送'), findsOneWidget);
     expect(find.text('电脑已接收'), findsNothing);
     expect(find.byKey(const ValueKey('$_serverTurn/request')), findsNothing);
-    expect(_enabled(tester, _send), isFalse);
+    expect(_send, findsNothing);
 
-    reply.complete(_accepted(host.requests.single.id));
+    final request = host.requests.single;
+    reply.complete({..._accepted(request.id), 'clientUserMessageId': _clientId(request.id)});
     await tester.pumpAndSettle();
     expect(_draft(tester), isEmpty);
     expect(find.text('电脑已接收'), findsOneWidget);
-    expect(_outgoing(host.requests.single.id), findsNothing);
+    expect(_outgoing(host.requests.single.id), findsOneWidget);
     expect(find.byKey(const ValueKey('$_serverTurn/request')), findsNothing);
 
     host
@@ -279,7 +314,8 @@ void main() {
     expect(find.byKey(const ValueKey('$_serverTurn/request')), findsOneWidget);
     expect(find.text('这是电脑同步的回复'), findsOneWidget);
     expect(find.text(FollowupIssue.interactionRequired.label), findsOneWidget);
-    expect(find.text('电脑已接收'), findsOneWidget);
+    expect(_outgoing(request.id), findsNothing);
+    expect(find.text('电脑已接收'), findsNothing);
     expect(host.requests, hasLength(1));
   });
 
@@ -331,7 +367,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(_outgoing(first.id), findsNothing);
     expect(find.byKey(const ValueKey('old-turn/correlated-0')), findsOneWidget);
-    expect(find.text('电脑已接收'), findsOneWidget);
+    expect(find.text('电脑已接收'), findsNothing);
 
     final secondHttp = Completer<Json>();
     host.receive = (_) => secondHttp.future;
@@ -403,7 +439,7 @@ void main() {
     await tester.pumpAndSettle();
     final sent = host.requests.single;
     expect(_outgoing(sent.id), findsOneWidget);
-    expect(find.text('电脑已接收，等待同步'), findsOneWidget);
+    expect(find.text('电脑已接收'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     book.dispose();
 
@@ -466,7 +502,7 @@ void main() {
     expect(find.byKey(const ValueKey('$_serverTurn/request')), findsNothing);
     expect(
       (await _storage.readAll()).values.any((value) => value.contains(first.id)),
-      isFalse,
+      isTrue,
     );
     host.echo = true;
     await monitor.sync();
@@ -490,11 +526,11 @@ void main() {
     host.receive = (_) async => throw const ApiError(400, 'invalid_followup');
     await tester.tap(_checkQueue);
     await tester.pumpAndSettle();
-    expect(find.text('电脑暂不支持查看排队状态'), findsOneWidget);
+    expect(find.textContaining('暂不支持查看排队状态'), findsOneWidget);
     await tester.tap(end);
     await tester.pumpAndSettle();
     expect(find.textContaining('仍可能执行'), findsOneWidget);
-    expect(find.widgetWithText(SelectableText, _prompt), findsOneWidget);
+    expect(find.descendant(of: find.byType(AlertDialog), matching: find.widgetWithText(SelectableText, _prompt)), findsOneWidget);
     await tester.tap(find.widgetWithText(TextButton, '继续等待'));
     await tester.pumpAndSettle();
     expect(find.text('已排队，等待执行'), findsOneWidget);
@@ -557,7 +593,7 @@ void main() {
   });
 
   testWidgets(
-      'an interrupted send survives restart and replays the same ID and exact text',
+      'an interrupted send survives restart and checks the same ID and exact text',
       (tester) async {
     final host = _Host();
     final (book, _, _) = await _start(tester, host);
@@ -591,12 +627,10 @@ void main() {
     await tester.tap(_retry);
     await tester.pumpAndSettle();
     expect(host.requests, [first, first]);
+    expect(host.queueChecks, [false, true]);
     expect(_draft(tester), isEmpty);
-    expect(
-        (await _storage.readAll())
-            .values
-            .any((value) => value.contains(first.id)),
-        isFalse);
+    expect(find.text('电脑已接收'), findsOneWidget);
+    expect(_outgoing(first.id), findsOneWidget);
   });
 
   testWidgets(
@@ -629,26 +663,21 @@ void main() {
   });
 
   testWidgets(
-      'short-code authorization unlocks a paired phone and rejections keep the draft',
+      'permission updates from the computer and rejections keep the draft',
       (tester) async {
     final host = _Host()
-      ..capabilities = {'history': true, 'followupPairing': true};
-    final (book, _, _) = await _start(tester, host);
+      ..permission = 'read'
+      ..capabilities = {'history': true};
+    final (book, monitor, _) = await _start(tester, host);
     addTearDown(book.dispose);
     expect(_field, findsNothing);
     expect(find.text('已有会话记录'), findsOneWidget);
-    await tester.tap(find.text('输入授权码'));
+    expect(find.textContaining('已配对手机'), findsOneWidget);
+    expect(find.text('输入授权码'), findsNothing);
+    host.permission = 'readWrite';
+    host.capabilities = {'history': true, 'followup': true};
+    await monitor.sync();
     await tester.pumpAndSettle();
-    await tester.enterText(_field, '012344');
-    await tester.pump();
-    await tester.tap(find.widgetWithText(FilledButton, '授权'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('有误或已过期'), findsOneWidget);
-    await tester.enterText(_field, '012345');
-    await tester.pump();
-    await tester.tap(find.widgetWithText(FilledButton, '授权'));
-    await tester.pumpAndSettle();
-    expect(host.codes, ['012344', '012345']);
 
     host.receive = (_) async => throw const ApiError(409, 'thread_busy');
     await tester.enterText(_field, _prompt);
@@ -686,6 +715,7 @@ void main() {
     expect(find.text('已有会话记录'), findsOneWidget);
 
     host.path = AccessPath.remoteDirect;
+    host.permission = 'read';
     host.status = 'completed';
     host.capabilities = {'history': true};
     await monitor.sync();
@@ -725,14 +755,44 @@ void main() {
     expect(find.text('电脑已接收'), findsOneWidget);
   });
 
-  testWidgets('read-only remote pairing points to a computer-generated code',
+  testWidgets('rescanning with a rotated bearer keeps the pending receipt ID',
+      (tester) async {
+    final host = _Host();
+    final (book, monitor, session) = await _start(tester, host);
+    addTearDown(book.dispose);
+    await tester.enterText(_field, _prompt);
+    host.receive = (_) async => throw const SocketException('response lost');
+    await tester.pumpAndSettle();
+    await tester.tap(_send);
+    await tester.pumpAndSettle();
+    final id = host.requests.single.id;
+
+    host.token = 'z' * 43;
+    expect(await book.pair(invite(a, '192.168.31.161')), same(monitor));
+    await monitor.sync();
+    await tester.pumpAndSettle();
+    expect(monitor.followupDraft(session).submittedId, id);
+
+    host.receive = (requestId) async => {
+      ..._accepted(requestId),
+      'clientUserMessageId': _clientId(requestId),
+    };
+    await tester.tap(_checkQueue);
+    await tester.pumpAndSettle();
+    expect(host.requests.map((request) => request.id), [id, id]);
+    expect(host.queueChecks, [false, true]);
+    expect(monitor.followupDraft(session).received, isTrue);
+  });
+
+  testWidgets('read-only remote follow-up points to desktop permissions',
       (tester) async {
     final host = _Host()
       ..path = AccessPath.remoteRelay
-      ..capabilities = {'history': true, 'remoteFollowupPairing': true};
+      ..permission = 'read'
+      ..capabilities = {'history': true};
     final (book, _, _) = await _start(tester, host);
     addTearDown(book.dispose);
-    expect(find.textContaining('「可追问」配对码'), findsOneWidget);
+    expect(find.textContaining('「已配对手机」'), findsOneWidget);
     expect(find.text('输入授权码'), findsNothing);
     expect(_send, findsNothing);
   });
@@ -839,10 +899,190 @@ void main() {
     await tester.tap(_restoreDraft);
     await tester.pumpAndSettle();
     expect(_draft(tester), _prompt);
-    expect(_outgoing(first.id), findsNothing);
+    expect(_outgoing(first.id), findsOneWidget);
+    expect(find.textContaining('检查模型连接'), findsOneWidget);
     expect(tester.widget<TextField>(_field).readOnly, isFalse);
     expect(_enabled(tester, _send), isTrue);
     expect(host.requests, [first, first, first]);
+  });
+
+  testWidgets('remote task mode sends a native queue request and checks without submitting again',
+      (tester) async {
+    final host = _Host()
+      ..path = AccessPath.remoteRelay
+      ..capabilities = {'history': true, 'followup': true, 'codexTaskFollowup': true}
+      ..receive = (id) async => _queued(id);
+    final (book, _, _) = await _start(tester, host);
+    addTearDown(book.dispose);
+    expect(find.text('Codex 任务'), findsNothing);
+    await tester.enterText(_field, _prompt);
+    await tester.pump();
+    await tester.tap(_send);
+    await tester.pumpAndSettle();
+    expect(host.taskModes, [true]);
+    expect(host.queueChecks, [false]);
+    expect(find.text('已排队，等待执行'), findsOneWidget);
+    await tester.tap(_checkQueue);
+    await tester.pumpAndSettle();
+    expect(host.requests, [host.requests.first, host.requests.first]);
+    expect(host.queueChecks, [false, true]);
+  });
+
+  testWidgets('an authorized phone starts interactive mode and replies to the pending question once',
+      (tester) async {
+    final host = _Host()
+      ..capabilities = {'history': true, 'followup': true, 'codexTaskFollowup': true,
+        'codexInteractive': true, 'codexAutomaticFollowup': true};
+    final (book, monitor, _) = await _start(tester, host);
+    addTearDown(book.dispose);
+    monitor.foreground(true);
+    await tester.pump();
+    expect(find.text('普通 Codex 任务 ▾'), findsNothing);
+    await tester.enterText(_field, 'Ask me a question');
+    await tester.pump();
+    await tester.tap(_send);
+    await tester.pumpAndSettle();
+    expect(host.interactionModes, ['auto']);
+    host.pendingInteractions.add({
+      'id': 'native-question', 'kind': 'questions', 'blocking': true, 'questions': [
+        {'id': 'alias', 'header': '昵称', 'text': '输入验收昵称', 'freeText': true, 'options': []},
+      ],
+    });
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('待你处理'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), 'Clover QA');
+    await tester.tap(find.text('提交答案'));
+    await tester.pumpAndSettle();
+    expect(host.submittedInteractions, [
+      {'id': 'native-question', 'answers': {'alias': 'Clover QA'}},
+    ]);
+    expect(find.text('待你处理'), findsNothing);
+    monitor.foreground(false);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  for (final (width, locale, theme) in [
+    (320.0, const Locale('en'), CloverTheme.minimal),
+    (390.0, const Locale('ja'), CloverTheme.moe),
+    (412.0, const Locale('zh', 'CN'), CloverTheme.minimal),
+  ]) {
+    testWidgets('multiline with keyboard at $width dp, ${locale.languageCode}, $theme', (tester) async {
+      final host = _Host()..olderTurns = 28;
+      final (book, _, _) = await _start(tester, host, width: width, locale: locale, theme: theme);
+      addTearDown(book.dispose);
+      final initial = tester.getSize(_field).height;
+      tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.enterText(_field, List.filled(10, 'A longer draft · 下書き · 草稿').join('\n'));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(_field).height, greaterThan(initial));
+      expect(tester.getRect(find.byKey(const ValueKey('send-followup'))).bottom, lessThan(460));
+      expect(tester.takeException(), isNull);
+      expect(host.requests, isEmpty);
+    });
+  }
+
+  testWidgets('the sent bubble advances by receipt and turn events while history stays put', (tester) async {
+    final host = _Host()
+      ..olderTurns = 22
+      ..capabilities = {'history': true, 'followup': true, 'codexTaskFollowup': true,
+        'codexInteractive': true, 'codexAutomaticFollowup': true};
+    final (book, monitor, _) = await _start(tester, host, width: 390);
+    addTearDown(book.dispose);
+    final response = Completer<Json>();
+    host.receive = (_) => response.future;
+    const prompt = 'Review the layout.\nKeep **these characters**.';
+    await tester.enterText(_field, prompt);
+    await tester.pump();
+    await tester.tap(_send);
+    await tester.pumpAndSettle();
+    final request = host.requests.single;
+    expect(_send, findsNothing);
+    expect(find.text('正在发送'), findsOneWidget);
+    expect(find.descendant(
+      of: _outgoing(request.id),
+      matching: find.widgetWithText(SelectableText, prompt),
+    ), findsOneWidget);
+    response.complete(_queued(request.id));
+    await tester.pumpAndSettle();
+    expect(find.text('已排队，等待执行'), findsOneWidget);
+    host.receive = (id) async => {..._accepted(id), 'clientUserMessageId': _clientId(id)};
+    await tester.tap(_checkQueue);
+    await tester.pumpAndSettle();
+    expect(find.text('电脑已接收'), findsOneWidget);
+    expect(find.descendant(of: _outgoing(request.id), matching: find.text('已完成')), findsNothing);
+    host
+      ..echo = true
+      ..status = 'running'
+      ..nativeReply = false
+      ..repeatNativeEcho = true;
+    await monitor.sync();
+    await tester.pumpAndSettle();
+    expect(_outgoing(request.id), findsNothing);
+    expect(find.descendant(
+      of: find.byKey(const ValueKey('$_serverTurn/request')),
+      matching: find.widgetWithText(SelectableText, prompt),
+    ), findsOneWidget);
+    expect(find.byKey(const ValueKey('$_serverTurn/duplicate-request')), findsNothing);
+    expect(find.text('电脑已接收'), findsNothing);
+    expect(find.text('正在整理本轮结果'), findsOneWidget);
+    final timeline = find.byType(ListView).last;
+    await tester.drag(timeline, const Offset(0, 620));
+    await tester.pumpAndSettle();
+    final position = tester.widget<ListView>(timeline).controller!.offset;
+    expect(position, greaterThan(0));
+
+    host
+      ..status = 'failed'
+      ..followupIssue = 'execution_failed'
+      ..nativeReply = true
+      ..revisionOffset += 1;
+    await monitor.sync();
+    await tester.pumpAndSettle();
+    expect(tester.widget<ListView>(timeline).controller!.offset, closeTo(position, 1));
+    expect(find.text('这是电脑同步的回复'), findsNothing);
+    expect(find.byKey(const ValueKey('followup-latest')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('followup-latest')));
+    await tester.pumpAndSettle();
+    expect(find.text('这是电脑同步的回复'), findsOneWidget);
+    expect(find.text('失败'), findsOneWidget);
+    expect(host.requests, [request, request]);
+    expect(host.queueChecks, [false, true]);
+    expect(host.interactionModes, ['auto', null]);
+  });
+
+  testWidgets('the connected path supplies the effective write permission', (tester) async {
+    final host = _Host()
+      ..permission = 'read'
+      ..capabilities = {'history': true, 'followup': true, 'codexTaskFollowup': true,
+        'codexInteractive': true, 'codexAutomaticFollowup': true};
+    final (book, monitor, session) = await _start(tester, host);
+    addTearDown(book.dispose);
+    expect(_send, findsNothing);
+    host
+      ..path = AccessPath.remoteRelay
+      ..permission = 'readWrite';
+    await monitor.sync();
+    await tester.pumpAndSettle();
+    await tester.enterText(_field, _prompt);
+    host.permission = 'read';
+    await monitor.sync();
+    await tester.pumpAndSettle();
+    expect(_enabled(tester, _send), isFalse);
+    host
+      ..path = AccessPath.lan
+      ..permission = 'readWrite';
+    await monitor.sync();
+    await tester.pumpAndSettle();
+    expect(_draft(tester), _prompt);
+    expect(_enabled(tester, _send), isTrue);
+    host.accessDenied = true;
+    await monitor.sync();
+    await tester.pumpAndSettle();
+    await monitor.submitFollowup(session);
+    expect(host.requests, isEmpty);
   });
 
   for (final codex in [true, false]) {

@@ -1,3 +1,4 @@
+import 'mobile_copy.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -54,9 +55,9 @@ class SessionFollows extends ChangeNotifier {
       _entries[address.key] ?? FollowEntry(address);
 
   String liveStatus(SessionAddress address) {
-    if (!_recent.containsKey(address.key)) return '等待首次同步';
+    if (!_recent.containsKey(address.key)) return MobileCopy.waitingForFirstSync.current;
     final recent = _recent[address.key];
-    if (recent == null) return '等待电脑同步';
+    if (recent == null) return MobileCopy.waitingForComputerSync.current;
     return recent.status.label;
   }
 

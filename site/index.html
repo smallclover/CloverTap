@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f6f7ef">
-  <meta name="description" content="三叶窗 CloverTap 是 Windows 到 Android 的开源会话查看工具。在电脑选择共享内容，在手机查看进度。">
+  <meta name="description" content="三叶窗 CloverTap 是 Windows 到 Android 的开源会话工具。在手机查看已共享的会话，获得授权后还可继续 Codex 原会话。">
   <title>三叶窗 CloverTap · 在手机上看电脑里的会话</title>
   <link rel="icon" type="image/png" href="./assets/xiaoye.png">
   <link rel="stylesheet" href="./style.css">
@@ -30,9 +30,9 @@
       <div class="hero-copy">
         <p class="eyebrow">WINDOWS <span aria-hidden="true">→</span><span class="sr-only"> 到 </span> ANDROID</p>
         <h1 id="intro-title">电脑上的会话，<br class="desktop-break">手机上接着看<span class="hero-period">。</span></h1>
-        <p class="hero-summary">三叶窗让安卓手机查看 Windows 电脑主动共享的 AI 会话和任务进度。想让角色陪你等消息，就用萌主题。只想看内容，随时切回极简。</p>
+        <p class="hero-summary">三叶窗让安卓手机查看 Windows 电脑主动共享的 AI 会话和任务进度。授权后还可以继续 Codex 原会话。界面提供萌主题和极简两种样式。</p>
         <div class="hero-actions">
-          <a class="button primary" href="https://github.com/smallclover/CloverTap/blob/main/docs/BUILD.md">查看构建指南</a>
+          <a class="button primary" href="https://github.com/smallclover/CloverTap/releases/download/v0.4.30/CloverTap-v0.4.30.apk">下载 Android APK</a>
           <a class="button secondary" href="#screens">看图鉴与卡片</a>
         </div>
       </div>
@@ -48,7 +48,7 @@
     <section class="screen-showcase frame" id="screens" aria-labelledby="screens-title">
       <div class="screen-heading">
         <h2 id="screens-title">萌主题里的图鉴与卡片</h2>
-        <p>Android 开发版实拍。设备和任务为演示数据。</p>
+        <p>早期 Android 开发版实拍。设备和任务为演示数据。</p>
       </div>
       <div class="screen-grid">
         <figure>
@@ -100,7 +100,7 @@
               <div class="device-text">
                 <span class="online">已连接</span>
                 <strong>示例电脑</strong>
-                <span class="device-system">Windows · 只读</span>
+                <span class="device-system">Windows · 远程只读</span>
               </div>
               <img class="device-portrait" src="./assets/preview/gpt-portrait.webp" alt="GPT 娘的白龙立绘" width="900" height="711" loading="lazy">
               <span class="device-icon" aria-hidden="true"></span>
@@ -111,27 +111,28 @@
               <span class="task-status">已完成</span>
             </div>
           </div>
-          <p class="preview-caption">示例卡片中的 GPT 娘由 <a href="https://www.pixiv.net/artworks/148186519">ZipZipPipe</a> 绘制。公开版随附原创几何图示。</p>
+          <p class="preview-caption">示例卡片中的 GPT 娘由 <a href="https://www.pixiv.net/artworks/148186519">ZipZipPipe</a> 绘制。按作者说明作署名和非商业展示。</p>
         </div>
       </div>
       <aside class="release-note frame" aria-labelledby="release-title">
-        <h3 id="release-title">0.4.29 开发预览</h3>
-        <p>Windows 和 Android 可在「设置 → 语言」分别选择简体中文、英语、日语，或跟随系统。手机扫码配对一次，在家优先连接局域网，外出自动尝试 Iroh。远程默认只读。电脑为指定手机开启远程读写后，可向已共享的 Codex 会话发消息，并在支持的互动轮次回答 Codex 的补充提问。</p>
+        <h3 id="release-title">0.4.30（41）</h3>
+        <p>Windows 和 Android 可在「设置 → 语言」分别选择简体中文、英语、日语，或跟随系统。手机扫码配对一次，在家优先连接局域网，外出自动尝试 Iroh。远程默认只读。电脑为指定手机开启远程读写后，可向已共享的 Codex 会话发消息，服务会根据会话状态选择手机互动或 Codex 原生队列，接收和排队状态随对应消息显示。</p>
       </aside>
     </section>
 
     <section class="start frame" id="start" aria-labelledby="start-title">
       <div class="start-heading">
         <h2 id="start-title">从电脑开始。</h2>
-        <p>在 0.4.23 公开版上，Windows 端决定共享范围，安卓扫码获得单独授权。可通过局域网或 Iroh 连接。</p>
+        <p>Windows 端决定共享范围。安卓扫码一次，即可在局域网和 Iroh 之间自动切换。</p>
       </div>
       <ol class="steps">
-        <li><h3>构建并运行</h3><p>从公开源码构建 Windows 管理端和 Android 应用，或在电脑直接运行 Node 服务。</p></li>
+        <li><h3>构建并运行</h3><p>安装 Android APK。在电脑从源码构建 Windows 管理端，或直接运行 Node 服务。</p></li>
         <li><h3>选择共享内容</h3><p>在电脑选择 Codex、OpenCode 或 DeepSeek Harness 的项目与工作区，再让手机扫描配对码。</p></li>
-        <li><h3>在手机查看</h3><p>打开已共享的会话、支持的附件和任务状态。默认只读，电脑可单独授权空闲的 Codex 会话进行纯文字追问。</p></li>
+        <li><h3>在手机查看</h3><p>打开已共享的会话、支持的附件和任务状态。新绑定默认局域网读写、远程只读。授权读写后可向共享的 Codex 会话发送消息。</p></li>
       </ol>
       <div class="start-actions">
         <a class="button primary" href="https://github.com/smallclover/CloverTap/blob/main/docs/USAGE.md">阅读配置与使用</a>
+        <a class="button secondary" href="https://github.com/smallclover/CloverTap/blob/main/docs/BUILD.md">源码构建</a>
         <a class="button secondary" lang="en" href="https://github.com/smallclover/CloverTap/blob/main/docs/QUICKSTART.en.md">English guide</a>
         <a class="button secondary" lang="ja" href="https://github.com/smallclover/CloverTap/blob/main/docs/QUICKSTART.ja.md">日本語ガイド</a>
         <a class="button secondary" href="https://github.com/smallclover/CloverTap">浏览 GitHub 仓库</a>

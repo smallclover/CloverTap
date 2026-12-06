@@ -46,8 +46,14 @@ try{
   const status=await call('read',{path:'/v2/tool-status'});
   assert.equal(status.device.tools[0].id,'codex');
   assert.equal(status.sessions,undefined);
-  const revocation=await call('revokePhones');
-  assert.equal(revocation.running,true);
+  assert.deepEqual(await call('revokePhones'), {phones:[]});
+  assert.deepEqual(await call('unbindPhones'), {phones:[]});
+  assert.equal((await call('testRelay',{url:'https://example.invalid/'})).ok,false);
+  const connected = await ready();
+  assert.equal(Array.isArray(connected.lanUrls), true);
+  assert.ok(connected.lanUrls.every(url => !url.includes('127.0.0.1')));
+  await assert.rejects(call('channel',{channel:'lan',enabled:false}));
+  await assert.rejects(call('lan',{ip:'127.0.0.1'}));
   const device=await call('read',{path:'/v2/sessions'});assert.equal(device.device.tools[0].id,'codex');
   assert.deepEqual(device.sessions,[]);
   assert.equal(await call('test',{tool:'codex'}),'empty');

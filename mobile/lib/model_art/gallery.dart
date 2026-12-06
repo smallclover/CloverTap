@@ -15,7 +15,7 @@ class CloverGallery extends StatelessWidget {
               toolbarHeight: 44,
               titleSpacing: 0,
               foregroundColor: colors.primary,
-              title: const Text('返回', style: TextStyle(fontSize: 12)),
+              title: Text(MobileCopy.back.of(context), style: TextStyle(fontSize: 12)),
             )
           : null,
       body: SafeArea(child: CloverGalleryContent(initialFamily: initialFamily)),
@@ -30,13 +30,13 @@ class CloverGalleryContent extends StatelessWidget {
     this.initialFamily,
     this.onBack,
     this.onFamilyChanged,
-    this.backLabel = '返回',
+    this.backLabel,
   });
 
   final String? initialFamily;
   final VoidCallback? onBack;
   final ValueChanged<String>? onFamilyChanged;
-  final String backLabel;
+  final String? backLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -68,7 +68,7 @@ class _GalleryBody extends StatefulWidget {
   final String? initialFamily;
   final VoidCallback? onBack;
   final ValueChanged<String>? onFamilyChanged;
-  final String backLabel;
+  final String? backLabel;
 
   @override
   State<_GalleryBody> createState() => _GalleryBodyState();
@@ -99,7 +99,9 @@ class _GalleryBodyState extends State<_GalleryBody> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.initialFamily != widget.initialFamily ||
         oldWidget.collection != widget.collection) {
+      final previous = _index;
       _readCollection();
+      if (oldWidget.initialFamily == widget.initialFamily && previous < _works.length) _index = previous;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         _pages.jumpToPage(_index);
@@ -211,7 +213,7 @@ class _GalleryBodyState extends State<_GalleryBody> {
                       child: TextButton.icon(
                         onPressed: widget.onBack,
                         icon: const Icon(Icons.arrow_back_rounded, size: 15),
-                        label: Text(widget.backLabel),
+                        label: Text(widget.backLabel ?? MobileCopy.back.of(context)),
                         style: TextButton.styleFrom(
                           minimumSize: const Size(0, 36),
                           padding: EdgeInsets.zero,
@@ -226,7 +228,7 @@ class _GalleryBodyState extends State<_GalleryBody> {
                         child: Semantics(
                           header: true,
                           child: Text(
-                            '角色图鉴',
+                            MobileCopy.gallery.of(context),
                             style: TextStyle(
                               fontFamily: 'serif',
                               fontSize: 26,
@@ -241,7 +243,7 @@ class _GalleryBodyState extends State<_GalleryBody> {
                       TextButton.icon(
                         onPressed: _openDirectory,
                         icon: const Icon(Icons.grid_view_rounded, size: 16),
-                        label: const Text('角色目录'),
+                        label: Text(MobileCopy.characterIndex.of(context)),
                       ),
                     ],
                   ),
@@ -383,7 +385,7 @@ class _GalleryPortrait extends StatelessWidget {
                 size: _size,
                 cacheWidth: cacheWidth,
                 inGallery: true)
-            : const _TerminalAvatar(_defaultRobotName),
+            : _TerminalAvatar(_defaultRobotName),
       ),
     );
   }
@@ -442,7 +444,7 @@ class _GalleryThumbnail extends StatelessWidget {
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 4),
                         child: Text(
-                          work == null ? '默认' : _albumNumber(index + 1),
+                          work == null ? MobileCopy.defaultLabel.of(context) : _albumNumber(index + 1),
                           style: TextStyle(
                             color: selected
                                 ? colors.primary
@@ -478,7 +480,7 @@ class _GalleryDirectory extends StatefulWidget {
 }
 
 class _GalleryDirectoryState extends State<_GalleryDirectory> {
-  static const _groupNames = ['常见模型', '更多模型', '其他与默认'];
+  static const _groupNames = [MobileCopy.commonModels, MobileCopy.moreModels, MobileCopy.otherAndDefault];
   late int _group;
 
   @override
@@ -507,13 +509,13 @@ class _GalleryDirectoryState extends State<_GalleryDirectory> {
                 Expanded(
                   child: Semantics(
                     header: true,
-                    child: Text('角色目录',
+                    child: Text(MobileCopy.characterIndex.of(context),
                         style: Theme.of(context).textTheme.titleLarge),
                   ),
                 ),
                 IconButton(
                   onPressed: () => Navigator.of(context).pop(),
-                  tooltip: '关闭目录',
+                  tooltip: MobileCopy.closeIndex.of(context),
                   icon: const Icon(Icons.close_rounded),
                 ),
               ],
@@ -573,7 +575,7 @@ class _GalleryGroupButton extends StatelessWidget {
     required this.onPressed,
   });
 
-  final String label;
+  final MobileCopy label;
   final bool selected;
   final VoidCallback onPressed;
 
@@ -584,7 +586,7 @@ class _GalleryGroupButton extends StatelessWidget {
     return Semantics(
       selected: selected,
       child: OutlinedButton(
-        key: ValueKey('gallery-group-$label'),
+        key: ValueKey('gallery-group-${label.zh}'),
         onPressed: onPressed,
         style: OutlinedButton.styleFrom(
           foregroundColor: selected ? colors.primary : colors.onSurface,
@@ -601,7 +603,7 @@ class _GalleryGroupButton extends StatelessWidget {
             fontWeight: FontWeight.w600,
           ),
         ),
-        child: Text(label),
+        child: Text(label.of(context)),
       ),
     );
   }
@@ -711,7 +713,7 @@ class _GalleryCaption extends StatelessWidget {
           ),
           const SizedBox(height: 3),
           Text(
-            model == null ? '未收录时使用' : '作者 · ${model.galleryAuthor}',
+            model == null ? MobileCopy.usedForUnlistedModels.of(context) : MobileCopy.artist.of(context, [model.galleryAuthor]),
             style: muted,
           ),
           if (unlistedName != null) Text(unlistedName!, style: muted),
@@ -728,8 +730,7 @@ class _GalleryCredit extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final sourceIsAvatar = model.gallerySource != null &&
-        model.gallerySource == model.avatarSource;
+    final sourceIsAvatar = model.gallerySource == model.avatarSource;
     final muted = TextStyle(
       color: Theme.of(context).colorScheme.onSurfaceVariant,
       fontSize: 11,
@@ -744,28 +745,26 @@ class _GalleryCredit extends StatelessWidget {
             spacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text('作者 · ${model.galleryAuthor}', style: muted),
-              if (model.gallerySource != null)
-                _SourceLink(
-                  label: sourceIsAvatar ? '参考头像' : '原作',
-                  url: model.gallerySource!,
-                  compact: true,
-                ),
+              Text(MobileCopy.artist.of(context, [model.galleryAuthor]), style: muted),
+              _SourceLink(
+                label: sourceIsAvatar ? MobileCopy.referenceAvatar.of(context) : MobileCopy.originalWork.of(context),
+                url: model.gallerySource,
+                compact: true,
+              ),
               if (model.avatarSource != null && !sourceIsAvatar)
                 _SourceLink(
-                    label: '官方头像', url: model.avatarSource!, compact: true),
+                    label: MobileCopy.officialAvatar.of(context), url: model.avatarSource!, compact: true),
               if (model.originalDesigner != null)
                 _SourceLink(
-                  label: '原设作者',
+                  label: '上善无形',
                   url: model.originalDesigner!,
                   compact: true,
                 ),
               if (model.license != null)
-                _SourceLink(label: '许可条款', url: model.license!, compact: true),
-              if (model.galleryNotice != null &&
-                  model.galleryNotice != model.gallerySource)
+                _SourceLink(label: MobileCopy.licenseTerms.of(context), url: model.license!, compact: true),
+              if (model.galleryNotice != model.gallerySource)
                 _SourceLink(
-                    label: '作者声明', url: model.galleryNotice!, compact: true),
+                    label: MobileCopy.artistStatement.of(context), url: model.galleryNotice, compact: true),
             ],
           ),
           Text(model.galleryUsage, style: muted),
@@ -827,7 +826,7 @@ class _GalleryLoreState extends State<_GalleryLore> {
               children: [
                 if (source != null)
                   TextSpan(
-                    text: '  查看出处 ↗',
+                    text: MobileCopy.viewSource.of(context),
                     recognizer: _tapLink,
                     style: TextStyle(
                       fontSize: 12,
@@ -853,7 +852,10 @@ void _openGalleryArtwork(BuildContext context, _ModelWork? work,
     {String? unlistedName}) {
   Navigator.of(context).push<void>(
     MaterialPageRoute(
-      builder: (context) => _WorkViewer(work: work, unlistedName: unlistedName),
+      builder: (context) => _WorkViewer(
+        work: work?.inLocale(Localizations.localeOf(context)),
+        unlistedName: unlistedName,
+      ),
     ),
   );
 }

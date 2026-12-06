@@ -1,3 +1,4 @@
+import '../mobile_copy.dart';
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -30,12 +31,12 @@ class CloverModelAvatar extends StatelessWidget {
       dimension: size,
       child: ClipOval(
         child: name == null
-            ? const _AvatarSymbol(Icons.help_outline_rounded, '模型未报告')
+            ?  _AvatarSymbol(Icons.help_outline_rounded, MobileCopy.modelNotReported.of(context))
             : _WithCollection(
                 loading: _AvatarSymbol(Icons.person_outline, name),
                 error: _AvatarSymbol(
                   Icons.broken_image_outlined,
-                  '$name · 图片暂不可用',
+                  MobileCopy.imageUnavailableMessage.of(context, [name]),
                 ),
                 builder: (context, collection) {
                   final work = collection.byFamily(name);
@@ -58,7 +59,7 @@ class CloverModelProfile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final name = _reportedFamily(family);
-    if (name == null) return const Text('模型未报告');
+    if (name == null) return Text(MobileCopy.modelNotReported.of(context));
     return _WithCollection(
       loading: const _CollectionLoading(),
       error: _CollectionError(name),
@@ -102,7 +103,7 @@ class _ProfileCard extends StatelessWidget {
             Semantics(
               header: true,
               child: Text(
-                model?.name ?? unlistedName ?? '未收录模型',
+                model?.name ?? unlistedName ?? MobileCopy.unlistedModel.of(context),
                 style: theme.textTheme.titleLarge,
               ),
             ),
@@ -110,9 +111,9 @@ class _ProfileCard extends StatelessWidget {
               const SizedBox(height: 4),
               Text(
                 model == null
-                    ? '未收录形象'
-                    : '${model.format == _WorkFormat.standing ? '社区立绘' : '官方头像'} · '
-                        '${model.description}',
+                    ? MobileCopy.noArtworkInGallery.of(context)
+                    : '${model.format == _WorkFormat.standing ? MobileCopy.communityPortrait.of(context) : MobileCopy.officialAvatar.of(context)} · '
+                          '${model.description}',
                 style: theme.textTheme.bodyMedium,
               ),
             ],
@@ -126,22 +127,21 @@ class _ProfileCard extends StatelessWidget {
                 standingHeight: toolDetail ? 240 : 300,
               ),
               const SizedBox(height: 12),
-              Text('作者 · ${model.author}'),
+              Text(MobileCopy.artist.of(context, [model.author])),
               const SizedBox(height: 4),
               Text(model.usage, style: theme.textTheme.bodySmall),
               Wrap(
                 spacing: 4,
                 children: [
-                  if (model.source != null)
-                    _SourceLink(label: '原作', url: model.source!),
+                  _SourceLink(label: MobileCopy.originalWork.of(context), url: model.source),
                   if (model.avatarSource != null)
-                    _SourceLink(label: '官方头像', url: model.avatarSource!),
+                    _SourceLink(label: MobileCopy.officialAvatar.of(context), url: model.avatarSource!),
                   if (model.originalDesigner != null)
-                    _SourceLink(label: '原设作者', url: model.originalDesigner!),
+                    _SourceLink(label: '上善无形', url: model.originalDesigner!),
                   if (model.license != null)
-                    _SourceLink(label: '许可条款', url: model.license!),
-                  if (model.notice != null && model.notice != model.source)
-                    _SourceLink(label: '作者声明', url: model.notice!),
+                    _SourceLink(label: MobileCopy.licenseTerms.of(context), url: model.license!),
+                  if (model.notice != model.source)
+                    _SourceLink(label: MobileCopy.artistStatement.of(context), url: model.notice),
                 ],
               ),
             ],
@@ -151,7 +151,7 @@ class _ProfileCard extends StatelessWidget {
                 child: TextButton.icon(
                   onPressed: onOpenGallery,
                   icon: const Icon(Icons.auto_stories_outlined),
-                  label: const Text('角色图鉴'),
+                  label: Text(MobileCopy.gallery.of(context)),
                 ),
               ),
           ],
@@ -181,9 +181,9 @@ class _SourceLink extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 2),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               textStyle: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    fontSize: 12,
-                    decoration: TextDecoration.underline,
-                  ),
+                fontSize: 12,
+                decoration: TextDecoration.underline,
+              ),
             )
           : null,
       onPressed: () => _openSourceLink(context, url),
@@ -204,19 +204,19 @@ Future<void> _openSourceLink(BuildContext context, Uri url) async {
   await showDialog<void>(
     context: context,
     builder: (context) => AlertDialog(
-      title: const Text('无法打开链接'),
+      title: Text(MobileCopy.couldNotOpenLink.of(context)),
       content: SelectableText(url.toString()),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('关闭'),
+          child: Text(MobileCopy.close.of(context)),
         ),
         TextButton(
           onPressed: () async {
             await Clipboard.setData(ClipboardData(text: url.toString()));
             if (context.mounted) Navigator.of(context).pop();
           },
-          child: const Text('复制链接'),
+          child: Text(MobileCopy.copyLink.of(context)),
         ),
       ],
     ),

@@ -51,11 +51,14 @@ internal data class WatchCard(val target: WatchTarget, val title: String, val bo
 
 internal class WatchNotifications(private val context: Context) {
     private val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-    init {
+    init { updateChannelNames() }
+
+    fun updateChannelNames() {
+        val strings = WatchLocale.resources(context)
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannels(listOf(
-                NotificationChannel(RUNNING, "关注中的轮次", NotificationManager.IMPORTANCE_LOW),
-                NotificationChannel(COMPLETED, "轮次完成", NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel(RUNNING, strings.getString(R.string.watch_channel_running), NotificationManager.IMPORTANCE_LOW),
+                NotificationChannel(COMPLETED, strings.getString(R.string.watch_channel_completed), NotificationManager.IMPORTANCE_DEFAULT),
             ))
         }
     }
@@ -98,6 +101,7 @@ internal class WatchNotifications(private val context: Context) {
     }
 
     private fun build(card: WatchCard, running: Boolean): Notification {
+        val strings = WatchLocale.resources(context)
         val id = if (running) RUNNING else COMPLETED
         val signature = card.target.tag(context)
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -106,7 +110,8 @@ internal class WatchNotifications(private val context: Context) {
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .putExtra(TARGET, card.target.bundle())
         val publicCard = NotificationCompat.Builder(context, id).setSmallIcon(R.drawable.ic_watch_notification)
-            .setContentTitle("三叶窗").setContentText(if (running) "正在后台关注会话" else "关注的轮次已有结果")
+            .setContentTitle(strings.getString(R.string.app_name))
+            .setContentText(strings.getString(if (running) R.string.watch_private_running else R.string.watch_private_completed))
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC).build()
         val b = NotificationCompat.Builder(context, id)
             .setSmallIcon(R.drawable.ic_watch_notification)
@@ -120,9 +125,9 @@ internal class WatchNotifications(private val context: Context) {
             b.setSilent(true).setCategory(NotificationCompat.CATEGORY_STATUS)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-                .addAction(0, "暂停后台关注", stopIntent).setDeleteIntent(stopIntent)
+                .addAction(0, strings.getString(R.string.watch_pause), stopIntent).setDeleteIntent(stopIntent)
             if (card.confirmedRunning && Build.VERSION.SDK_INT >= 36 && canPromote()) {
-                b.setShortCriticalText("运行中").setRequestPromotedOngoing(true)
+                b.setShortCriticalText(strings.getString(R.string.watch_running)).setRequestPromotedOngoing(true)
                 if (!b.build().hasPromotableCharacteristics()) b.setRequestPromotedOngoing(false)
             }
         }
