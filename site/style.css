@@ -333,7 +333,7 @@ h2 {
   content: "";
 }
 .device-system { color: #4a4f53; }
-.device-portrait { position: absolute; right: 9%; top: 1px; width: min(34%, 137px); }
+.device-portrait { position: absolute; right: 9%; bottom: 0; width: 40%; height: 100%; object-fit: contain; object-position: right bottom; }
 .device-icon { display: none; margin-left: auto; }
 .task {
   display: grid;
