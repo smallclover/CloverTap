@@ -4,6 +4,8 @@
 
 # 三叶窗（CloverTap）
 
+[简体中文](docs/USAGE.md) · [English](docs/QUICKSTART.en.md) · [日本語](docs/QUICKSTART.ja.md)
+
 在安卓上查看 Windows 电脑主动共享的 Codex、OpenCode 和 DeepSeek Harness 会话。离开电脑后也能查任务进度、读回复和附件，或关注会话完成通知。
 
 [项目介绍](https://smallclover.github.io/CloverTap/) · [使用指南](docs/USAGE.md) · [源码构建](docs/BUILD.md) · [数据与隐私](docs/PRIVACY.md)
@@ -49,6 +51,8 @@
 ## 开发预览
 
 当前公开源码版本为 **0.4.23（34）**。**0.4.28（39）开发预览**包括统一配对码、局域网与 Iroh 自动切换及逐手机的双通道授权。预览的远程连接默认只读，获得读写授权后可处理原生 Codex 补充输入。审批取决于 Codex 提供的决定和 Windows 运行环境。
+
+**0.4.29（40）开发预览**加入简体中文、英语和日语。Windows 与 Android 可分别跟随系统，或在各自设置中选定语言。当前公开源码 0.4.23 的界面为中文。[中文使用说明](docs/USAGE.md) · [English guide](docs/QUICKSTART.en.md) · [日本語ガイド](docs/QUICKSTART.ja.md)
 
 开发预览提供黑白小叶报信图标，模型图鉴与设备卡加入按实际模型选择的更多角色形象。第三方形象按各自的出处和使用声明维护。公开仓库的原创终端图示及项目介绍插画见上文。
 
