@@ -16,7 +16,7 @@ mobile/assets/models/default-robot.webp 裁取并将背景处理为透明。网�
 https://github.com/smallclover/CloverTap/blob/main/LICENSE
 https://github.com/smallclover/CloverTap/blob/main/THIRD_PARTY_NOTICES.md
 
-萌主题实拍与 GPT 首屏立绘
+萌主题实拍与 GPT 立绘
 
 preview/gpt-portrait.webp
 GPT 白龙拟人设计，作者 ZipZipPipe。源作品《AI娘化》：

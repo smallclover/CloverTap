@@ -162,8 +162,8 @@ h1 {
   background: linear-gradient(90deg, transparent calc(50% - .5px), #aec6ae 50%, transparent calc(50% + .5px)),
               linear-gradient(#eef8e9 61%, #b5ccb4 calc(61% + 1px), #d4ead3 calc(61% + 1px));
 }
-.hero-portrait {
-  width: min(100%, 430px);
+.hero-mascot {
+  width: min(81%, 309px);
   filter: drop-shadow(4px 5px 0 #4e78533a);
 }
 .hero-art figcaption {
@@ -204,7 +204,7 @@ h1 {
 .screen-grid figcaption h3 { font-size: 1.08rem; }
 .screen-grid figcaption p, .screen-credit { margin-top: 5px; color: var(--muted); font-size: .9rem; }
 .screen-credit { margin-top: 18px; }
-.screen-credit a, .hero-art figcaption a { text-underline-offset: 2px; }
+.screen-credit a { text-underline-offset: 2px; }
 
 .showcase {
   scroll-margin-top: 18px;
@@ -432,7 +432,7 @@ h2 {
   .hero-summary { margin-top: 14px; }
   .hero-actions { margin-top: 17px; }
   .hero-art { min-height: 0; padding: 26px 15px 16px; }
-  .hero-portrait { width: min(93%, 350px); }
+  .hero-mascot { width: clamp(158px, 53%, 252px); }
   .window { inset: 17px 14% 26px; }
   .screen-showcase { padding-block: 4px 39px; }
   .screen-grid { grid-template-columns: 1fr; gap: 16px; }
