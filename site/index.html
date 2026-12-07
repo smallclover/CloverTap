@@ -32,8 +32,8 @@
         <h1 id="intro-title">电脑上的会话，<br class="desktop-break">手机上接着看<span class="hero-period">。</span></h1>
         <p class="hero-summary">三叶窗让安卓手机查看 Windows 电脑主动共享的 AI 会话和任务进度。授权后还可以继续 Codex 原会话。界面提供萌主题和极简两种样式。</p>
         <div class="hero-actions">
-          <a class="button primary" href="https://github.com/smallclover/CloverTap/releases/download/v0.4.30/CloverTap-v0.4.30.apk">下载 Android APK</a>
-          <a class="button secondary" href="#screens">看图鉴与卡片</a>
+          <a class="button primary" href="https://github.com/smallclover/CloverTap/releases/download/v0.4.30/CloverTap-v0.4.30.apk">下载 Android 0.4.30 APK</a>
+          <a class="button secondary" href="#screens">看界面实拍</a>
         </div>
       </div>
       <figure class="hero-art">
@@ -47,30 +47,56 @@
 
     <section class="screen-showcase frame" id="screens" aria-labelledby="screens-title">
       <div class="screen-heading">
-        <h2 id="screens-title">萌主题里的图鉴与卡片</h2>
-        <p>早期 Android 开发版实拍。设备和任务为演示数据。</p>
+        <h2 id="screens-title">萌主题里的卡包与会话</h2>
+        <p>Android 0.4.40（51）开发版模拟器实拍。设备和会话均为演示数据。</p>
       </div>
-      <div class="screen-grid">
+      <div class="screen-grid current-screens">
         <figure>
-          <a href="./assets/preview/gallery.webp">
-            <img src="./assets/preview/gallery.webp" alt="角色图鉴显示 Claude 的橙发全身立绘，以及角色目录入口。" width="720" height="1156" loading="lazy">
+          <a href="./assets/preview/qoder-wallet.webp">
+            <img src="./assets/preview/qoder-wallet.webp" alt="展开 Qoder 工具卡，显示最近会话选中的 Qwen Flash 和千问立绘。" width="960" height="684" loading="lazy">
           </a>
-          <figcaption><h3>角色图鉴</h3><p>查看完整立绘、角色设定和作品出处。</p></figcaption>
+          <figcaption><h3>工具卡包</h3><p>卡片随会话报告的模型显示相应立绘。在「设置 → 外观」可把自动动作间隔设为 3、5、10、20 或 30 秒，也可关闭自动播放。「点击人物播放」可单独开关。</p></figcaption>
         </figure>
         <figure>
-          <a href="./assets/preview/tool-wallet.webp">
-            <img src="./assets/preview/tool-wallet.webp" alt="叠放的工具卡包，展开的 Codex 卡片显示 GPT 白龙与最近使用的模型。" width="720" height="1080" loading="lazy">
+          <a href="./assets/preview/session-status.webp">
+            <img src="./assets/preview/session-status.webp" alt="Qoder 会话列表中，一条会话标为运行中，黑字旁有绿色运行标志。下一条已完成。" width="960" height="878" loading="lazy">
           </a>
-          <figcaption><h3>工具卡包</h3><p>从 Codex、OpenCode 或 DeepSeek Harness 的卡片进入各自的会话。</p></figcaption>
-        </figure>
-        <figure>
-          <a href="./assets/preview/device-cards.webp">
-            <img src="./assets/preview/device-cards.webp" alt="我的设备页面按在线与离线分组，设备卡片带有不同的模型拟人立绘。" width="720" height="949" loading="lazy">
-          </a>
-          <figcaption><h3>设备卡片</h3><p>预览电脑连接状态和最近活跃模型的形象。</p></figcaption>
+          <figcaption><h3>会话状态</h3><p>在工具内查看会话并按模型、项目筛选。运行中的会话显示绿色标志和黑色「运行中」标签，已完成的会话显示对勾。</p></figcaption>
         </figure>
       </div>
-      <p class="screen-credit">GPT、Claude 立绘由 <a href="https://www.pixiv.net/artworks/148186519">ZipZipPipe</a> 创作，按作者说明作非商业展示。<a href="./assets/sources.txt">截图版本与素材出处</a></p>
+      <p class="screen-credit">千问立绘由 <a href="https://www.pixiv.net/artworks/148186519">ZipZipPipe</a> 创作，按作者说明署名并作非商业展示。<a href="./assets/sources.txt">截图版本与素材出处</a></p>
+      <details class="screen-details">
+        <summary>查看会话首次加载</summary>
+        <figure class="loading-screen">
+          <a href="./assets/preview/session-loading.webp">
+            <img src="./assets/preview/session-loading.webp" alt="首次打开会话时，进度条和「正在读取会话」显示在内容区中央。" width="960" height="737" loading="lazy">
+          </a>
+        </figure>
+      </details>
+      <details class="screen-details">
+        <summary>早期实拍 · 角色图鉴、工具卡包与设备卡片</summary>
+        <div class="screen-grid">
+          <figure>
+            <a href="./assets/preview/gallery.webp">
+              <img src="./assets/preview/gallery.webp" alt="角色图鉴显示 Claude 的橙发全身立绘，以及角色目录入口。" width="720" height="1156" loading="lazy">
+            </a>
+            <figcaption><h3>角色图鉴</h3><p>0.4.11 开发版。查看完整立绘、角色设定和作品出处。</p></figcaption>
+          </figure>
+          <figure>
+            <a href="./assets/preview/tool-wallet.webp">
+              <img src="./assets/preview/tool-wallet.webp" alt="叠放的工具卡包，展开的 Codex 卡片显示 GPT 白龙与最近使用的模型。" width="720" height="1080" loading="lazy">
+            </a>
+            <figcaption><h3>工具卡包</h3><p>0.4.12 开发版。展开 Codex 卡片并查看最近使用的模型。</p></figcaption>
+          </figure>
+          <figure>
+            <a href="./assets/preview/device-cards.webp">
+              <img src="./assets/preview/device-cards.webp" alt="我的设备页面按在线与离线分组，设备卡片带有不同的模型拟人立绘。" width="720" height="949" loading="lazy">
+            </a>
+            <figcaption><h3>设备卡片</h3><p>0.4.12 开发版。预览电脑连接状态和最近活跃模型的形象。</p></figcaption>
+          </figure>
+        </div>
+        <p class="screen-credit">早期截图中的 GPT、Claude 立绘由 <a href="https://www.pixiv.net/artworks/148186519">ZipZipPipe</a> 创作，按作者说明署名并作非商业展示。</p>
+      </details>
     </section>
 
     <section class="showcase" id="preview" aria-labelledby="preview-title">
@@ -115,7 +141,7 @@
         </div>
       </div>
       <aside class="release-note frame" aria-labelledby="release-title">
-        <h3 id="release-title">0.4.30（41）</h3>
+        <h3 id="release-title">公开安装包 · 0.4.30（41）</h3>
         <p>Windows 和 Android 可在「设置 → 语言」分别选择简体中文、英语、日语，或跟随系统。手机扫码配对一次，在家优先连接局域网，外出自动尝试 Iroh。远程默认只读。电脑为指定手机开启远程读写后，可向已共享的 Codex 会话发消息，服务会根据会话状态选择手机互动或 Codex 原生队列，接收和排队状态随对应消息显示。</p>
       </aside>
     </section>
@@ -127,7 +153,7 @@
       </div>
       <ol class="steps">
         <li><h3>构建并运行</h3><p>安装 Android APK。在电脑从源码构建 Windows 管理端，或直接运行 Node 服务。</p></li>
-        <li><h3>选择共享内容</h3><p>在电脑选择 Codex、OpenCode 或 DeepSeek Harness 的项目与工作区，再让手机扫描配对码。</p></li>
+        <li><h3>选择共享内容</h3><p>在电脑选择要共享的项目与工作区，再让手机扫描配对码。0.4.30 支持 Codex、OpenCode 和 DeepSeek Harness。0.4.40 开发版还可读取 Qoder、WorkBuddy 和 Google Antigravity 的本机会话。</p></li>
         <li><h3>在手机查看</h3><p>打开已共享的会话、支持的附件和任务状态。新绑定默认局域网读写、远程只读。授权读写后可向共享的 Codex 会话发送消息。</p></li>
       </ol>
       <div class="start-actions">

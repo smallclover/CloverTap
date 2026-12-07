@@ -16,7 +16,17 @@ mobile/assets/models/default-robot.webp 裁取并将背景处理为透明。网�
 https://github.com/smallclover/CloverTap/blob/main/LICENSE
 https://github.com/smallclover/CloverTap/blob/main/THIRD_PARTY_NOTICES.md
 
-萌主题实拍与 GPT 立绘
+萌主题实拍与立绘
+
+preview/qoder-wallet.webp、preview/session-status.webp 与 preview/session-loading.webp
+Android 0.4.40（51）开发版在 Android 模拟器上的实拍。画面中的设备、项目和会话均为合成演示数据。
+分别展示 Qoder 工具卡上识别到的 Qwen Flash、运行中与已完成的会话，以及首次读取会话的居中进度提示。
+截图裁去系统栏和与展示内容无关的区域，等比缩小并转换为 WebP。
+千问（Qwen）立绘由 ZipZipPipe 创作，来自《AI娘化》第 13 张（p12）。
+https://www.pixiv.net/artworks/148186519
+按作者说明署名并作非商业展示，沿用原作使用条件。
+https://www.bilibili.com/video/BV1bARXBYEZz/
+工具卡裁切版、图源和许可见 mobile/assets/models/README.md 与 model-art.json 的 qwen 条目。
 
 preview/gpt-portrait.webp
 GPT 白龙拟人设计，作者 ZipZipPipe。源作品《AI娘化》：
