@@ -8,30 +8,32 @@
 
 [简体中文](docs/USAGE.md) · [English](docs/QUICKSTART.en.md) · [日本語](docs/QUICKSTART.ja.md)
 
-GitHub Releases 当前提供 **Android 0.4.30（41）** APK。Windows 管理端可按[公开源码构建指南](docs/BUILD.md)构建。下方另有开发预览。
+GitHub Releases 提供 **Android 0.4.56（67）** APK。仓库的软件源码版本为 **0.4.30（41）**，Windows 管理端可按[源码构建指南](docs/BUILD.md)构建。
 
 ## 三步上手
 
-1. **电脑选择共享范围。** 打开 Windows 三叶窗，在「工具 → 添加工具」选择已安装的工具，再选择要共享的项目或工作区。在「概览」确认服务已运行。
-2. **手机扫码配对。** 安装 Android 应用后，在电脑打开「配对手机」。在安卓选择「我的设备 → 配对手机 → 扫描二维码」。每张码五分钟内可绑定一台手机。
-3. **打开一条会话。** 在手机选择电脑、工具卡，再点「进入工具」。电脑保持开机联网时，手机优先走局域网，离开后尝试 Iroh。设备页会显示实际连接方式和权限。
+1. **电脑选择共享范围。** 打开 Windows 三叶窗，在「本机工具 → 添加工具」选择已安装的工具，再选择要共享的项目或工作区。在「概览」确认服务已运行。
+2. **手机扫码配对。** 在电脑打开「配对手机」。在 Android 的「我的设备」点「配对」，选「扫二维码」并轻触取景框打开相机。每张码五分钟内可绑定一台手机。
+3. **打开一条会话。** 在手机点电脑名称，在工具卡上点「查看 N 个会话」，再打开一条会话。电脑保持开机联网时，手机优先走局域网，离开后尝试 Iroh。设备页会显示实际连接方式和权限。
 
-公开版支持 **Codex、OpenCode、DeepSeek Harness** 的会话浏览、活动关注与完成通知。仅 Codex 支持在获得读写权限后继续已共享的会话。新配对默认局域网读写、远程只读，Iroh 直连与中继均使用远程权限。[共享与权限](docs/USAGE.md)
+公开电脑端支持 **Codex、OpenCode、DeepSeek Harness** 的会话浏览、活动关注与完成通知。仅 Codex 支持在获得读写权限后继续已共享的会话。新配对默认局域网读写、远程只读，Iroh 直连与中继均使用远程权限。[共享与权限](docs/USAGE.md)
+
+## Android 0.4.56 界面
+
+以下截图由 Android 0.4.56 的 Flutter 正式组件渲染，使用合成的设备、会话与状态。
+
+| 工具卡包 | 会话历史 | 角色图鉴 |
+| :---: | :---: | :---: |
+| [<img src="site/assets/preview/wallet-0456.webp" width="220" alt="深色工具卡包叠放，最前方的 Codex 卡显示 GPT-5.2 和 GPT 立绘">](site/assets/preview/wallet-0456.webp) | [<img src="site/assets/preview/history-0456.webp" width="220" alt="示例会话第 21 轮，顶部有目录入口，底栏可追问或返回最新">](site/assets/preview/history-0456.webp) | [<img src="site/assets/preview/gallery-0456.webp" width="220" alt="星夜舞台上的 GPT 角色在呼叫后闭眼回应">](site/assets/preview/gallery-0456.webp) |
+| 展开时，视口里的卡片轮流播放。叠放时，最前方的卡片播放。 | 在目录搜索轮次、话题或消息。打开指定轮次后，点「返回最新」继续读新回复。 | 点「呼叫」查看角色回应。17 个图鉴条目都有动态反馈。 |
+
+萌主题的卡包默认每隔 3 秒触发一次角色动作。在「设置 → 外观 → 卡包动效」可调整自动播放间隔，也可单独开关点按播放。[配置与使用](docs/USAGE.md#android-0456-的界面)
+
+截图中的 GPT 立绘和角色头像由 ZipZipPipe 创作，按作者说明作署名及非商业展示。[原作](https://www.pixiv.net/artworks/148186519) · [截图及素材出处](site/assets/sources.txt)
 
 ## 开发预览
 
-以下为 **Android 0.4.40（51）** 开发版实拍。Windows 管理端另有 **0.4.37（48）** 开发版。公开下载与公开源码目前为 **0.4.30（41）**。
-
-| 工具卡包 | 会话状态 |
-| :---: | :---: |
-| [<img src="site/assets/preview/qoder-wallet.webp" width="260" alt="Android 工具卡包，Qoder 卡片显示 Qwen Flash 和 Qwen 立绘">](site/assets/preview/qoder-wallet.webp) | [<img src="site/assets/preview/session-status.webp" width="260" alt="Android 会话界面中黑色的运行中文字旁有绿色运行标志">](site/assets/preview/session-status.webp) |
-| Qoder 记录可识别的 Qwen Flash 时，卡片显示模型名和对应角色。 | 电脑确认正在运行时，黑色「运行中」旁显示绿色标志。[首次加载实拍](site/assets/preview/session-loading.webp) |
-
-截图拍摄于 Android 模拟器。设备、项目和会话均使用合成演示数据。Qwen 立绘由 ZipZipPipe 创作，按作者说明作非商业展示。[原作](https://www.pixiv.net/artworks/148186519) · [截图及素材出处](site/assets/sources.txt)
-
-预览版支持 **Qoder、WorkBuddy、Google Antigravity** 的只读会话和可识别的活动状态。图片附件和完成通知暂不支持。
-
-萌主题的卡包角色默认在一次动作结束后等待 **3 秒** 再播放。也可在「设置 → 外观」关闭自动播放、只保留点按。公开版与预览版均可在顶栏切换萌主题和极简，并在「角色图鉴」查看立绘、作者和原作。[角色素材与授权](mobile/assets/models/README.md)
+历史预览展示了 Windows 0.4.37（48）开发版对 **Qoder、WorkBuddy、Google Antigravity** 的只读接入。它可读取本机会话及能够从记录确认的活动状态，图片附件和完成通知暂不支持。Android 0.4.40（51）的模拟器样例展示了 [Qoder 卡包](site/assets/preview/qoder-wallet.webp)、[会话状态](site/assets/preview/session-status.webp)和[首次加载](site/assets/preview/session-loading.webp)。千问立绘由 ZipZipPipe 创作，按作者说明作非商业展示。[原作](https://www.pixiv.net/artworks/148186519) · [截图及素材出处](site/assets/sources.txt)
 
 ## 文档与许可
 

@@ -200,8 +200,8 @@ h1 {
   border: 1px solid #d8e2d8; border-radius: 8px; background: #fff;
 }
 .screen-grid img { display: block; width: 100%; height: auto; }
-.current-screens { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
-.current-screens figure > a { aspect-ratio: auto; }
+.current-screens { align-items: start; }
+.current-screens figure > a, .archive-screens figure > a { aspect-ratio: auto; }
 .screen-grid figcaption { padding: 0 4px 5px; }
 .screen-grid figcaption h3 { font-size: 1.08rem; }
 .screen-grid figcaption p, .screen-credit { margin-top: 5px; color: var(--muted); font-size: .9rem; }
@@ -210,9 +210,7 @@ h1 {
 .screen-details { margin-top: 17px; padding-top: 12px; border-top: 1px solid var(--line); }
 .screen-details summary { cursor: pointer; width: fit-content; font-size: .9375rem; font-weight: 700; }
 .screen-details summary:focus-visible { outline: 3px solid #7e459b; outline-offset: 4px; }
-.screen-details > figure, .screen-details > .screen-grid { margin-top: 12px; }
-.loading-screen { max-width: 420px; }
-.loading-screen img { border: 1px solid var(--line); border-radius: 8px; }
+.screen-details > .screen-grid { margin-top: 12px; }
 
 .showcase {
   scroll-margin-top: 18px;

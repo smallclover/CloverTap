@@ -18,7 +18,7 @@
         <span>CloverTap<small>三叶窗</small></span>
       </a>
       <nav aria-label="站点导航">
-        <a href="#screens">界面实拍</a>
+        <a href="#screens">界面截图</a>
         <a href="#start">开始使用</a>
         <a class="nav-github" href="https://github.com/smallclover/CloverTap">GitHub</a>
       </nav>
@@ -32,8 +32,8 @@
         <h1 id="intro-title">电脑上的会话，<br class="desktop-break">手机上接着看<span class="hero-period">。</span></h1>
         <p class="hero-summary">三叶窗让安卓手机查看 Windows 电脑主动共享的 AI 会话和任务进度。授权后还可以继续 Codex 原会话。界面提供萌主题和极简两种样式。</p>
         <div class="hero-actions">
-          <a class="button primary" href="https://github.com/smallclover/CloverTap/releases/download/v0.4.30/CloverTap-v0.4.30.apk">下载 Android 0.4.30 APK</a>
-          <a class="button secondary" href="#screens">看界面实拍</a>
+          <a class="button primary" href="https://github.com/smallclover/CloverTap/releases/download/v0.4.56/CloverTap-v0.4.56.apk">下载 Android 0.4.56 APK</a>
+          <a class="button secondary" href="#screens">查看界面截图</a>
         </div>
       </div>
       <figure class="hero-art">
@@ -47,31 +47,47 @@
 
     <section class="screen-showcase frame" id="screens" aria-labelledby="screens-title">
       <div class="screen-heading">
-        <h2 id="screens-title">萌主题里的卡包与会话</h2>
-        <p>Android 0.4.40（51）开发版模拟器实拍。设备和会话均为演示数据。</p>
+        <h2 id="screens-title">卡包、会话与角色图鉴</h2>
+        <p>Android 0.4.56（67）界面。截图由 Flutter 正式组件渲染，使用合成演示数据。</p>
       </div>
       <div class="screen-grid current-screens">
         <figure>
-          <a href="./assets/preview/qoder-wallet.webp">
-            <img src="./assets/preview/qoder-wallet.webp" alt="展开 Qoder 工具卡，显示最近会话选中的 Qwen Flash 和千问立绘。" width="960" height="684" loading="lazy">
+          <a href="./assets/preview/wallet-0456.webp">
+            <img src="./assets/preview/wallet-0456.webp" alt="深色工具卡包叠放，最前方的 Codex 卡显示 GPT-5.2 和 GPT 立绘。" width="780" height="800" loading="lazy">
           </a>
-          <figcaption><h3>工具卡包</h3><p>卡片随会话报告的模型显示相应立绘。在「设置 → 外观」可把自动动作间隔设为 3、5、10、20 或 30 秒，也可关闭自动播放。「点击人物播放」可单独开关。</p></figcaption>
+          <figcaption><h3>工具卡包</h3><p>展开时，屏幕内的卡片轮流播放角色动作。叠放时，由最前方的卡片播放。自动间隔与点按播放可以分别设置。</p></figcaption>
         </figure>
         <figure>
-          <a href="./assets/preview/session-status.webp">
-            <img src="./assets/preview/session-status.webp" alt="Qoder 会话列表中，一条会话标为运行中，黑字旁有绿色运行标志。下一条已完成。" width="960" height="878" loading="lazy">
+          <a href="./assets/preview/history-0456.webp">
+            <img src="./assets/preview/history-0456.webp" alt="示例会话第 21 轮，顶部有目录入口，底栏可追问或返回最新。" width="780" height="1688" loading="lazy">
           </a>
-          <figcaption><h3>会话状态</h3><p>在工具内查看会话并按模型、项目筛选。运行中的会话显示绿色标志和黑色「运行中」标签，已完成的会话显示对勾。</p></figcaption>
+          <figcaption><h3>会话历史</h3><p>用目录按轮次、话题或消息查找，直接跳到原文。点「返回最新」继续读新回复。</p></figcaption>
+        </figure>
+        <figure>
+          <a href="./assets/preview/gallery-0456.webp">
+            <img src="./assets/preview/gallery-0456.webp" alt="星夜舞台上的 GPT 角色在呼叫后闭眼回应。" width="780" height="1190" loading="lazy">
+          </a>
+          <figcaption><h3>角色图鉴</h3><p>点「呼叫」看角色回应。17 个条目都有动态反馈，图鉴保留原画与作者资料。</p></figcaption>
         </figure>
       </div>
-      <p class="screen-credit">千问立绘由 <a href="https://www.pixiv.net/artworks/148186519">ZipZipPipe</a> 创作，按作者说明署名并作非商业展示。<a href="./assets/sources.txt">截图版本与素材出处</a></p>
+      <p class="screen-credit">立绘与角色头像由 <a href="https://www.pixiv.net/artworks/148186519">ZipZipPipe</a> 创作，按作者说明署名并作非商业展示。<a href="./assets/sources.txt">截图版本与素材出处</a></p>
       <details class="screen-details">
-        <summary>查看会话首次加载</summary>
-        <figure class="loading-screen">
-          <a href="./assets/preview/session-loading.webp">
-            <img src="./assets/preview/session-loading.webp" alt="首次打开会话时，进度条和「正在读取会话」显示在内容区中央。" width="960" height="737" loading="lazy">
-          </a>
-        </figure>
+        <summary>0.4.40 开发预览 · Qoder 卡包、会话状态与首次加载</summary>
+        <div class="screen-grid archive-screens">
+          <figure>
+            <a href="./assets/preview/qoder-wallet.webp"><img src="./assets/preview/qoder-wallet.webp" alt="Qoder 卡片显示 Qwen Flash 和千问立绘。" width="960" height="684" loading="lazy"></a>
+            <figcaption><h3>Qoder 卡包</h3><p>卡片显示从示例会话识别到的 Qwen Flash 和千问立绘。</p></figcaption>
+          </figure>
+          <figure>
+            <a href="./assets/preview/session-status.webp"><img src="./assets/preview/session-status.webp" alt="Qoder 会话列表的运行中和已完成标签。" width="960" height="878" loading="lazy"></a>
+            <figcaption><h3>会话状态</h3><p>已确认运行与已完成的会话分别显示绿点与对勾。</p></figcaption>
+          </figure>
+          <figure>
+            <a href="./assets/preview/session-loading.webp"><img src="./assets/preview/session-loading.webp" alt="会话区域中央显示正在读取会话和进度条。" width="960" height="737" loading="lazy"></a>
+            <figcaption><h3>首次加载</h3><p>读取进度显示在会话内容区中央。</p></figcaption>
+          </figure>
+        </div>
+        <p class="screen-credit">Android 模拟器合成样例。千问立绘由 <a href="https://www.pixiv.net/artworks/148186519">ZipZipPipe</a> 创作，按作者说明署名并作非商业展示。</p>
       </details>
       <details class="screen-details">
         <summary>早期实拍 · 角色图鉴、工具卡包与设备卡片</summary>
@@ -141,8 +157,8 @@
         </div>
       </div>
       <aside class="release-note frame" aria-labelledby="release-title">
-        <h3 id="release-title">公开安装包 · 0.4.30（41）</h3>
-        <p>Windows 和 Android 可在「设置 → 语言」分别选择简体中文、英语、日语，或跟随系统。手机扫码配对一次，在家优先连接局域网，外出自动尝试 Iroh。远程默认只读。电脑为指定手机开启远程读写后，可向已共享的 Codex 会话发消息，服务会根据会话状态选择手机互动或 Codex 原生队列，接收和排队状态随对应消息显示。</p>
+        <h3 id="release-title">Android 0.4.56（67）</h3>
+        <p>GitHub Releases 提供 APK，可覆盖升级先前的 GitHub 发行版并保留配对。公开软件源码为 0.4.30（41），Windows 管理端可从公开源码构建。Windows 与 Android 各自支持简体中文、英语、日语和跟随系统。</p>
       </aside>
     </section>
 
@@ -153,8 +169,8 @@
       </div>
       <ol class="steps">
         <li><h3>构建并运行</h3><p>安装 Android APK。在电脑从源码构建 Windows 管理端，或直接运行 Node 服务。</p></li>
-        <li><h3>选择共享内容</h3><p>在电脑选择要共享的项目与工作区，再让手机扫描配对码。0.4.30 支持 Codex、OpenCode 和 DeepSeek Harness。0.4.40 开发版还可读取 Qoder、WorkBuddy 和 Google Antigravity 的本机会话。</p></li>
-        <li><h3>在手机查看</h3><p>打开已共享的会话、支持的附件和任务状态。新绑定默认局域网读写、远程只读。授权读写后可向共享的 Codex 会话发送消息。</p></li>
+        <li><h3>选择共享内容</h3><p>先在电脑选择要共享的项目或工作区，再打开「配对手机」。在 Android「我的设备」点「配对」，打开相机扫描电脑上的二维码。</p></li>
+        <li><h3>在手机查看</h3><p>点电脑名称，再在工具卡上点「查看 N 个会话」。公开电脑端支持 Codex、OpenCode 和 DeepSeek Harness。新绑定默认局域网读写、远程只读。</p></li>
       </ol>
       <div class="start-actions">
         <a class="button primary" href="https://github.com/smallclover/CloverTap/blob/main/docs/USAGE.md">阅读配置与使用</a>

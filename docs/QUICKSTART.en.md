@@ -4,13 +4,13 @@
 
 CloverTap lets you read AI coding sessions shared by your Windows PC on an Android phone. With permission, you can also pick up a shared Codex session from your phone.
 
-The public release is **0.4.30 (41)**. GitHub Releases offers the Android APK, and this repository contains the public Windows source. [Current public download](https://github.com/smallclover/CloverTap/releases/latest) · [Build from public source](BUILD.md)
+GitHub Releases offers the **Android 0.4.56 (67)** APK. The public application source is **0.4.30 (41)** and can be used to build the Windows app and service. You can install this APK over an earlier GitHub release and keep your pairing. [Current public download](https://github.com/smallclover/CloverTap/releases/latest) · [Build from public source](BUILD.md)
 
 ## Pair your phone and read a session
 
-1. On Windows, open **Tools → Add tool**. Preview the source and choose which projects or workspaces to share. Check that the service is running in **Overview**. Keep the PC on and connected.
-2. Show the pairing QR code on the PC. On Android, choose **My devices → Pair a phone → Scan QR code**. Each code can pair one phone within five minutes. If the phone is already paired, open the existing PC entry.
-3. Choose the PC, then a tool card and a session. The phone prefers the LAN and tries Iroh when the LAN is out of reach. Check the active connection and permission on the device page. Both direct and relayed Iroh connections use the remote permission.
+1. On Windows, open **Local tools → Add tool**. Preview the source and choose which projects or workspaces to share. Check that the service is running in **Overview**. Keep the PC on and connected.
+2. On Windows, open **Pair a phone**. On Android, go to **My devices → Pair**, choose **Scan QR code**, and tap the frame to open the camera. Each code can pair one phone within five minutes. If the phone is already paired, open the existing PC entry.
+3. Choose the PC, tap **View sessions** on a tool card, and open a session. The phone prefers the LAN and tries Iroh when the LAN is out of reach. Check the active connection and permission on the device page. Both direct and relayed Iroh connections use the remote permission.
 
 **Codex, OpenCode and DeepSeek Harness** support reading shared sessions, viewing supported images, following activity and receiving completion notifications in the public release.
 
@@ -26,12 +26,14 @@ Open **Settings → Language** on the device you want to change. Choose **简体
 
 When following the system, CloverTap uses the first supported language in the device’s preference list. Chinese variants use Simplified Chinese. If the list contains no supported language, the app uses English. The interface follows changes to the list. Messages, model IDs and tool output keep their original text.
 
+## Android 0.4.56 interface
+
+- While reading older replies, open the conversation index to search by turn, topic, or message. Select a result to open it, or tap **Jump to latest** to return to the newest turn.
+- In the **Moe** theme, visible expanded cards animate in turn. When stacked, the front card animates. The default interval is three seconds. Open **Settings → Appearance → Card motion** to adjust auto-play and tap playback. Card animations respect the system’s reduced-motion setting. To switch themes, use **Minimal layout** in **Settings**.
+- Open **Gallery** from the device list menu. Switch between close-up and full-length views, and tap the call button to see the character respond. All 17 entries have a blink or cursor animation. [Interface examples](../README.md#android-0456-界面)
+
 ## Development preview
 
-The screenshots show the **Android 0.4.40 (51)** development build running in an emulator with synthetic device and session data. The Windows development build is **0.4.37 (48)**. The public download and source are currently at **0.4.30 (41)**. [Preview screenshots](../README.md#开发预览)
-
-- **Qoder, WorkBuddy and Google Antigravity** provide read-only histories and activity when available in local records. Image attachments and completion notifications are unavailable for these tools.
-- In the Android preview, Qoder shows **Qwen Flash** and its Qwen portrait when the model is identified in the records. First-time loading is centered in the session area. Confirmed activity shows a green indicator beside **Running**. A saved status awaiting confirmation is labeled **Last seen running**.
-- In the **Moe** theme, the character on the front card plays again after a default three-second pause. To play only on tap, open **Settings → Appearance → Card character animation interval**, choose **Auto-play off**, and leave **Play when tapping a character** enabled. Tap playback can also be disabled separately.
+The Windows **0.4.37 (48)** development build can read **Qoder, WorkBuddy and Google Antigravity** sessions and activity from local records. Image attachments and completion notifications are unavailable for these tools. Earlier Android **0.4.40 (51)** emulator captures show Qoder’s **Qwen Flash** card, session status, and initial loading with synthetic data. [Earlier preview screenshots](../README.md#开发预览)
 
 [Build from source (中文)](BUILD.md) · [Windows setup and troubleshooting (中文)](../server/QUICKSTART-Windows.md) · [Project home (中文)](../README.md)

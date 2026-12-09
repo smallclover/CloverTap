@@ -18,6 +18,15 @@ https://github.com/smallclover/CloverTap/blob/main/THIRD_PARTY_NOTICES.md
 
 萌主题实拍与立绘
 
+preview/wallet-0456.webp、preview/history-0456.webp 与 preview/gallery-0456.webp
+来自 Android 0.4.56（67）的正式 Flutter 组件，均在 390 × 844 逻辑像素的组件测试视口按 2 倍像素密度渲染。
+工具卡包使用包含两种工具的合成设备。会话历史使用「整理示例项目文档」合成会话。图鉴截图取呼叫后 336 ms 的闭眼帧。
+画面可见的设备、会话与状态均来自测试夹具。由原 PNG 编码为 WebP，卡包与图鉴裁去底部空白。
+卡包与会话中的 GPT 立绘及头像、图鉴内的 GPT 立绘与 GPT、Claude、千问、Grok、Gemini 头像均来自 ZipZipPipe 的《AI娘化》。
+GPT 立绘在原作第 4 张（p03）。呼叫所用闭眼图层为应用基于同一立绘制作的衍生版本，沿用原作使用条件。
+https://www.pixiv.net/artworks/148186519
+以上画作按作者说明作署名和非商业展示。作者使用声明：https://www.bilibili.com/video/BV1bARXBYEZz/
+
 preview/qoder-wallet.webp、preview/session-status.webp 与 preview/session-loading.webp
 Android 0.4.40（51）开发版在 Android 模拟器上的实拍。画面中的设备、项目和会话均为合成演示数据。
 分别展示 Qoder 工具卡上识别到的 Qwen Flash、运行中与已完成的会话，以及首次读取会话的居中进度提示。

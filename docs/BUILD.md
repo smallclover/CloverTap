@@ -1,6 +1,6 @@
 # 从源码构建
 
-以下步骤构建当前检出的公开源码，公开版本为 **0.4.30（41）**。Windows 管理端可按本页构建，Android APK 可从 GitHub Releases 获取。[当前公开下载](https://github.com/smallclover/CloverTap/releases/latest)
+以下步骤构建当前检出的公开软件源码 **0.4.30（41）**，适用于 Windows 管理端、Node 服务和 Android 源码构建。GitHub Releases 另提供从较新 Android 构建生成的 **0.4.56（67）** APK。[当前公开下载](https://github.com/smallclover/CloverTap/releases/latest)
 
 以下 PowerShell 命令均从仓库根目录运行，代码块中的 `Push-Location` 会临时切换目录。建议使用只包含 ASCII 字符的检出路径。首次依赖解析需要访问 npm、pub.dev、crates.io、Gradle 和 Android Maven 仓库，后续可利用各自的本机缓存。
 

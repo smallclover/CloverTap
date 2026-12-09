@@ -15,6 +15,6 @@ CloverTap 的原创源码、文档和资源按根目录 [MIT 许可证](LICENSE)
 
 工具和模型名称用于说明来源或兼容性。三叶窗原创的品牌角色小叶报信、代班终端及原创图示按根目录 MIT 许可证授权。
 
-0.4.30 源码与 Android APK 随附的第三方模型立绘、工具卡头像、动图及其衍生版本适用各自的上游条款。ZipZipPipe 图集的相关画作要求署名和非商业使用。DeepSeek 二设及相应衍生图适用 CC BY-NC-SA 4.0，MiMo 作者声明采用 CC BY-NC（原声明未指定版本）。混元、OpenCode 和豆包等各有来源与使用说明。豆包角色和商标归豆包 / 字节跳动。再分发代码和构建产物时，请按每项素材的声明保留署名、遵守用途及再分发条件。[完整署名、图源与许可](mobile/assets/models/README.md)
+公开源码 0.4.30 和 Android 0.4.56 APK 中随附的第三方模型立绘、工具卡头像、动图及其衍生版本适用各自的上游条款。ZipZipPipe 图集的相关画作要求署名和非商业使用。DeepSeek 二设及相应衍生图适用 CC BY-NC-SA 4.0，MiMo 作者声明采用 CC BY-NC（原声明未指定版本）。混元、OpenCode 和豆包等各有来源与使用说明。豆包角色和商标归豆包 / 字节跳动。Android 0.4.56 在应用版本页与角色图鉴分别保留组件许可及作品资料。再分发时须遵守每项素材的署名、用途及再分发条件。[公开源码的素材许可记录](mobile/assets/models/README.md)
 
-公开站点收录早期演示实拍与 Android 0.4.40 开发版模拟器实拍。截图中的 GPT、Claude、千问立绘及网页 GPT 头像由 ZipZipPipe 创作，按原许可署名并作非商业展示。[站点素材出处与处理记录](site/assets/sources.txt)
+公开站点收录 Android 0.4.56 正式 Flutter 组件渲染的合成样例，也保留了 0.4.40 等早期开发预览。截图和主题示意所用的 GPT、Claude、千问、Grok、Gemini 立绘或头像由 ZipZipPipe 创作，按作者说明作署名及非商业展示。[站点素材出处与处理记录](site/assets/sources.txt)
