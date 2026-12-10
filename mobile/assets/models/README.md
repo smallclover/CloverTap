@@ -8,11 +8,15 @@
 | MiMo | 随包附带原始立绘 `mimo.png` | 甶丶声明采用 CC BY-NC，原声明未指定版本。 [作者动态](https://www.bilibili.com/opus/1242097128919007239) · [素材目录](https://raw.githubusercontent.com/shuaizenge/ai-girls/0e4d101171fa1ee6034288748343346131cff62c/catalog.json) |
 | GPT、Claude、Grok、Gemini、GLM、Kimi、Qwen、MiniMax、Mistral、Llama、Seed | 随包附带同一幅作者原作的完整画面，具体尺寸见下表。 | ZipZipPipe 在图集允许取用，要求署名、非商业使用。 [作者图集](https://www.pixiv.net/artworks/148186519) · [归档声明](https://raw.githubusercontent.com/shuaizenge/ai-girls/0e4d101171fa1ee6034288748343346131cff62c/NOTICE.md) |
 | 混元 | 随包附带《一些更新》第 4 张（p03）。 | ZipZipPipe 公开说明允许分享和再创作。 [作者图集](https://www.pixiv.net/artworks/150718881) · [作者声明](https://www.bilibili.com/video/BV1bARXBYEZz/) |
-| 豆包 | 图鉴使用红围巾白底全身图 `doubao-gallery-white.webp`，目录和底部小图从同一张立绘取方形近景。工具继续使用官方 PNG `doubao.png`，人物页沿用社区全身参考图 `doubao-fullbody.jpg`。 | 白底全身图由 CloverTap 使用 ImageGen 参照用户提供的红围巾造型图和豆包官方形象生成，仅作形象参考。旧社区全身图由 ai-girls 参照官方头像生成。角色和商标归豆包 / 字节跳动。[官方头像](https://lf-flow-web-cdn.doubao.com/obj/flow-doubao/doubao/web/doubao_avatar.png) · [社区参考图说明](https://github.com/shuaizenge/ai-girls/blob/dcd69f5f4f2dff1a9c0031e82deb49e0fe949c76/characters/doubao/README.md) · [社区逐项使用说明](https://github.com/shuaizenge/ai-girls/blob/dcd69f5f4f2dff1a9c0031e82deb49e0fe949c76/catalog.json) |
+| 豆包 | 0.4.60 舞台和卡包使用 [黑衣透明参考立绘](../character_art/README.md)。原画浏览保留红围巾白底全身图 `doubao-gallery-white.webp` 与社区全身参考图 `doubao-fullbody.jpg`，基础头像为官方 PNG `doubao.png`。 | 白底全身图由 CloverTap 使用 ImageGen 参照用户提供的红围巾造型图和豆包官方形象生成，仅作形象参考。旧社区全身图由 ai-girls 参照官方头像生成。角色和商标归豆包 / 字节跳动。[官方头像](https://lf-flow-web-cdn.doubao.com/obj/flow-doubao/doubao/web/doubao_avatar.png) · [社区参考图说明](https://github.com/shuaizenge/ai-girls/blob/dcd69f5f4f2dff1a9c0031e82deb49e0fe949c76/characters/doubao/README.md) · [社区逐项使用说明](https://github.com/shuaizenge/ai-girls/blob/dcd69f5f4f2dff1a9c0031e82deb49e0fe949c76/catalog.json) |
 
 图鉴优先读取清单的 `galleryAsset`，否则读取 `asset`。如指定 `galleryAvatarCrop`，图鉴从同一张立绘取方形近景。四个值依次是相对于原图宽高的中心坐标、原图高宽比、相对于原图宽度的方形边长比例。图鉴的默认大图使用原创生成的代班终端插画 `default-robot.webp`，随包尺寸 1024 × 1536。用户可在图鉴中访问图源。更新设计清单时同步本目录的 `model-art.json`。
 
 ## 图鉴全身图尺寸
+
+星夜舞台和原画浏览用的是两套展示图。舞台的 GPT、Claude 与千问近景使用确认稿内的透明立绘，尺寸分别为 1860 × 1470、1940 × 1760 和 1880 × 1553。全身使用确认稿的 568 × 1020 透明图。呼叫播放同一张立绘的轻摆和单独的眼部图层。使用来源、作者和许可与下表的原画相同。其余角色的近景复用随包透明肖像，全身图移除与外缘相连的近白纸底。MiMo 沿用带有透明通道的原作。OpenCode 和代班终端也在同一图鉴中。角色档案的「查看大图」打开下表中的随包原画。
+
+应用同时保留旧版部分卡面眨眼所用的 `*-atlas-*.webp`。当前图鉴与工具卡使用 [character_art](../character_art/) 中的立绘、头像和眨眼帧，可直接从源码构建。
 
 | 条目 | 随包尺寸 | 已核实的原件尺寸 |
 | --- | --- | --- |

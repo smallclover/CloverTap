@@ -9,9 +9,15 @@ class CloverToolBackdrop extends StatelessWidget {
     this.alignment = Alignment.bottomRight,
     this.fallbackToTerminal = false,
     this.deviceBanner = false,
+    this.walletCard = false,
     this.softenWalletCrop = false,
     this.animatePortrait = false,
     this.animateCodex = false,
+    this.portraitMotion = (seconds: 3, onTap: true),
+    this.portraitDelay = Duration.zero,
+    this.portraitPulse,
+    this.portraitPulseKey,
+    this.suspendPortraitMotion = false,
   });
 
   final String toolId;
@@ -20,27 +26,65 @@ class CloverToolBackdrop extends StatelessWidget {
 
   /// Use the upper-body cutouts for the device home, where art overlays a gradient.
   final bool deviceBanner;
+  final bool walletCard;
   final bool softenWalletCrop;
   final bool animatePortrait;
   final bool animateCodex;
+  final ({int seconds, bool onTap}) portraitMotion;
+  final Duration portraitDelay;
+  final ValueListenable<String?>? portraitPulse;
+  final String? portraitPulseKey;
+  final bool suspendPortraitMotion;
 
   @override
   Widget build(BuildContext context) {
     final family = cloverToolModelFamily(toolId);
-    final animate = (animatePortrait || (animateCodex && family == 'gpt')) &&
-        !MediaQuery.disableAnimationsOf(context);
-    const empty = SizedBox.shrink();
+    if (walletCard) {
+      final role = family ?? (isOpenCodeTool(toolId) ? 'opencode' : 'terminal');
+      return CloverStationPortrait(
+        key: ValueKey(role),
+        family: role,
+        walletCard: true,
+        onTap: portraitMotion.onTap,
+        trigger: portraitPulse,
+        triggerKey: portraitPulseKey,
+        suspended: suspendPortraitMotion,
+      );
+    }
+    if (family != null &&
+        (deviceBanner || softenWalletCrop || portraitPulse != null) &&
+        CloverStationPortrait.supports(family)) {
+      return CloverStationPortrait(
+        key: ValueKey(family),
+        family: family,
+        onTap: !deviceBanner && portraitMotion.onTap,
+        playOnMount: deviceBanner,
+        duration: Duration(milliseconds: deviceBanner ? 1150 : 800),
+        delay: portraitDelay,
+        trigger: portraitPulse,
+        triggerKey: portraitPulseKey,
+        suspended: suspendPortraitMotion,
+      );
+    }
+    final animate = !deviceBanner &&
+        (animatePortrait || (animateCodex && family == 'gpt')) &&
+        !MediaQuery.disableAnimationsOf(context) &&
+        (portraitMotion.seconds > 0 || portraitMotion.onTap);
     final fallback = fallbackToTerminal
         ? _ToolPortraitImage(
-            asset: deviceBanner
+            asset: deviceBanner || softenWalletCrop
                 ? 'terminal-device-portrait.webp'
                 : _defaultRobotAsset,
-            idleAsset: animate && !deviceBanner
+            idleAsset: animate && softenWalletCrop && family == null
                 ? 'terminal-tool-idle.webp'
                 : null,
             alignment: alignment,
+            motion: portraitMotion,
+            pulse: portraitPulse,
+            pulseKey: portraitPulseKey,
+            suspendMotion: suspendPortraitMotion,
           )
-        : empty;
+        : const SizedBox.shrink();
     if (deviceBanner && family == 'doubao') {
       return IgnorePointer(
         child: _ToolPortraitImage(
@@ -49,43 +93,53 @@ class CloverToolBackdrop extends StatelessWidget {
         ),
       );
     }
-    return IgnorePointer(
-      child: family == null
-          ? isOpenCodeTool(toolId)
-              ? _ToolPortraitImage(
-                  asset: cloverOpenCodePortrait,
-                  idleAsset: animate ? 'opencode-tool-idle.webp' : null,
-                  alignment: alignment,
-                )
-              : fallback
-          : _WithCollection(
-              loading: empty,
-              error: fallback,
-              builder: (context, collection) {
-                final work = collection.byFamily(family);
-                if (work == null) return fallback;
-                final portrait =
-                    _familyPortrait(work, alignment, animate: animate);
-                if (!softenWalletCrop || family != 'grok') return portrait;
-                // Grok's cropped axe meets the left edge of the shipped image.
-                // Fit the mask to the image, including when the viewport
-                // letterboxes it, so the opaque seam is never inside the card.
-                return Align(
-                  alignment: alignment,
-                  child: AspectRatio(
-                    aspectRatio: 820 / 698,
-                    child: ShaderMask(
-                      blendMode: BlendMode.dstIn,
-                      shaderCallback: (bounds) => const LinearGradient(
-                        colors: [Color(0x00ffffff), Colors.white],
-                        stops: [0, .15],
-                      ).createShader(bounds),
-                      child: portrait,
-                    ),
-                  ),
-                );
-              },
+    if (family == null) {
+      if (!isOpenCodeTool(toolId)) return fallback;
+      return _ToolPortraitImage(
+        asset: cloverOpenCodePortrait,
+        idleAsset: animate ? 'opencode-tool-idle.webp' : null,
+        alignment: alignment,
+        motion: portraitMotion,
+        pulse: portraitPulse,
+        pulseKey: portraitPulseKey,
+        suspendMotion: suspendPortraitMotion,
+      );
+    }
+    return _WithCollection(
+      loading: fallback,
+      error: fallback,
+      builder: (context, collection) {
+        final work = collection.byFamily(family);
+        if (work == null ||
+            (work.toolPortraitAsset == null && work.avatarAsset == null)) {
+          return fallback;
+        }
+        final portrait = _familyPortrait(
+          work,
+          alignment,
+          motion: animate ? portraitMotion : null,
+          pulse: portraitPulse,
+          pulseKey: portraitPulseKey,
+          suspendMotion: suspendPortraitMotion,
+        );
+        if (!softenWalletCrop || family != 'grok') return portrait;
+        // Fit the fade to the image so the cropped axe does not leave
+        // a hard left edge when the portrait is letterboxed.
+        return Align(
+          alignment: alignment,
+          child: AspectRatio(
+            aspectRatio: 820 / 698,
+            child: ShaderMask(
+              blendMode: BlendMode.dstIn,
+              shaderCallback: (bounds) => const LinearGradient(
+                colors: [Color(0x00ffffff), Colors.white],
+                stops: [0, .15],
+              ).createShader(bounds),
+              child: portrait,
             ),
+          ),
+        );
+      },
     );
   }
 }
@@ -166,9 +220,12 @@ Widget _familyPortrait(
   _ModelWork work,
   AlignmentGeometry alignment, {
   String? label,
-  bool animate = false,
+  ({int seconds, bool onTap})? motion,
+  ValueListenable<String?>? pulse,
+  String? pulseKey,
+  bool suspendMotion = false,
 }) {
-  final idle = animate ? work.toolIdleAsset : null;
+  final idle = motion != null ? work.toolIdleAsset : null;
   final portrait = work.toolPortraitAsset;
   if (portrait != null) {
     return _ToolPortraitImage(
@@ -176,6 +233,10 @@ Widget _familyPortrait(
       idleAsset: idle,
       alignment: alignment,
       semanticLabel: label,
+      motion: motion,
+      pulse: pulse,
+      pulseKey: pulseKey,
+      suspendMotion: suspendMotion,
     );
   }
   final avatar = work.avatarAsset;
@@ -190,7 +251,12 @@ Widget _familyPortrait(
             asset: avatar,
             idleAsset: idle,
             alignment: Alignment.center,
-            semanticLabel: label == null ? null : MobileCopy.avatar.format([work.name]),
+            semanticLabel:
+                label == null ? null : MobileCopy.avatar.format([work.name]),
+            motion: motion,
+            pulse: pulse,
+            pulseKey: pulseKey,
+            suspendMotion: suspendMotion,
           ),
         ),
       ),
@@ -238,12 +304,20 @@ class _ToolPortraitImage extends StatelessWidget {
     required this.alignment,
     this.semanticLabel,
     this.idleAsset,
+    this.motion,
+    this.pulse,
+    this.pulseKey,
+    this.suspendMotion = false,
   });
 
   final String asset;
   final AlignmentGeometry alignment;
   final String? semanticLabel;
   final String? idleAsset;
+  final ({int seconds, bool onTap})? motion;
+  final ValueListenable<String?>? pulse;
+  final String? pulseKey;
+  final bool suspendMotion;
 
   @override
   Widget build(BuildContext context) {
@@ -259,17 +333,19 @@ class _ToolPortraitImage extends StatelessWidget {
           : const _ToolArtworkPlaceholder(),
     );
     final idle = idleAsset;
-    if (idle == null) return still;
-    return Image.asset(
-      '$_assetDirectory$idle',
-      fit: BoxFit.contain,
+    final motion = this.motion;
+    if (idle == null || motion == null) return IgnorePointer(child: still);
+    return _ToolPortraitMotion(
+      key: ValueKey(idle),
+      path: '$_assetDirectory$idle',
       alignment: alignment,
-      filterQuality: FilterQuality.medium,
-      excludeFromSemantics: semanticLabel == null,
-      semanticLabel: semanticLabel,
-      frameBuilder: (context, child, frame, synchronouslyLoaded) =>
-          frame == null ? still : child,
-      errorBuilder: (context, error, stackTrace) => still,
+      interval:
+          pulse == null ? Duration(seconds: motion.seconds) : Duration.zero,
+      allowTap: motion.onTap,
+      suspended: suspendMotion,
+      pulse: pulse,
+      pulseKey: pulseKey,
+      still: still,
     );
   }
 }
@@ -298,10 +374,12 @@ class _OpenCodeProfile extends StatelessWidget {
                 '${_assetDirectory}tool-opencode-zipzippipe.jpg',
                 height: 280,
                 fit: BoxFit.contain,
-                semanticLabel: MobileCopy.fullLengthOpencodeCharacterPortrait.of(context),
+                semanticLabel:
+                    MobileCopy.fullLengthOpencodeCharacterPortrait.of(context),
                 errorBuilder: (context, error, stackTrace) => SizedBox(
                   height: 120,
-                  child: Center(child: Text(MobileCopy.imageUnavailable.of(context))),
+                  child: Center(
+                      child: Text(MobileCopy.imageUnavailable.of(context))),
                 ),
               ),
             ),
@@ -315,7 +393,7 @@ class _OpenCodeProfile extends StatelessWidget {
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   const SizedBox(height: 4),
-                   Text(MobileCopy.artistZipzippipe.of(context)),
+                  Text(MobileCopy.artistZipzippipe.of(context)),
                   Text(
                     MobileCopy.openCodeArtCredit.of(context),
                     style: Theme.of(context).textTheme.bodySmall,

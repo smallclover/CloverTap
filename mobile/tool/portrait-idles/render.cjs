@@ -1,8 +1,9 @@
 // Run with no arguments to rebuild all new wallet idles, or pass portrait IDs.
+const fs = require('node:fs/promises');
 const path = require('node:path');
 const sharp = require(require.resolve('sharp', {paths: [path.resolve(__dirname, '../../../server')]}));
 const poses = require('./poses.cjs');
-const {smooth, swing, sample} = require('./sampling.cjs');
+const {smooth, swing, sample, motionFrames, encodeMotion} = require('./sampling.cjs');
 const assets = path.resolve(__dirname, '../../assets/models');
 const catalog = require(path.join(assets, 'model-art.json')).models;
 
@@ -19,10 +20,10 @@ function eyeBounds(eyes, padding = 12) {
 function cursorCel(open, width, opacity) {
   const cel = Buffer.from(open);
   const scale = width / 400;
-  for (let y = Math.floor(64 * scale); y < Math.ceil(75 * scale); y++) {
-    for (let x = Math.floor(194 * scale); x < Math.ceil(209 * scale); x++) {
+  for (let y = Math.floor(94 * scale); y < Math.ceil(106 * scale); y++) {
+    for (let x = Math.floor(194 * scale); x < Math.ceil(212 * scale); x++) {
       const i = (y * width + x) * 4;
-      const above = i - Math.round(9 * scale) * width * 4;
+      const above = i + Math.round(12 * scale) * width * 4;
       for (let c = 0; c < 3; c++) {
         cel[i+c] = Math.round(open[above+c] * (1-opacity) + open[i+c] * opacity);
       }
@@ -56,20 +57,25 @@ function weights(spec, width, height) {
   const hair = new Float32Array(width * height);
   const scale = width / 400;
   const [cx, cy] = spec.pivot;
+  const [left, right] = spec.rigidHead ?? [cx - spec.headRadius, cx + spec.headRadius];
+  const [neckTop, neckBottom] = spec.neck ?? [cy - 28, cy + 52];
+  const fade = spec.headFade ?? 62;
   for (let y = 0; y < height; y++) {
     const v = y / scale;
-    const neck = 1 - smooth(cy - 12, cy + 30, v);
+    const neck = 1 - smooth(neckTop, neckBottom, v);
+    const verticalEdge = smooth(0, 16, v) * smooth(0, 38, (height-1-y)/scale);
     for (let x = 0; x < width; x++) {
       const u = x / scale, index = y * width + x;
-      // Preserve the outline where an opaque avatar or artwork meets the crop.
-      const edge = smooth(0, 9, Math.min(u, 400-u, v, (height-1-y)/scale));
-      head[index] = neck * edge * (1 - smooth(spec.headRadius * .72, spec.headRadius + 14, Math.abs(u-cx)));
+      const edge = verticalEdge * smooth(0, 28, Math.min(u, (width-1-x)/scale));
+      // Keep ears, horns and headwear inside the same rigid rotation as the face.
+      const sides = smooth(left - fade, left, u) * (1 - smooth(right, right + fade, u));
+      head[index] = neck * sides * edge;
       let drift = 0;
       for (const [lx, ly, rx, ry, amount] of spec.locks) {
-        const distance = Math.hypot((u-lx)/rx, (v-ly)/ry);
-        drift += (1 - smooth(.12, 1, distance)) * amount;
+        const distance = Math.hypot((u-lx)/rx, (v-ly)/ry) / 1.22;
+        drift += (1 - smooth(0, 1, distance)) * amount;
       }
-      hair[index] = drift * scale * edge;
+      hair[index] = drift * .6 * scale * edge;
     }
   }
   return {head, hair};
@@ -77,18 +83,18 @@ function weights(spec, width, height) {
 
 function poseFrame(image, width, height, spec, influence, phase) {
   const output = Buffer.from(image);
-  const angle = swing(phase / .92) * spec.tilt;
-  const drift = swing((phase - .05) / .95) * Math.sign(spec.tilt);
+  const angle = swing(phase) * spec.tilt;
+  const drift = swing(phase, .048) * Math.sign(spec.tilt);
+  const cosine = Math.cos(angle) - 1, sine = Math.sin(angle);
   const px = spec.pivot[0] * width / 400, py = spec.pivot[1] * width / 400;
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const k = y * width + x;
       if (influence.head[k] === 0 && influence.hair[k] === 0) continue;
-      const theta = influence.head[k] * angle;
-      const cosine = Math.cos(theta) - 1, sine = Math.sin(theta);
+      const head = influence.head[k], hair = influence.hair[k];
       const dx = x-px, dy = y-py;
-      sample(image, output, k*4, x + cosine*dx + sine*dy - drift*influence.hair[k],
-          y - sine*dx + cosine*dy, width, height);
+      sample(image, output, k*4, x + head * (cosine*dx + sine*dy) - drift*hair,
+          y + head * (cosine*dy - sine*dx), width, height);
     }
   }
   return output;
@@ -99,30 +105,31 @@ async function render(id) {
   if (!spec) throw new Error('Unknown portrait: ' + id);
   const model = catalog.find(work => work.id === id);
   const filename = model?.toolPortraitAsset ?? model?.avatarAsset ??
-      (id === 'opencode' ? 'opencode-tool-portrait.png' : 'default-robot.webp');
+      (id === 'opencode' ? 'opencode-tool-portrait.png' : 'terminal-device-portrait.webp');
   const src = path.join(assets, filename);
   const meta = await sharp(src).metadata();
-  const width = Math.min(meta.width, id === 'terminal' ? 256 : 480);
+  const width = Math.min(meta.width, 440);
   const {data:open, info:{height}} = await sharp(src).resize({width}).ensureAlpha().raw().toBuffer({resolveWithObject:true});
   const [half, closed] = await eyeCels(id, open, width, height);
   const influence = weights(spec, width, height);
-  const frames = [open], delays = [650];
-  const steps = 44;
+  const frames = [open];
+  const steps = motionFrames - 1;
   for (let frame = 1; frame < steps; frame++) {
     let eyes = open;
-    if (frame === 15 || frame === 17) eyes = half;
-    if (frame === 16) eyes = closed;
-    if (id === 'terminal' && frame >= 16 && frame <= 20) eyes = closed;
+    if (id === 'terminal') {
+      if (frame === 19 || frame === 25) eyes = half;
+      if (frame >= 20 && frame < 25) eyes = closed;
+    } else {
+      if (frame === 19 || frame === 21) eyes = half;
+      if (frame === 20) eyes = closed;
+    }
     frames.push(poseFrame(eyes, width, height, spec, influence, frame/steps));
-    delays.push(65);
   }
   frames.push(open);
-  delays.push(2815);
   const dest = path.join(assets, id + '-tool-idle.webp');
-  const info = await sharp(Buffer.concat(frames), {
-    raw:{width, height:height * frames.length, channels:4, pageHeight:height},
-  }).webp({loop:0,delay:delays,quality:82,alphaQuality:94,minSize:true,effort:5}).toFile(dest);
-  console.log(id, width + 'x' + height, info.size);
+  const webp = await encodeMotion(sharp, frames, width, height);
+  await fs.writeFile(dest, webp);
+  console.log(id, width + 'x' + height, webp.length);
 }
 
 if (require.main === module) {

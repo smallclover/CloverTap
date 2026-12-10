@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 #include <shellapi.h>
+#include <dwmapi.h>
 #include "resource.h"
 #include "utils.h"
 
@@ -103,6 +104,17 @@ bool FlutterWindow::OnCreate() {
       }
       SetWindowTextW(GetHandle(), labels_[0].c_str());
       UpdateTray(NIM_MODIFY);
+      result->Success();
+    } else if (call.method_name() == "getReduceMotion") {
+      BOOL animation = TRUE;
+      SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animation, 0);
+      result->Success(flutter::EncodableValue(animation == FALSE));
+    } else if (call.method_name() == "setTitleDark") {
+      const auto* value = call.arguments() ? std::get_if<bool>(call.arguments()) : nullptr;
+      if (!value) { result->Error("argument", "Expected a boolean"); return; }
+      const BOOL dark = *value;
+      DwmSetWindowAttribute(GetHandle(), DWMWA_USE_IMMERSIVE_DARK_MODE,
+                            &dark, sizeof(dark));
       result->Success();
     } else if (call.method_name() == "getDarkIcon") {
       result->Success(flutter::EncodableValue(dark_icon_));
@@ -211,9 +223,20 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
   static const UINT taskbar=RegisterWindowMessageW(L"TaskbarCreated");
-  if (message == WM_SETTINGCHANGE && channel_) channel_->InvokeMethod("languagesChanged", nullptr);
+
   if(message==taskbar) {UpdateTray(NIM_ADD); return 0;}
   if(message==WM_CLOSE || (message==WM_SYSCOMMAND && (wparam&0xfff0)==SC_MINIMIZE)) {ShowWindow(hwnd,SW_HIDE); return 0;}
+  if (message == WM_SETTINGCHANGE && channel_) {
+    channel_->InvokeMethod("languagesChanged", nullptr);
+    channel_->InvokeMethod("motionChanged", nullptr);
+  }
+  if (message == WM_GETMINMAXINFO) {
+    auto* bounds = reinterpret_cast<MINMAXINFO*>(lparam);
+    const UINT dpi = GetDpiForWindow(hwnd);
+    bounds->ptMinTrackSize.x = MulDiv(432, dpi, 96);
+    bounds->ptMinTrackSize.y = MulDiv(356, dpi, 96);
+    return 0;
+  }
   if(message==WM_APP+90) {Restore(wparam!=0); return 0;}
   if(message==WM_APP+94) {DestroyWindow(hwnd); return 0;}
   if(message==WM_APP+91) {

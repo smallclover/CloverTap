@@ -6,7 +6,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode-terminal/vendor/QRCode/index.js';
 import correction from 'qrcode-terminal/vendor/QRCode/QRErrorCorrectLevel.js';
-type PairWindowOptions = { language?: string; issue: () => string | undefined; update: (code: string) => string | undefined; cancel: (code: string) => void; snapshotPath?: string };
+type PairWindowOptions = { language?: string; issue: () => string | undefined; update: (code: string) => string | undefined; cancel: (code: string) => void; snapshotPath?: string; stateDirectory?: string };
 type PairWindow = { setLanguage: (language: string) => void; show: () => void; close: () => void };
 let activeWindow: PairWindow | undefined;
 
@@ -35,13 +35,13 @@ export function openPairWindow(options: PairWindowOptions): PairWindow {
   const script = fileURLToPath(new URL('./pair-window.cs', import.meta.url));
   const snapshot = privateSnapshot(options.snapshotPath);
   const ps = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-  const command = "$ErrorActionPreference='Stop'; Add-Type -Path $env:CLOVERTAP_PAIR_SOURCE -ReferencedAssemblies System.Windows.Forms,System.Drawing; [CloverPairWindow]::Run()";
+  const command = "$ErrorActionPreference='Stop'; Add-Type -Path $env:CLOVERTAP_PAIR_SOURCE -ReferencedAssemblies System.Windows.Forms,System.Drawing,System.Web.Extensions; [CloverPairWindow]::Run()";
   // The command, arguments and environment never contain an invitation. Only this
   // child's anonymous pipes can request a code or receive its rendered matrix.
   const child = spawn(ps, ['-NoProfile', '-NonInteractive', '-STA', '-WindowStyle', 'Hidden', '-Command', command], {
     windowsHide: true,
     stdio: ['pipe', 'pipe', 'pipe'],
-    env: { ...process.env, CLOVERTAP_UI_LANGUAGE: options.language ?? '', CLOVERTAP_PAIR_SOURCE: script, CLOVERTAP_PAIR_SNAPSHOT: snapshot ?? '' },
+    env: { ...process.env, CLOVERTAP_UI_LANGUAGE: options.language ?? '', CLOVERTAP_PAIR_SOURCE: script, CLOVERTAP_PAIR_SNAPSHOT: snapshot ?? '', CLOVERTAP_PAIR_STATE: options.stateDirectory ?? '' },
   });
   let receivedSnapshot = false;
   let closing = false;

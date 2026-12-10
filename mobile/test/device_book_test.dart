@@ -55,6 +55,7 @@ class FakeHost {
   String token = credential;
   int removals = 0;
   IrohPeer? iroh;
+  Json? turnFixture;
 
   List<Json> get sessions => [session(id: 'glm-model', family: 'glm')];
 
@@ -105,6 +106,7 @@ class FakeApi extends MonitorApi {
       return {'device': host.device, 'sessions': host.sessions};
     }
     if (path.endsWith('/same-thread')) {
+      if (host.turnFixture case final fixture?) return fixture;
       return {
         'epoch': host.name,
         'revision': 1,
@@ -164,7 +166,7 @@ void main() {
       )..foreground(false);
       addTearDown(book.dispose);
       await book.restore();
-      final monitor = await book.pair(invite(a, '192.168.31.161'));
+      final monitor = await book.pair(invite(a, '192.168.240.17'));
       await monitor.sync();
       expect(monitor.canTestRemote, isFalse);
 
@@ -183,7 +185,7 @@ void main() {
       final pairing = restored.devices.single.pairing;
       expect(pairing?.pin, a);
       expect(pairing?.key, credential);
-      expect(pairing?.base, Uri.parse('https://192.168.31.161:47831'));
+      expect(pairing?.base, Uri.parse('https://192.168.240.17:47831'));
       expect(pairing?.iroh, peer);
     },
   );
@@ -193,7 +195,7 @@ void main() {
     'migrates the old credential once, deduplicates USB and Wi-Fi and isolates two hosts',
     () async {
       FlutterSecureStorage.setMockInitialValues({
-        DeviceBook.legacyKey: access(a, '192.168.31.161').save(),
+        DeviceBook.legacyKey: access(a, '192.168.240.17').save(),
         DeviceBook.legacyNameKey: jsonEncode({'pin': a, 'name': '机房电脑'}),
       });
       final first = FakeHost('机房电脑');
@@ -254,7 +256,7 @@ void main() {
         ..foreground(false);
       addTearDown(book.dispose);
       await book.restore();
-      final monitor = await book.pair(invite(a, '192.168.31.161'));
+      final monitor = await book.pair(invite(a, '192.168.240.17'));
       host.revoked = true;
       await monitor.sync();
       expect(monitor.connection, Connection.bindingExpired);
@@ -305,7 +307,7 @@ void main() {
     )..foreground(false);
     addTearDown(book.dispose);
     await book.restore();
-    await expectLater(book.pair(invite(a, '192.168.31.161')),
+    await expectLater(book.pair(invite(a, '192.168.240.17')),
         throwsA(isA<PairingIdentityUnavailable>()));
     expect(book.devices, isEmpty);
   });
@@ -319,7 +321,7 @@ void main() {
     )..foreground(false);
     addTearDown(book.dispose);
     await book.restore();
-    final qr = invite(a, '192.168.31.161');
+    final qr = invite(a, '192.168.240.17');
     final monitor = await book.pair(qr);
     await monitor.sync();
     expect(monitor.sessions, isNotEmpty);
@@ -341,31 +343,72 @@ void main() {
   });
 
   test(
-    'actual turn, summary, default and unreported model states stay distinct',
+    'selection, per-reply actual models, and unknowns survive cached history',
     () {
-      const tool = AgentTool('opencode', 'OpenCode', defaultModelFamily: 'glm');
-      final recent = Session.from(session(id: 'qwen-latest', family: 'qwen'));
-      final earlier = Turn.from({
-        'id': 'old',
-        'order': 1,
-        'messages': [],
-        'modelId': 'unlisted/model',
+      Json reply(String id, [Json fields = const {}]) => {
+        'id': id, 'role': 'assistant', 'text': 'Synthetic reply',
+        ...fields,
+      };
+      final history = History()..apply({
+        'epoch': 'fixture',
+        'revision': 1,
+        'reset': true,
+        'turns': [
+          {
+            'id': 'initial',
+            'order': 1,
+            'modelId': 'claude-previous',
+            'modelSource': 'selected',
+            'actualModelId': 'claude-previous',
+            'messages': [
+              reply('proven', {'modelId': 'claude-previous', 'modelSource': 'reported'}),
+              reply('unattributed'),
+            ],
+          },
+          {
+            'id': 'unresolved',
+            'order': 2,
+            'modelId': 'vendor/auto',
+            'modelSource': 'selected',
+            'messages': [reply('sentinel', {'modelId': 'Auto', 'modelSource': 'reported'})],
+          },
+          {
+            'id': 'resolved',
+            'order': 3,
+            'modelId': 'Auto',
+            'modelSource': 'selected',
+            'actualModelId': 'gemini-reply',
+            'actualModelFamily': 'gemini',
+            'messages': [reply('actual', {'actualModelId': 'gemini-reply', 'actualModelFamily': 'gemini'})],
+          },
+          {
+            'id': 'unknown',
+            'order': 4,
+            'messages': [],
+          },
+        ],
+      }, historyPage: false);
+      final restored = History()..apply(history.snapshot(), historyPage: false);
+      final turns = restored.turns;
+      expect(turns[0].model.actualReply?.id, 'claude-previous');
+      expect(turns[0].messages[0].replyModel?.id, 'claude-previous');
+      expect(turns[0].messages[1].replyModel, isNull);
+      expect(turns[1].model.label, 'Auto');
+      expect(turns[1].model.visual.id, isNull);
+      expect(turns[1].messages.single.replyModel, isNull);
+      expect(turns[2].model.visual.family, 'gemini');
+      expect(turns[2].messages.single.replyModel?.id, 'gemini-reply');
+      expect(turns.last.model.reported, false);
+
+      final recent = Session.from({
+        ...session(id: 'Auto'),
+        'modelSource': 'selected',
+        'actualModelId': 'gemini-reply',
       });
-      final noTurnModel = Turn.from({
-        'id': 'blank',
-        'order': 2,
-        'messages': [],
-      });
-      expect(earlier.modelFor(recent, tool).label, 'unlisted/model');
-      expect(earlier.modelFor(recent, tool).family, isNull);
-      expect(earlier.modelFor(recent, tool).origin, ModelOrigin.turn);
-      expect(noTurnModel.modelFor(recent, tool).label, 'qwen-latest');
-      final oldServer = Session.from(session());
-      expect(oldServer.modelFor(tool).sourceLabel, '工具默认');
-      expect(
-        oldServer.modelFor(const AgentTool('opencode', 'OpenCode')).label,
-        '模型未报告',
-      );
+      final cachedSession = Session.from(recent.toJson());
+      expect(cachedSession.model.filterKey, 'auto');
+      expect(cachedSession.model.actualReply?.id, 'gemini-reply');
+      expect(Session.from(session()).model.reported, false);
     },
   );
 }

@@ -3,26 +3,26 @@ part of 'model_art.dart';
 const _assetDirectory = 'assets/models/';
 const _defaultRobotAsset = 'default-robot.webp';
 String get _defaultRobotName => MobileCopy.standInTerminal.current;
-String get _defaultRobotDescription => MobileCopy.standInDescription.current;
-String get _defaultRobotProfile => MobileCopy.standInProfile.current;
-String get _defaultRobotTrivia => MobileCopy.standInTrivia.current;
 
 enum _WorkFormat { standing, avatar }
 
 class _ModelWork {
   factory _ModelWork.fromJson(Map<String, dynamic> source, Locale locale) {
-    final translated = (source['localized'] as Map?)?[locale.languageCode] as Map?;
+    final translated =
+        (source['localized'] as Map?)?[locale.languageCode] as Map?;
     return _ModelWork._(source, locale.languageCode, {
       ...source,
       if (translated != null) ...Map<String, dynamic>.from(translated),
-      'name': cloverModelFamilyName(source['id'] as String, locale) ?? source['name'],
+      'name': cloverModelFamilyName(source['id'] as String, locale) ??
+          source['name'],
     });
   }
 
   final Map<String, dynamic> _source;
   final String _language;
   _ModelWork inLocale(Locale locale) => _language == locale.languageCode
-      ? this : _ModelWork.fromJson(_source, locale);
+      ? this
+      : _ModelWork.fromJson(_source, locale);
 
   _ModelWork._(this._source, this._language, Map<String, dynamic> data)
       : id = data['id'] as String,
@@ -53,9 +53,6 @@ class _ModelWork {
         galleryUsage = (data['galleryUsage'] ?? data['usage']) as String,
         gallerySource = _uri(data['gallerySource'] ?? data['source']),
         galleryNotice = _uri(data['galleryNotice'] ?? data['notice']),
-        galleryAvatarCrop = data['galleryAvatarCrop'] == null
-            ? null
-            : _AvatarCrop.fromJson(data['galleryAvatarCrop'] as List<dynamic>),
         toolPortraitAsset = data['toolPortraitAsset'] as String?,
         toolIdleAsset = data['toolIdleAsset'] as String?,
         source = _uri(data['source']),
@@ -88,7 +85,6 @@ class _ModelWork {
   final String galleryUsage;
   final Uri gallerySource;
   final Uri galleryNotice;
-  final _AvatarCrop? galleryAvatarCrop;
   final String? toolPortraitAsset;
   final String? toolIdleAsset;
   final Uri source;
@@ -149,10 +145,12 @@ class _Collection {
 
   _Collection inLocale(Locale locale) {
     if (locale.languageCode == 'zh') return this;
-    return _localized.putIfAbsent(locale.languageCode, () => _Collection([
-      for (final group in groups)
-        for (final work in group) work.inLocale(locale),
-    ]));
+    return _localized.putIfAbsent(
+        locale.languageCode,
+        () => _Collection([
+              for (final group in groups)
+                for (final work in group) work.inLocale(locale),
+            ]));
   }
 
   static final _loads = Expando<Future<_Collection>>();
@@ -194,7 +192,9 @@ class _WithCollection extends StatelessWidget {
   Widget build(BuildContext context) => FutureBuilder<_Collection>(
         future: _Collection.load(DefaultAssetBundle.of(context)),
         builder: (context, snapshot) {
-          if (snapshot.hasData) return builder(context, snapshot.requireData.inLocale(Localizations.localeOf(context)));
+          if (snapshot.hasData)
+            return builder(context,
+                snapshot.requireData.inLocale(Localizations.localeOf(context)));
           return snapshot.hasError ? error : loading;
         },
       );
@@ -206,7 +206,8 @@ class _CollectionLoading extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: EdgeInsets.all(16),
-        child: Center(child: Text(MobileCopy.loadingCharacterInformation.of(context))),
+        child: Center(
+            child: Text(MobileCopy.loadingCharacterInformation.of(context))),
       );
 }
 
@@ -218,6 +219,9 @@ class _CollectionError extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.all(16),
-        child: Text([if (name != null) name!, MobileCopy.characterInformationUnavailable.of(context)].join(' · ')),
+        child: Text([
+          if (name != null) name!,
+          MobileCopy.characterInformationUnavailable.of(context)
+        ].join(' · ')),
       );
 }

@@ -14,6 +14,55 @@ class DesktopStrings {
   String generatedPhone(Object? suffix) =>
       _pick('手机 · $suffix', 'Phone · $suffix', '端末 · $suffix');
 
+  String get overviewIntro => _pick(
+    '在手机上查看这台电脑共享的会话。',
+    'See sessions shared by this computer on your phone.',
+    'この PC で共有したセッションをスマートフォンで確認できます。',
+  );
+  String get toolsIntro => _pick(
+    '选择要共享的工具、来源和项目。',
+    'Choose the tools, sources and projects to share.',
+    '共有するツール、ソース、プロジェクトを選択します。',
+  );
+  String get phonesIntro => _pick(
+    '查看配对及每台手机的连接权限。',
+    'Review paired phones and their connection permissions.',
+    'ペアリング済み端末と接続権限を確認します。',
+  );
+  String get settingsIntro => _pick(
+    '设置外观、语言和这台电脑的连接。',
+    'Set the appearance, language and connections for this computer.',
+    'この PC の外観、言語、接続を設定します。',
+  );
+  String get manageSharing => _pick('管理共享', 'Manage sharing', '共有を管理');
+  String get manageDevices => _pick('管理手机', 'Manage phones', '端末を管理');
+  String get online => _pick('在线', 'Online', 'オンライン');
+  String get offline => _pick('离线', 'Offline', 'オフライン');
+  String get xiaoye => _pick('小叶报信', 'Xiaoye', '小葉');
+  String get palette => _pick('色调', 'Palette', '配色');
+  String paletteName(String id) => switch (id) {
+    'apricot' => _pick('暖杏绿', 'Apricot', 'アプリコット'),
+    'mist' => _pick('雾白蓝', 'Blue mist', 'ブルーミスト'),
+    'lilac' => _pick('柔雾紫', 'Lilac', 'ライラック'),
+    _ => _pick('手机萌主题', 'Mobile playful', 'モバイルのテーマ'),
+  };
+  String get colorMode => _pick('明暗模式', 'Color mode', '明るさ');
+  String brightnessName(String id) => switch (id) {
+    'light' => _pick('浅色', 'Light', 'ライト'),
+    'dark' => _pick('深色', 'Dark', 'ダーク'),
+    _ => system,
+  };
+  String get reduceMotion => _pick('减少动态效果', 'Reduce motion', '動きを減らす');
+  String get motionHint => _pick(
+    '停用角色回应与界面过渡。系统的减少动态效果偏好也会生效。',
+    'Disables character responses and transitions. Your system preference also applies.',
+    'キャラクターの反応や画面の動きを無効にします。システム設定も反映されます。',
+  );
+  String get refreshed => _pick('已刷新', 'Refreshed', '更新しました');
+  String get startRequested =>
+      _pick('已请求启动服务', 'Service startup requested', 'サービスの起動を要求しました');
+  String get previousPhones =>
+      _pick('上次读取的配对记录', 'Last known paired phones', '前回取得したペアリング情報');
   String get overview => _pick("概览", "Overview", "概要");
 
   String get tools => _pick("本机工具", "Local tools", "ローカルツール");
@@ -66,13 +115,14 @@ class DesktopStrings {
 
   String get startService => _pick("启动服务", "Start service", "サービスを起動");
 
-  String get pairedPhones => _pick("已配对手机", "Paired phones", "ペアリング済みの端末");
+  String get pairedDevices => _pick("配对设备", "Paired devices", "ペアリング済み端末");
+  String get manageAllPhones =>
+      _pick("管理所有设备", "Manage all devices", "すべての端末を管理");
+  String get permissionUnknown => _pick("未知", "Unknown", "不明");
+  String get connectionUnknown =>
+      _pick("最近连接时间未知", "Last connection time unknown", "前回の接続日時は不明");
 
-  String get startToView => _pick(
-    "启动服务后可查询",
-    "Start the service to see paired phones",
-    "サービスを起動すると端末を確認できます",
-  );
+  String get pairedPhones => _pick("已配对手机", "Paired phones", "ペアリング済みの端末");
 
   String get manageTools => _pick("管理工具", "Manage tools", "ツールを管理");
 
@@ -289,12 +339,6 @@ class DesktopStrings {
   String get noPhones =>
       _pick("还没有配对手机", "No paired phones yet", "ペアリング済みの端末はありません");
 
-  String get pairHint => _pick(
-    "手机在家优先连接局域网，外出时自动使用远程。",
-    "Your phone prefers the local network at home and connects remotely when you’re away.",
-    "端末は自宅では LAN を優先し、外出先では自動的にリモート接続します。",
-  );
-
   String get revokeAll =>
       _pick("撤销全部手机授权", "Revoke access for all phones", "すべての端末のアクセス権を取り消す");
 
@@ -342,15 +386,10 @@ class DesktopStrings {
 
   String get readOnly => _pick("只读", "Read only", "読み取り専用");
 
-  String get revoked => _pick("已撤权", "No access", "権限なし");
+  String get noAccess => _pick("无权限", "No access", "権限なし");
 
   String get neverConnected =>
       _pick("尚无成功连接", "No successful connections yet", "接続履歴はありません");
-
-  String get lanPermissions => _pick("局域网权限…", "LAN permissions…", "LAN の権限…");
-
-  String get remotePermissions =>
-      _pick("远程权限…", "Remote permissions…", "リモート接続の権限…");
 
   String get renameLocally =>
       _pick("本机改名", "Rename on this computer", "この PC で名前を変更");
@@ -461,6 +500,90 @@ class DesktopStrings {
 
   String get chooseTool => _pick("选择工具", "Choose a tool", "ツールを選択");
 
+  String get bindAndShare =>
+      _pick('绑定并共享全部', 'Bind and share all', 'すべて接続して共有');
+  String get catalogSelectProjects =>
+      _pick('选择项目', 'Select projects', 'プロジェクトを選択');
+  String get manageBoundTool => _pick('管理', 'Manage', '管理');
+  String get catalogBindingScope => _pick(
+    '与有权限的配对手机共享当前和未来项目的会话。',
+    'Share sessions from current and future projects with authorized paired phones.',
+    '現在と今後のプロジェクトの会話を、権限のあるペアリング済み端末と共有します。',
+  );
+  String get openCodeBindingPending => _pick(
+    '已绑定 OpenCode。请在管理工具中启动或连接本地服务，并按需配置认证。',
+    'OpenCode is bound. Start or connect the local service from Manage tools and enter credentials if needed.',
+    'OpenCode を接続しました。ツールの管理からローカルサービスを起動または接続し、必要に応じて認証情報を入力してください。',
+  );
+  String get shareAllProjectOption => _pick(
+    '共享当前和未来的全部项目',
+    'Share all current and future projects',
+    '現在と今後のすべてのプロジェクトを共有する',
+  );
+  String get chooseInstallOrDataFolder =>
+      _pick('手动选择目录', 'Choose folder manually', 'フォルダーを手動で選択');
+  String get toolImportFolder => _pick(
+    '选择工具的安装目录或数据目录',
+    'Choose the tool installation or data folder',
+    'ツールのインストール先またはデータフォルダーを選択',
+  );
+  String get unrecognizedToolFolder => _pick(
+    '未能识别所选目录中的工具。请选择其安装目录或数据目录。',
+    'No supported tool was identified in this folder. Choose its installation or data folder.',
+    'このフォルダーでは対応ツールを識別できませんでした。インストール先またはデータフォルダーを選択してください。',
+  );
+  String get noInstalledTools => _pick(
+    '未发现已安装的受支持工具。',
+    'No supported installations were detected.',
+    '対応するツールがインストールされていません。',
+  );
+  String get manualHistory =>
+      _pick('手动导入会话', 'Import session history', '会話履歴をインポート');
+  String get chooseMatchingTool => _pick(
+    '此目录可能属于以下工具。请选择。',
+    'Select the tool this folder belongs to.',
+    'フォルダーに対応するツールを選択してください。',
+  );
+  String get changeToolLocation => _pick('更改来源', 'Change source', 'ソースを変更');
+  String get openCodeServiceHelp => _pick(
+    '请启动 OpenCode 本地服务（例如运行 opencode serve --port 4096）。如果服务需要认证，请填写凭据后重新检测。',
+    'Start the local OpenCode service, for example with opencode serve --port 4096. If the service requires authentication, enter the credentials and check again.',
+    'OpenCode のローカルサービスを起動してください。例 opencode serve --port 4096。認証が必要な場合は認証情報を入力して再確認してください。',
+  );
+  String get noBindingProjects => _pick(
+    '当前没有可选择的项目。',
+    'There are no projects to select yet.',
+    '選択できるプロジェクトはまだありません。',
+  );
+  String get previouslySharedProject =>
+      _pick('此前共享的项目', 'Previously shared project', '以前共有したプロジェクト');
+  String previouslySharedProjectHint(String id) => _pick(
+    '目前无法发现此项目 · $id',
+    'This project is currently unavailable · $id',
+    'このプロジェクトは現在利用できません · $id',
+  );
+  String previewModel(String model, bool configured) => configured
+      ? _pick(
+          '新会话默认模型 · $model',
+          'Default for new sessions · $model',
+          '新規会話の既定モデル · $model',
+        )
+      : _pick(
+          '最近会话模型 · $model',
+          'Latest session model · $model',
+          '最近の会話モデル · $model',
+        );
+  String shareAllToolProjects(String tool) => _pick(
+    '共享 $tool 当前及未来项目中的现有和新增会话。仅授予已有对应共享权限的配对手机。',
+    'Share existing and new sessions from all current and future $tool projects with paired phones that have the corresponding access.',
+    '現在および今後の $tool プロジェクトにある既存・新規会話を、対応する権限のあるペアリング済み端末と共有します。',
+  );
+  String shareSelectedToolProjects(String tool) => _pick(
+    '只共享所选 $tool 项目中的现有和新增会话。其他项目之后需要单独勾选。',
+    'Share existing and new sessions in the selected $tool projects. Select other projects separately as needed.',
+    '選択した $tool プロジェクト内の既存・新規会話を共有します。他のプロジェクトは個別に選択してください。',
+  );
+
   String get previewSource => _pick("预览来源", "Preview source", "ソースのプレビュー");
 
   String get back => _pick("上一步", "Back", "戻る");
@@ -542,16 +665,8 @@ class DesktopStrings {
     "前回の接続 · $channel · $date $time",
   );
 
-  String phoneDetail(
-    Object? suffix,
-    String last,
-    String lanPermission,
-    String remotePermission,
-  ) => _pick(
-    "编号 $suffix · $last\n局域网 $lanPermission · 远程 $remotePermission",
-    "ID $suffix · $last\nLAN: $lanPermission · Remote: $remotePermission",
-    "ID $suffix · $last\nLAN: $lanPermission · リモート: $remotePermission",
-  );
+  String phoneNumber(String suffix) =>
+      _pick("编号 $suffix", "ID $suffix", "ID $suffix");
 
   String managePhone(String name) =>
       _pick("管理 $name", "Manage $name", "$name を管理");

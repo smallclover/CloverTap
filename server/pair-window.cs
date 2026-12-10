@@ -1,11 +1,14 @@
 using System;
 using System.Drawing;
+using System.Collections.Generic;
 using System.Drawing.Imaging;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using System.Web.Script.Serialization;
+using Microsoft.Win32;
 
 public sealed class CloverPairWindow : Form {
     private readonly QrView qr = new QrView();
@@ -14,7 +17,11 @@ public sealed class CloverPairWindow : Form {
     private readonly Timer timer = new Timer();
     private readonly NotifyIcon tray = new NotifyIcon();
     private readonly string snapshot = Environment.GetEnvironmentVariable("CLOVERTAP_PAIR_SNAPSHOT");
-    private DateTime expires, retry, update;
+    private readonly string state = Environment.GetEnvironmentVariable("CLOVERTAP_PAIR_STATE");
+    private DateTime expires, retry, update, nextAppearanceCheck;
+    private string appliedAppearance;
+    private DateTime appearanceStamp;
+    private string palette = "mobile", colorMode = "system";
     private string availableRoutes, statusKey;
     private string language = Environment.GetEnvironmentVariable("CLOVERTAP_UI_LANGUAGE");
     private readonly Label heading = new Label(), instructions = new Label(), routeHint = new Label();
@@ -63,12 +70,81 @@ public sealed class CloverPairWindow : Form {
         using (var form = new CloverPairWindow()) Application.Run(form);
     }
 
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    private static Color Rgb(int color) { return Color.FromArgb(unchecked((int)0xff000000) | color); }
+
+    private bool ReadDarkMode() {
+        if (colorMode == "dark" || colorMode == "light") return colorMode == "dark";
+        try {
+            return Object.Equals(Registry.GetValue(
+                @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                "AppsUseLightTheme", 1), 0);
+        } catch (System.Security.SecurityException) { return false; }
+          catch (UnauthorizedAccessException) { return false; }
+    }
+
+    private void ApplyAppearance() {
+        string file = String.IsNullOrEmpty(state) ? null : Path.Combine(state, "desktop-appearance.json");
+        try {
+            var stamp = file != null && File.Exists(file) ? File.GetLastWriteTimeUtc(file) : DateTime.MinValue;
+            if (stamp != appearanceStamp) {
+                var data = stamp == DateTime.MinValue ? null :
+                    new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(file));
+                object value;
+                palette = data != null && data.TryGetValue("palette", out value) ? value as string : "mobile";
+                colorMode = data != null && data.TryGetValue("brightness", out value) ? value as string : "system";
+                appearanceStamp = stamp;
+            }
+        } catch (IOException) {} catch (UnauthorizedAccessException) {}
+          catch (ArgumentException) {} catch (InvalidOperationException) {}
+        bool dark = ReadDarkMode(), contrast = SystemInformation.HighContrast;
+        bool minimal = !String.IsNullOrEmpty(state) && File.Exists(Path.Combine(state, "desktop-theme-minimal"));
+        string scheme = minimal ? "minimal" : palette;
+        string key = scheme + "/" + dark + "/" + contrast;
+        if (appliedAppearance == key) return;
+        appliedAppearance = key;
+
+        Color paper = Rgb(dark ? 0x181818 : 0xffffff);
+        Color ink = Rgb(dark ? 0xf2f2f2 : 0x202124);
+        Color accent = Rgb(dark ? 0x83d9b7 : 0x086b52);
+        Color buttonInk = Rgb(dark ? 0x10251d : 0xffffff);
+        switch (scheme) {
+        case "minimal":
+            accent = ink; buttonInk = paper; break;
+        case "apricot":
+            paper = Rgb(dark ? 0x1c201c : 0xfaf9f5); ink = Rgb(dark ? 0xf0f0e7 : 0x222923);
+            accent = Rgb(dark ? 0xa3d5b5 : 0x28644d); buttonInk = Rgb(dark ? 0x192c21 : 0xfffdf7); break;
+        case "mist":
+            paper = Rgb(dark ? 0x181c22 : 0xfcfcfd); ink = Rgb(dark ? 0xedf1f7 : 0x202b3b);
+            accent = Rgb(dark ? 0x92bfff : 0x2866b6); buttonInk = Rgb(dark ? 0x12253e : 0xffffff); break;
+        case "lilac":
+            paper = Rgb(dark ? 0x1c1a21 : 0xfcfbfd); ink = Rgb(dark ? 0xf1edf6 : 0x292638);
+            accent = Rgb(dark ? 0xc2b3f0 : 0x6451a2); buttonInk = Rgb(dark ? 0x292041 : 0xffffff); break;
+        }
+        BackColor = contrast ? SystemColors.Window : paper;
+        ForeColor = contrast ? SystemColors.WindowText : ink;
+        qr.BackColor = BackColor;
+        generate.BackColor = contrast ? SystemColors.Highlight : accent;
+        generate.ForeColor = contrast ? SystemColors.HighlightText : buttonInk;
+        generate.FlatAppearance.BorderColor = generate.BackColor;
+        generate.FlatAppearance.MouseOverBackColor = dark ? ControlPaint.Light(accent, .12f) : ControlPaint.Dark(accent, .1f);
+        generate.FlatAppearance.MouseDownBackColor = dark ? ControlPaint.Light(accent, .20f) : ControlPaint.Dark(accent, .2f);
+        int caption = dark && !contrast ? 1 : 0;
+        DwmSetWindowAttribute(Handle, 20, ref caption, sizeof(int));
+    }
+
+    protected override bool ProcessCmdKey(ref Message message, Keys keyData) {
+        if (keyData != Keys.Escape) return base.ProcessCmdKey(ref message, keyData);
+        Close();
+        return true;
+    }
+
     private CloverPairWindow() {
         if (String.IsNullOrEmpty(language)) language = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
         StartPosition = FormStartPosition.CenterScreen;
-        Font = new Font("Microsoft YaHei UI", 10);
-        BackColor = Color.White;
-        ForeColor = Color.FromArgb(23, 22, 26);
+        Font = new Font(language=="zh" ? "Microsoft YaHei UI" : language=="ja" ? "Yu Gothic UI" : "Segoe UI", 10);
         AutoScaleMode = AutoScaleMode.None;
         var screen = Screen.FromPoint(Cursor.Position).WorkingArea;
         MinimumSize = new Size(Math.Min(340, screen.Width), Math.Min(430, screen.Height));
@@ -100,11 +176,6 @@ public sealed class CloverPairWindow : Form {
         generate.Padding = new Padding(12, 2, 12, 2);
         generate.UseVisualStyleBackColor = false;
         generate.FlatStyle = FlatStyle.Flat;
-        generate.BackColor = Color.FromArgb(241, 235, 250);
-        generate.ForeColor = Color.FromArgb(89, 66, 126);
-        generate.FlatAppearance.BorderColor = Color.FromArgb(213, 199, 236);
-        generate.FlatAppearance.MouseOverBackColor = Color.FromArgb(232, 222, 245);
-        generate.FlatAppearance.MouseDownBackColor = Color.FromArgb(225, 212, 243);
         generate.Click += delegate { RequestNew(); };
         layout.Controls.Add(generate, 0, 5);
         Controls.Add(layout);
@@ -141,6 +212,7 @@ public sealed class CloverPairWindow : Form {
             // suppress the first top-level form until explicitly shown again.
             ShowWindow(Handle, 5);
             Activate();
+            ApplyAppearance();
             Task.Run((Action)ReadCommands);
             timer.Start();
             RequestNew();
@@ -234,6 +306,10 @@ public sealed class CloverPairWindow : Form {
             if (!staleSnapshot && Visible && availableRoutes != null && expires > now) SaveSnapshot();
         }
         if (!Visible) return;
+        if (now >= nextAppearanceCheck) {
+            nextAppearanceCheck = now.AddSeconds(1);
+            ApplyAppearance();
+        }
         if (retry != DateTime.MinValue && now >= retry && !pending) RequestOnce();
         if (expires == DateTime.MinValue) return;
         var seconds = (int)Math.Ceiling((expires - now).TotalSeconds);
@@ -304,6 +380,9 @@ public sealed class CloverPairWindow : Form {
             if (scale < 1) return;
             var left = (area.Width - dimension * scale) / 2;
             var top = (area.Height - dimension * scale) / 2;
+            // Keep the four-module quiet zone white in every theme.
+            g.FillRectangle(Brushes.White, left - 4 * scale, top - 4 * scale,
+                (dimension + 8) * scale, (dimension + 8) * scale);
             for (var y = 0; y < dimension; y++) {
                 for (var x = 0; x < dimension; ) {
                     if (bits[y * dimension + x] == '0') { x++; continue; }

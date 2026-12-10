@@ -6,3 +6,5 @@
 - `claude-code.png` 取自 Anthropic Claude Code Windows CLI 的 `claude.exe` 第 0 个图标资源。[Claude Code 官方文档](https://code.claude.com/docs/en/overview)
 
 图标用于标识设备实际共享的工具。卡面立绘沿用模型图鉴资源。
+
+公开源码使用应用自带的通用标记或工具名称显示 Qoder、WorkBuddy 和 Google Antigravity。

@@ -25,7 +25,7 @@ internal data class WatchTarget(val values: List<String>) {
 
     // MainActivity is also the public launcher. Accept only routes issued for one
     // of this installation's own notification PendingIntents, including cold starts.
-    fun tag(context: Context): String {
+    fun tag(context: Context, parts: List<String> = values): String {
         val prefs = context.getSharedPreferences("watch_intents", Context.MODE_PRIVATE)
         val stored = prefs.getString("key", null)
         val key = if (stored != null) Base64.decode(stored, Base64.NO_WRAP) else {
@@ -35,8 +35,10 @@ internal data class WatchTarget(val values: List<String>) {
         }
         val mac = Mac.getInstance("HmacSHA256")
         mac.init(SecretKeySpec(key, "HmacSHA256"))
-        return Base64.encodeToString(mac.doFinal(JSONArray(values).toString().toByteArray()), Base64.URL_SAFE or Base64.NO_WRAP)
+        return Base64.encodeToString(mac.doFinal(JSONArray(parts).toString().toByteArray()), Base64.URL_SAFE or Base64.NO_WRAP)
     }
+
+    fun sessionTag(context: Context) = "session." + tag(context, values.take(4))
 
     companion object {
         val fields = listOf("deviceId", "toolId", "projectId", "sessionId", "turnId")
@@ -48,6 +50,46 @@ internal data class WatchTarget(val values: List<String>) {
 }
 
 internal data class WatchCard(val target: WatchTarget, val title: String, val body: String, val confirmedRunning: Boolean)
+
+internal data class WatchOpen(
+    val target: WatchTarget,
+    val completion: Boolean? = null,
+    val batch: String? = null,
+    val through: Long = 0,
+    val order: Int? = null,
+    val count: Int = 1,
+) {
+    fun bundle() = target.bundle().apply {
+        completion?.let { putBoolean("completion", it) }
+        batch?.let { putString("batch", it) }
+        putLong("through", through)
+        order?.let { putInt("turnOrder", it) }
+        putInt("completedCount", count)
+    }
+
+    fun asMap(): Map<String, Any> = buildMap {
+        putAll(target.asMap())
+        completion?.let { put("completion", it) }
+        order?.let { put("turnOrder", it) }
+        if (completion == true) put("completedCount", count)
+    }
+
+    fun signature(context: Context) = target.tag(context, when (completion) {
+        null -> target.values
+        false -> target.values + "live"
+        true -> target.values + listOf("completed", batch.orEmpty(), through.toString(), order.toString(), count.toString())
+    })
+
+    companion object {
+        fun from(bundle: Bundle): WatchOpen? {
+            val target = WatchTarget.from(bundle::getString) ?: return null
+            val completion = if (bundle.containsKey("completion")) bundle.getBoolean("completion") else null
+            return WatchOpen(target, completion, bundle.getString("batch"), bundle.getLong("through"),
+                if (bundle.containsKey("turnOrder")) bundle.getInt("turnOrder") else null,
+                bundle.getInt("completedCount", 1))
+        }
+    }
+}
 
 internal class WatchNotifications(private val context: Context) {
     private val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -94,21 +136,20 @@ internal class WatchNotifications(private val context: Context) {
             }))
     }
 
-    fun running(card: WatchCard): Notification = build(card, true)
+    fun running(card: WatchCard): Notification = build(card, WatchOpen(card.target, completion = false))
 
-    fun completed(card: WatchCard) {
-        if (usable(COMPLETED)) manager.notify(card.target.tag(context), COMPLETED_ID, build(card, false))
-    }
+    fun completed(card: WatchCard, snapshot: WatchOpen): Notification = build(card, snapshot)
 
-    private fun build(card: WatchCard, running: Boolean): Notification {
+    private fun build(card: WatchCard, snapshot: WatchOpen): Notification {
+        val running = snapshot.completion != true
         val strings = WatchLocale.resources(context)
         val id = if (running) RUNNING else COMPLETED
         val signature = card.target.tag(context)
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val flags = PendingIntent.FLAG_IMMUTABLE
         val open = Intent(context, MainActivity::class.java)
-            .setAction(context.packageName + ".watch.OPEN." + signature)
+            .setAction(context.packageName + ".watch.OPEN." + snapshot.signature(context))
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .putExtra(TARGET, card.target.bundle())
+            .putExtra(TARGET, snapshot.bundle())
         val publicCard = NotificationCompat.Builder(context, id).setSmallIcon(R.drawable.ic_watch_notification)
             .setContentTitle(strings.getString(R.string.app_name))
             .setContentText(strings.getString(if (running) R.string.watch_private_running else R.string.watch_private_completed))
@@ -118,7 +159,7 @@ internal class WatchNotifications(private val context: Context) {
             .setContentTitle(card.title).setContentText(card.body).setShowWhen(false)
             .setContentIntent(PendingIntent.getActivity(context, 0, open, flags))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(publicCard)
-            .setOnlyAlertOnce(true).setOngoing(running).setAutoCancel(!running)
+            .setOnlyAlertOnce(true).setOngoing(running)
         if (running) {
             val stop = Intent(context, WatchService::class.java).setAction(WatchService.STOP + signature)
             val stopIntent = PendingIntent.getService(context, 0, stop, flags)
@@ -126,10 +167,15 @@ internal class WatchNotifications(private val context: Context) {
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
                 .addAction(0, strings.getString(R.string.watch_pause), stopIntent).setDeleteIntent(stopIntent)
+            if (card.confirmedRunning) b.setColor(0xff196746.toInt())
             if (card.confirmedRunning && Build.VERSION.SDK_INT >= 36 && canPromote()) {
                 b.setShortCriticalText(strings.getString(R.string.watch_running)).setRequestPromotedOngoing(true)
                 if (!b.build().hasPromotableCharacteristics()) b.setRequestPromotedOngoing(false)
             }
+        } else {
+            val dismiss = Intent(open).setClass(context, CompletionDismissed::class.java)
+            b.setDeleteIntent(PendingIntent.getBroadcast(context, 0, dismiss, flags))
+                .setStyle(NotificationCompat.BigTextStyle().bigText(card.body))
         }
         return b.build()
     }
@@ -138,15 +184,15 @@ internal class WatchNotifications(private val context: Context) {
         const val RUNNING = "watch_running"
         const val COMPLETED = "watch_completed"
         const val RUNNING_ID = 41001
-        private const val COMPLETED_ID = 41002
+        const val COMPLETED_ID = 41002
         const val TARGET = "clovertap.watch.target"
 
-        fun fromIntent(context: Context, intent: Intent?): WatchTarget? {
+        fun fromIntent(context: Context, intent: Intent?): WatchOpen? {
             val prefix = context.packageName + ".watch.OPEN."
             if (intent?.action?.startsWith(prefix) != true) return null
             val data = intent.getBundleExtra(TARGET) ?: return null
-            val target = WatchTarget.from(data::getString) ?: return null
-            return target.takeIf { intent.action == prefix + target.tag(context) }
+            val target = WatchOpen.from(data) ?: return null
+            return target.takeIf { intent.action == prefix + target.signature(context) }
         }
     }
 }

@@ -138,23 +138,14 @@ class _RelayDialogState extends State<_RelayDialog> {
 String? modelField(Object? value) =>
     value is String && value.trim().isNotEmpty ? value.trim() : null;
 
-final _toolEntryStyle =
-    OutlinedButton.styleFrom(
-      foregroundColor: _irisInk,
-      backgroundColor: _irisTint,
-    ).copyWith(
-      side: WidgetStateProperty.resolveWith(
-        (states) => states.contains(WidgetState.focused)
-            ? const BorderSide(color: _iris, width: 2)
-            : const BorderSide(color: _irisBorder),
-      ),
-    );
-
 extension _ToolNames on DesktopStrings {
   String toolName(String? id) => switch (id) {
     'codex' => 'Codex',
     'opencode' => 'OpenCode',
     'deepseek-harness' => 'DeepSeek Harness',
+    'qoder' => 'Qoder',
+    'workbuddy' => 'WorkBuddy',
+    'antigravity' => 'Google Antigravity',
     'claude-code' || 'claudecode' => 'Claude Code',
     _ => id ?? unknownTool,
   };
@@ -167,6 +158,45 @@ extension _ToolNames on DesktopStrings {
     'disabled' => disabled,
     _ => pending,
   };
+
+  String cardModelDescription(ToolCardModel? model) {
+    final label = model?.label(locale);
+    String localize(String zh, String en, String ja) =>
+        switch (locale.languageCode) {
+          'zh' => zh,
+          'ja' => ja,
+          _ => en,
+        };
+    if (model == null || label == null) {
+      return localize('模型未报告', 'Model not reported', 'モデル情報なし');
+    }
+    final source = switch (model.source) {
+      ToolCardModelSource.active =>
+        model.isSelection || model.isAuto
+            ? localize('活动会话选中', 'Selected in active session', '実行中のセッションで選択')
+            : model.isReported
+            ? localize('活动会话使用', 'Used in active session', '実行中のセッションで使用')
+            : localize('活动会话记录', 'Active session record', '実行中のセッションの記録'),
+      ToolCardModelSource.recent =>
+        model.isSelection || model.isAuto
+            ? localize('最近会话选中', 'Selected in recent session', '最近のセッションで選択')
+            : model.isReported
+            ? localize('最近使用', 'Last used model', '最後に使用したモデル')
+            : localize('最近会话记录', 'Recent session record', '最近のセッションの記録'),
+      ToolCardModelSource.configured => localize(
+        '新会话默认',
+        'Default for new sessions',
+        '新規セッションの既定モデル',
+      ),
+    };
+    final actual = model.actualLabel(locale);
+    final name = actual != null
+        ? '$label ($actual)'
+        : model.isAuto
+        ? '$label · ${localize('实际回复模型未知', 'Reply model unknown', '応答モデル不明')}'
+        : label;
+    return '$name · $source';
+  }
 }
 
 extension Management on _Desk {
@@ -183,196 +213,191 @@ extension Management on _Desk {
 
   String toolScope(Json tool) => tool['projectIds'] is List
       ? l.scopeCount((tool['projectIds'] as List).length)
+      : tool['projectMode'] == 'discovered' ||
+            tool['projectMode'] == 'workspaces'
+      ? l.shareAllProjectOption
       : l.inheritScope;
 
-  Widget toolGrid(BuildContext c) {
-    if (tools.isEmpty) return boxText(l.noTools);
-    return LayoutBuilder(
-      builder: (ctx, box) {
-        final width = box.maxWidth > 620
-            ? (box.maxWidth - 16) / 2
-            : box.maxWidth;
-        return Wrap(
-          spacing: 16,
-          runSpacing: 12,
-          children: tools.map((t) {
-            final id = t['id'] as String, enabled = t['enabled'] == true;
-            final status = enabled
-                ? (device['sourceStatus'] as Json? ?? {})[id]
-                : 'disabled';
-            return SizedBox(
-              width: width,
-              child: Card(
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: canEdit ? () => editTool(c, original: t) : null,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (!minimal)
-                        Container(
-                          height: (width * .48).clamp(148.0, 208.0).toDouble(),
-                          decoration: const BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [Color(0xfffaf9fb), _irisTint],
-                            ),
-                          ),
-                          padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
-                          child: DesktopToolPortrait(toolId: id),
-                        ),
-                      Padding(
-                        padding: const EdgeInsets.all(15),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  toolLabel(id, size: 18),
-                                  Text(
-                                    enabled
-                                        ? l.enabledStatus(l.stateName(status))
-                                        : l.disabled,
-                                  ),
-                                  Text(
-                                    toolSource(t),
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  Text(toolScope(t)),
-                                ],
-                              ),
-                            ),
-                            if (canEdit)
-                              TextButton(
-                                onPressed: () => editTool(c, original: t),
-                                child: Text(l.configure),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          }).toList(),
-        );
-      },
-    );
+  String toolStatus(Json tool) {
+    if (tool['enabled'] != true) return 'disabled';
+    return (device['sourceStatus'] as Json?)?[tool['id']]?.toString() ?? '';
   }
 
-  Widget toolLabel(String id, {required double size}) => Row(
-    mainAxisSize: MainAxisSize.min,
+  ToolCardModel? toolModel(Json tool) => tool['enabled'] == true
+      ? ToolCardModel.parse((device['toolModels'] as Json?)?[tool['id']])
+      : null;
+
+  Widget toolDescription(BuildContext c, Json tool) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      DesktopToolMark(toolId: id, minimal: minimal),
-      const SizedBox(width: 7),
-      Flexible(
-        child: Text(
-          l.toolName(id),
-          style: TextStyle(fontSize: size, fontWeight: FontWeight.w700),
-        ),
+      Text(
+        l.toolName(tool['id']),
+        style: const TextStyle(fontWeight: FontWeight.w700),
       ),
+      Text(
+        l.cardModelDescription(toolModel(tool)),
+        style: Theme.of(c).textTheme.bodySmall,
+      ),
+      Text(
+        toolSource(tool),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: Theme.of(c).textTheme.bodySmall,
+      ),
+      Text(toolScope(tool), style: Theme.of(c).textTheme.bodySmall),
     ],
   );
 
-  List<Widget> toolPage(BuildContext c) => [
-    Align(
-      alignment: Alignment.centerLeft,
-      child: FilledButton.icon(
-        onPressed: canEdit ? () => editTool(c) : null,
-        icon: const Icon(Icons.add),
-        label: Text(l.addTool),
-      ),
-    ),
-    if (tools.isEmpty)
-      Padding(
-        padding: const EdgeInsets.only(top: 14),
-        child: boxText(l.afterAdd),
-      ),
-    for (final t in tools)
-      Padding(
-        padding: const EdgeInsets.only(top: 12),
-        child: Card(
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Wrap(
-              spacing: 18,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
+  Widget overviewTool(BuildContext c, Json tool) {
+    final status = toolStatus(tool);
+    final indicator = _StatusDot(
+      l.stateName(status),
+      positive: status == 'ready',
+    );
+    final description = toolDescription(c, tool);
+    return InkWell(
+      onTap: canEdit ? () => editTool(c, original: tool) : null,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 8),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final stacked =
+                box.maxWidth < MediaQuery.textScalerOf(context).scale(305);
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SizedBox(
-                  width: 190,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      toolLabel(t['id'] as String, size: 19),
-                      Text(
-                        toolSource(t),
-                        overflow: TextOverflow.ellipsis,
-                        maxLines: 2,
-                      ),
-                      Text(
-                        t['enabled'] == true
-                            ? l.enabledStatus(
-                                l.stateName(
-                                  (device['sourceStatus'] as Json?)?[t['id']],
-                                ),
-                              )
-                            : l.disabled,
-                      ),
-                      Text(
-                        toolScope(t),
-                        style: Theme.of(c).textTheme.bodySmall,
-                      ),
-                    ],
-                  ),
-                ),
-                TextButton(
-                  onPressed: canEdit ? () => editTool(c, original: t) : null,
-                  child: Text(l.configure),
-                ),
-                TextButton(
-                  onPressed: canEdit ? () => testTool(t) : null,
-                  child: Text(l.testConnection),
-                ),
-                TextButton(
-                  onPressed: canEdit
-                      ? () => saveTools(
-                          tools
-                              .map(
-                                (a) => a['id'] == t['id']
-                                    ? {...a, 'enabled': a['enabled'] != true}
-                                    : a,
-                              )
-                              .toList(),
+                _RowMark(DesktopToolMark(toolId: tool['id'], minimal: minimal)),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: stacked
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            description,
+                            const SizedBox(height: 4),
+                            indicator,
+                          ],
                         )
-                      : null,
-                  child: Text(t['enabled'] == true ? l.disable : l.enable),
+                      : description,
                 ),
-                IconButton(
-                  tooltip: l.removeTool(l.toolName(t['id'])),
-                  icon: const Icon(Icons.delete_outline),
-                  onPressed: canEdit
-                      ? () async {
-                          if (await confirm(
-                            c,
-                            (l) => l.removeToolQuestion(l.toolName(t['id'])),
-                            (l) => l.removeToolBody,
-                          )) {
-                            await saveTools(
-                              tools.where((a) => a['id'] != t['id']).toList(),
-                            );
-                          }
-                        }
-                      : null,
-                ),
+                if (!stacked) ...[
+                  const SizedBox(width: 8),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 105),
+                    child: indicator,
+                  ),
+                  if (canEdit) const Icon(Icons.chevron_right, size: 17),
+                ],
               ],
-            ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget toolManagementRow(
+    BuildContext c,
+    Json tool, {
+    required bool iconsOnly,
+  }) {
+    final id = tool['id'] as String;
+    final status = toolStatus(tool);
+    final description = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _RowMark(
+          DesktopToolMark(toolId: id, minimal: minimal),
+          key: const ValueKey('desktop-managed-mark'),
+        ),
+        const SizedBox(width: _managedMarkGap),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              toolDescription(c, tool),
+              const SizedBox(height: 4),
+              _StatusDot(l.stateName(status), positive: status == 'ready'),
+            ],
           ),
         ),
+      ],
+    );
+    final controls = Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        OutlinedButton(
+          onPressed: canEdit ? () => editTool(c, original: tool) : null,
+          child: Text(l.configure),
+        ),
+        TextButton(
+          onPressed: canEdit ? () => testTool(tool) : null,
+          child: Text(l.testConnection),
+        ),
+        TextButton(
+          onPressed: canEdit
+              ? () => saveTools([
+                  for (final current in tools)
+                    if (current['id'] == id)
+                      {...current, 'enabled': current['enabled'] != true}
+                    else
+                      current,
+                ])
+              : null,
+          child: Text(tool['enabled'] == true ? l.disable : l.enable),
+        ),
+        IconButton(
+          tooltip: l.removeTool(l.toolName(id)),
+          icon: const Icon(Icons.delete_outline, size: 18),
+          onPressed: canEdit
+              ? () async {
+                  if (await confirm(
+                    c,
+                    (l) => l.removeToolQuestion(l.toolName(id)),
+                    (l) => l.removeToolBody,
+                  )) {
+                    await saveTools(
+                      tools.where((item) => item['id'] != id).toList(),
+                    );
+                  }
+                }
+              : null,
+        ),
+      ],
+    );
+    return Padding(
+      key: ValueKey(('desktop-tool', id)),
+      padding: const EdgeInsets.symmetric(vertical: 13),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          description,
+          const SizedBox(height: 9),
+          Padding(
+            padding: EdgeInsetsDirectional.only(
+              start: iconsOnly ? 0 : _RowMark.size + _managedMarkGap,
+            ),
+            child: controls,
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> toolPage(BuildContext c, {required bool iconsOnly}) => [
+    if (tools.isEmpty)
+      boxText(l.afterAdd)
+    else
+      _RowList(
+        key: const ValueKey('desktop-tools-list'),
+        horizontalInset: _managedCardInset,
+        children: [
+          for (final tool in tools)
+            toolManagementRow(c, tool, iconsOnly: iconsOnly),
+        ],
       ),
     group(
       l.sharedProjects,
@@ -384,27 +409,39 @@ extension Management on _Desk {
         label: Text(l.addFolder),
       ),
     ),
-    if (roots.isEmpty) boxText(l.noFolders),
-    for (final p in roots)
-      Card(
-        child: ListTile(
-          leading: const Icon(Icons.folder_outlined),
-          title: Text(
-            p.split(RegExp(r'[/\\]')).where((x) => x.isNotEmpty).lastOrNull ??
-                p,
-          ),
-          subtitle: Text(p),
-          trailing: IconButton(
-            tooltip: l.removeFolder,
-            icon: const Icon(Icons.remove_circle_outline),
-            onPressed: canEdit
-                ? () async {
-                    if (await confirm(c, (l) => l.stopSharing, (_) => p))
-                      await action('removeProject', {'path': p});
-                  }
-                : null,
-          ),
-        ),
+    if (roots.isEmpty)
+      boxText(l.noFolders)
+    else
+      _RowList(
+        key: const ValueKey('desktop-shared-projects-list'),
+        horizontalInset: _managedCardInset,
+        children: [
+          for (final p in roots)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              horizontalTitleGap: _managedMarkGap,
+              minLeadingWidth: _RowMark.size,
+              leading: const _RowMark(Icon(Icons.folder_outlined, size: 18)),
+              title: Text(
+                p
+                        .split(RegExp(r'[/\\]'))
+                        .where((x) => x.isNotEmpty)
+                        .lastOrNull ??
+                    p,
+              ),
+              subtitle: Text(p),
+              trailing: IconButton(
+                tooltip: l.removeFolder,
+                icon: const Icon(Icons.remove_circle_outline),
+                onPressed: canEdit
+                    ? () async {
+                        if (await confirm(c, (l) => l.stopSharing, (_) => p))
+                          await action('removeProject', {'path': p});
+                      }
+                    : null,
+              ),
+            ),
+        ],
       ),
   ];
   Future<bool> confirm(
@@ -415,6 +452,7 @@ extension Management on _Desk {
   }) async =>
       await showDialog<bool>(
         context: c,
+        animationStyle: dialogAnimation,
         builder: (ctx) {
           final l = DesktopStrings(Localizations.localeOf(ctx));
           return AlertDialog(
@@ -459,10 +497,13 @@ extension Management on _Desk {
     try {
       final updated = await showDialog<Json>(
         context: c,
+        animationStyle: dialogAnimation,
         builder: (_) => ToolSetup(
+          minimal: minimal,
           bridge: bridge,
           configured: tools,
           original: original,
+          model: original == null ? null : toolModel(original),
           revision: info['revision'],
         ),
       );
@@ -477,6 +518,9 @@ extension Management on _Desk {
       unawaited(tick());
     }
   }
+
+  AnimationStyle? get dialogAnimation =>
+      reduceMotion ? AnimationStyle.noAnimation : null;
 
   String languageName(String value) => switch (value) {
     'zh' => '简体中文',
@@ -498,6 +542,7 @@ extension Management on _Desk {
             : () async {
                 final next = await showDialog<String>(
                   context: c,
+                  animationStyle: dialogAnimation,
                   builder: (ctx) => SimpleDialog(
                     title: Text(l.language),
                     children: [
@@ -517,52 +562,121 @@ extension Management on _Desk {
               },
       ),
     ),
-    ...phoneSettings(c),
     group(l.appearance),
     Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Wrap(
-          spacing: 18,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(l.theme),
-            SegmentedButton<bool>(
-              segments: [
-                ButtonSegment(
-                  value: false,
-                  icon: Icon(Icons.eco_outlined),
-                  label: Text(l.playful),
+      key: const ValueKey('desktop-appearance-card'),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          const horizontalInset = 16.0;
+          const columnGap = 10.0;
+          final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+          final labelWidth = 114 * scale;
+          final stacked =
+              box.maxWidth - 2 * horizontalInset <
+              labelWidth + columnGap + 340 * scale;
+
+          Widget choiceRow(String title, Widget options) {
+            final label = Text(title);
+            return Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: horizontalInset,
+                vertical: 10,
+              ),
+              child: stacked
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [label, const SizedBox(height: 7), options],
+                    )
+                  : Row(
+                      children: [
+                        SizedBox(width: labelWidth, child: label),
+                        const SizedBox(width: columnGap),
+                        Flexible(child: options),
+                      ],
+                    ),
+            );
+          }
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              choiceRow(
+                l.theme,
+                SegmentedButton<bool>(
+                  segments: [
+                    ButtonSegment(
+                      value: false,
+                      icon: const Icon(Icons.eco_outlined),
+                      label: Text(l.playful),
+                    ),
+                    ButtonSegment(
+                      value: true,
+                      icon: const Icon(Icons.contrast),
+                      label: Text(l.minimal),
+                    ),
+                  ],
+                  selected: {minimal},
+                  onSelectionChanged: !started || savingAppearance
+                      ? null
+                      : (v) async {
+                          final next = v.single;
+                          update(() => savingAppearance = true);
+                          try {
+                            await bridge.call('theme', {'minimal': next});
+                            update(() => minimal = next);
+                          } catch (e) {
+                            announce(l.diagnostic(clean(e)));
+                          } finally {
+                            update(() => savingAppearance = false);
+                          }
+                        },
                 ),
-                ButtonSegment(
-                  value: true,
-                  icon: Icon(Icons.contrast),
-                  label: Text(l.minimal),
+              ),
+              const Divider(height: 1),
+              choiceRow(
+                l.colorMode,
+                Wrap(
+                  spacing: 7,
+                  runSpacing: 5,
+                  children: [
+                    for (final value in _brightnesses)
+                      ChoiceChip(
+                        label: Text(l.brightnessName(value)),
+                        selected: appearance.brightness == value,
+                        onSelected: !started || savingAppearance
+                            ? null
+                            : (_) => saveAppearance(
+                                appearance.copyWith(brightness: value),
+                              ),
+                      ),
+                  ],
                 ),
-              ],
-              selected: {minimal},
-              onSelectionChanged: (v) async {
-                final next = v.first;
-                try {
-                  await bridge.call('theme', {'minimal': next});
-                  update(() => minimal = next);
-                } catch (e) {
-                  announce(l.diagnostic(clean(e)));
-                }
-              },
-            ),
-          ],
-        ),
-      ),
-    ),
-    const SizedBox(height: 8),
-    Card(
-      child: AppIconSetting(
-        channel: channel,
-        scope: l.iconScope,
-        onChanged: (value) {
-          if (value != darkIcon) update(() => darkIcon = value);
+              ),
+              const Divider(height: 1),
+              choiceRow(l.palette, paletteMenu(c)),
+              const Divider(height: 1),
+              SwitchListTile(
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: horizontalInset,
+                ),
+                title: Text(l.reduceMotion),
+                subtitle: Text(l.motionHint),
+                value: appearance.reduce,
+                onChanged: !started || savingAppearance
+                    ? null
+                    : (value) =>
+                          saveAppearance(appearance.copyWith(reduce: value)),
+              ),
+              const Divider(height: 1),
+              AppIconSetting(
+                channel: channel,
+                scope: l.iconScope,
+                onChanged: (value) {
+                  if (value != darkIcon) update(() => darkIcon = value);
+                },
+              ),
+            ],
+          );
         },
       ),
     ),
@@ -570,6 +684,19 @@ extension Management on _Desk {
     Card(
       child: Column(
         children: [
+          ListTile(
+            leading: const Icon(Icons.power_settings_new),
+            title: Text(running ? l.serviceRunning : l.serviceStopped),
+            trailing: OutlinedButton(
+              onPressed: canEdit
+                  ? () => action(info['started'] == true ? 'stop' : 'start')
+                  : null,
+              child: Text(
+                info['started'] == true ? l.stopService : l.startService,
+              ),
+            ),
+          ),
+          const Divider(height: 1),
           ListTile(
             leading: const Icon(Icons.lan_outlined),
             title: Text(l.lan),
@@ -596,6 +723,7 @@ extension Management on _Desk {
                 ? () async {
                     final url = await showDialog<String>(
                       context: c,
+                      animationStyle: dialogAnimation,
                       builder: (_) => _RelayDialog(
                         bridge: bridge,
                         current: modelField(info['relayUrl']) ?? '',

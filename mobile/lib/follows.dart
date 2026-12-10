@@ -54,8 +54,12 @@ class SessionFollows extends ChangeNotifier {
   FollowEntry forSession(SessionAddress address) =>
       _entries[address.key] ?? FollowEntry(address);
 
+  TaskStatus? liveTaskStatus(SessionAddress address) =>
+      _recent[address.key]?.status;
+
   String liveStatus(SessionAddress address) {
-    if (!_recent.containsKey(address.key)) return MobileCopy.waitingForFirstSync.current;
+    if (!_recent.containsKey(address.key))
+      return MobileCopy.waitingForFirstSync.current;
     final recent = _recent[address.key];
     if (recent == null) return MobileCopy.waitingForComputerSync.current;
     return recent.status.label;
@@ -585,26 +589,50 @@ class SessionFollows extends ChangeNotifier {
         latest?.status != previousStatus) {
       await _updateWatch();
     }
+    if (_disposed || _gone(entry)) return;
+    final monitor = book.device(entry.address.host);
+    if (entry.pending.isEmpty || monitor == null || !monitor.canViewShared) {
+      _notify();
+      return;
+    }
     final delivered = <String>{};
-    final newReceipts = <String>{};
+    final queued = <String, String?>{};
     for (final turn in entry.pending) {
-      if (_disposed) return;
-      // The session may have left and re-entered the tool's shared projects.
-      // Keep only a delivery fingerprint while the tool subscription exists.
+      // Fingerprints keep deliveries deduplicated across changes to shared projects.
       final receipt = rule == null
           ? null
           : sha256.convert(utf8.encode(jsonEncode([key, turn]))).toString();
       if (receipt != null && rule!.receipts.contains(receipt)) {
         delivered.add(turn);
-        continue;
+      } else {
+        queued[turn] = receipt;
       }
+    }
+    final session = monitor.sessionAt(entry.address);
+    final activities = {
+      for (final turn in turns ?? const <TurnActivity>[]) turn.id: turn
+    };
+    final title = session.displayTitle.trim();
+    final source = '${session.tool.name} · ${monitor.deviceName}';
+    final newReceipts = <String>{};
+    if (queued.isNotEmpty) {
       try {
         capabilities = await notices.showCompleted(
-          NoticeTarget.forSession(observed.address, turn),
+          CompletionNotice(
+            entry.address,
+            {
+              for (final turn in queued.keys)
+                turn: activities[turn] ?? entry.pendingActivity[turn],
+            },
+            title:
+                session.titleKind == 'followed' || title.isEmpty ? null : title,
+            source: source,
+            legacyTurns: entry.seen?.difference(entry.pending) ?? const {},
+          ),
         );
         if (capabilities.enabled && capabilities.completedEnabled) {
-          delivered.add(turn);
-          if (receipt != null) newReceipts.add(receipt);
+          delivered.addAll(queued.keys);
+          newReceipts.addAll(queued.values.whereType<String>());
         }
       } catch (_) {}
     }

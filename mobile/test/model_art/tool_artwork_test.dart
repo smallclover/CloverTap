@@ -152,25 +152,29 @@ void main() {
         await tester.tap(find.text('作者声明'));
         await tester.pump();
 
-        final featured = find.byWidgetPredicate(
-          (widget) => widget is Image && widget.semanticLabel == '${name}全身立绘',
-        );
+        final featured = find.byKey(ValueKey('gallery-hero-artwork-$family'));
         await _render(
           tester,
-          ChineseTestApp(
-            home: CloverGallery(initialFamily: cloverToolModelFamily(tool)),
-          ),
+          ChineseTestApp(home: CloverGallery(initialFamily: family)),
           match: find.descendant(of: featured, matching: _decoded),
         );
-        final gallery = tester.widget<Image>(featured);
-        expect(_assetOf(gallery), asset);
-        expect(find.text('作者 · ZipZipPipe'), findsOneWidget);
-        final source = find.text('原作');
+        expect(_assetOf(tester.widget<Image>(featured)),
+            'assets/character_art/$family-close.png');
+        expect(find.textContaining('ZipZipPipe'), findsNothing);
+        final source = find.text('查看原作');
         expect(source, findsNothing);
-        await tester.tap(find.byTooltip('查看大图'));
+        await tester.tap(find.byKey(const ValueKey('gallery-profile')));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('作品资料'));
+        await tester.tap(find.byKey(const ValueKey('gallery-open-artwork')));
         await tester.pumpAndSettle();
+        final fullImage = find.byWidgetPredicate(
+          (widget) => widget is Image && widget.semanticLabel == '${name}大图',
+        );
+        expect(_assetOf(tester.widget<Image>(fullImage)), asset);
+        expect(find.textContaining('ZipZipPipe'), findsNothing);
+        await tester.tap(find.text('个人资料'));
+        await tester.pumpAndSettle();
+        expect(find.text('ZipZipPipe'), findsOneWidget);
         await tester.ensureVisible(source);
         await tester.pumpAndSettle();
         await tester.tap(source);
@@ -184,28 +188,74 @@ void main() {
     );
   }
 
+  testWidgets('wallet keeps enough source pixels at high display densities',
+      (tester) async {
+    final art = find.byKey(const ValueKey('wallet-character-claude'));
+    const nativeWidth = 1536;
+    for (final density in [2.0, 4.0, 6.0]) {
+      await _render(
+        tester,
+        ChineseTestApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(devicePixelRatio: density),
+            child: child!,
+          ),
+          home: const Center(
+              child: SizedBox(
+            width: 180,
+            height: 137,
+            child: CloverToolBackdrop(toolId: 'claude', walletCard: true),
+          )),
+        ),
+        match: find.descendant(of: art, matching: _decoded),
+      );
+      final provider = tester.widget<Image>(art).image;
+      final requiredWidth = (tester.getSize(art).width * density).ceil();
+      if (requiredWidth < nativeWidth) {
+        expect((provider as ResizeImage).width, requiredWidth);
+        if (density == 4) expect(requiredWidth, greaterThan(1024));
+      } else {
+        expect(provider, isA<AssetImage>());
+      }
+    }
+  });
+
   testWidgets('DeepSeek gallery keeps the original full-height artwork', (
     tester,
   ) async {
-    final image = find.byWidgetPredicate(
-      (widget) => widget is Image && widget.semanticLabel == 'DeepSeek全身立绘',
+    final featured = find.byKey(
+      const ValueKey('gallery-hero-artwork-deepseek'),
     );
     await _render(
       tester,
       const ChineseTestApp(home: CloverGallery(initialFamily: 'deepseek')),
-      match: find.descendant(of: image, matching: _decoded),
+      match: find.descendant(of: featured, matching: _decoded),
     );
-    expect(_assetOf(tester.widget<Image>(image)), _deepseek);
+    expect(_assetOf(tester.widget<Image>(featured)),
+        'assets/character_art/deepseek-close.png');
     expect(find.text('许可条款'), findsNothing);
     expect(find.text('作者声明'), findsNothing);
-    await tester.tap(find.byTooltip('查看大图'));
+    await tester.tap(find.byKey(const ValueKey('gallery-profile')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('作品资料'));
+    await tester.tap(find.byKey(const ValueKey('gallery-open-artwork')));
     await tester.pumpAndSettle();
-    expect(find.text('人物设定'), findsOneWidget);
-    expect(find.text('趣闻'), findsOneWidget);
-    expect(find.text('原作'), findsOneWidget);
+    final image = find.byWidgetPredicate(
+      (widget) => widget is Image && widget.semanticLabel == 'DeepSeek大图',
+    );
+    expect(_assetOf(tester.widget<Image>(image)), _deepseek);
+    expect(find.text('CC BY-NC-SA 4.0'), findsNothing);
+    await tester.tap(find.text('个人资料'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('上善无形'), findsOneWidget);
+    expect(find.textContaining('ZipZipPipe'), findsOneWidget);
+    expect(find.text('查看原作'), findsOneWidget);
     expect(find.text('CC BY-NC-SA 4.0'), findsOneWidget);
+    final lore = find.text('人物设定');
+    await tester.ensureVisible(lore);
+    await tester.pumpAndSettle();
+    await tester.tap(lore);
+    await tester.pumpAndSettle();
+    expect(find.text('趣闻'), findsOneWidget);
     expect(find.text('许可条款'), findsOneWidget);
   });
 
@@ -316,12 +366,15 @@ void main() {
   testWidgets('canonical tool IDs display each verified portrait offline', (
     tester,
   ) async {
-    final manifest = await tester
-        .runAsync(() => rootBundle.loadString('assets/models/model-art.json'));
+    final manifest = await tester.runAsync(
+      () => rootBundle.loadString('assets/models/model-art.json'),
+    );
     final data = jsonDecode(manifest!) as Map;
     final models = (data['models'] as List).cast<Map>();
-    expect(models.map((model) => model['id']).toSet(),
-        cloverModelFamilyNames.keys.toSet());
+    expect(
+      models.map((model) => model['id']).toSet(),
+      cloverModelFamilyNames.keys.toSet(),
+    );
     for (final model in models) {
       final id = model['id'] as String;
       expect(cloverToolModelFamily(id), id);
@@ -334,8 +387,10 @@ void main() {
         await _render(
           tester,
           ChineseTestApp(
-              home: Center(
-                  child: SizedBox(width: 210, height: 142, child: artwork))),
+            home: Center(
+              child: SizedBox(width: 210, height: 142, child: artwork),
+            ),
+          ),
         );
         final image = tester.widget<Image>(find.byType(Image));
         expect(_assetOf(image), 'assets/models/$file', reason: id);
@@ -415,9 +470,11 @@ void main() {
       ('gpt', false, false, _gptPortrait),
       ('claude', true, false, _claudePortrait),
     ]) {
-      final expectedImage = find.byWidgetPredicate(
-        (widget) => widget is Image && _assetOf(widget) == asset,
-      );
+      final expectedImage = asset == idle
+          ? find.byKey(const ValueKey(idle))
+          : find.byWidgetPredicate(
+              (widget) => widget is Image && _assetOf(widget) == asset,
+            );
       await _render(
         tester,
         ChineseTestApp(
@@ -428,69 +485,237 @@ void main() {
         ),
         match: expectedImage,
       );
-      expect(tester.widget<Image>(expectedImage).fit, BoxFit.contain);
+      expect(
+        asset == idle
+            ? tester.widget<RawImage>(expectedImage).fit
+            : tester.widget<Image>(expectedImage).fit,
+        BoxFit.contain,
+      );
       if (asset != idle) {
-        expect(find.byWidgetPredicate(
-          (widget) => widget is Image && _assetOf(widget) == idle,
-        ), findsNothing);
+        expect(find.byKey(const ValueKey(idle)), findsNothing);
       }
     }
   });
 
-  testWidgets('all wallet portraits decode locally and respect reduced motion', (
-    tester,
-  ) async {
-    final sources = [
-      ...cloverModelFamilyNames.keys,
-      'opencode',
-      'terminal',
-    ];
-    for (final id in sources) {
-      final idle = 'assets/models/$id-tool-idle.webp';
-      final idleWidget = find.byWidgetPredicate(
-        (widget) => widget is Image && _assetOf(widget) == idle,
-      );
-      Widget wallet(bool reduced) => ChineseTestApp(
-            home: MediaQuery(
-              data: MediaQueryData(disableAnimations: reduced),
-              child: Center(
-                child: SizedBox(
-                  width: 200,
-                  height: 130,
-                  child: CloverToolBackdrop(
-                    toolId: id,
-                    animatePortrait: true,
-                    fallbackToTerminal: true,
-                    softenWalletCrop: true,
+  testWidgets(
+    'all wallet portraits decode locally and respect reduced motion',
+    (tester) async {
+      final sources = [...cloverModelFamilyNames.keys, 'opencode'];
+      for (final id in sources) {
+        Widget wallet(bool reduced) => ChineseTestApp(
+              home: MediaQuery(
+                data: MediaQueryData(disableAnimations: reduced),
+                child: Center(
+                  child: SizedBox(
+                    width: 200,
+                    height: 130,
+                    child: CloverToolBackdrop(
+                      toolId: id,
+                      animatePortrait: true,
+                      fallbackToTerminal: true,
+                      softenWalletCrop: true,
+                    ),
                   ),
+                ),
+              ),
+            );
+        if (const {'gpt', 'claude', 'qwen'}.contains(id)) {
+          final base = _imageAsset('assets/models/$id-atlas-image.webp');
+          final half = find.byKey(const ValueKey('station-portrait-half'));
+          final shut = find.byKey(const ValueKey('station-portrait-shut'));
+          await _render(tester, wallet(false), match: base);
+          expect(
+            find.descendant(
+              of: half,
+              matching: _imageAsset('assets/models/$id-atlas-half.webp'),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: shut,
+              matching: _imageAsset('assets/models/$id-atlas-shut.webp'),
+            ),
+            findsOneWidget,
+          );
+          double opacity(Finder layer) =>
+              tester.widget<FadeTransition>(layer).opacity.value;
+          expect(opacity(half), 0, reason: id);
+          expect(opacity(shut), 0, reason: id);
+          await tester.tap(find.byType(CloverStationPortrait));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 240));
+          expect(opacity(half), closeTo(1, .001), reason: id);
+          await tester.pump(const Duration(milliseconds: 40));
+          expect(opacity(shut), closeTo(1, .001), reason: id);
+          await tester.pump(const Duration(milliseconds: 520));
+          expect(opacity(half), 0, reason: id);
+          expect(opacity(shut), 0, reason: id);
+          await _render(tester, wallet(true), match: base);
+          expect(half, findsNothing, reason: id);
+          expect(shut, findsNothing, reason: id);
+          continue;
+        }
+        final idle = 'assets/models/$id-tool-idle.webp';
+        final idleWidget = find.byKey(ValueKey(idle));
+        await _render(tester, wallet(false), match: idleWidget);
+        if (id == 'doubao') {
+          expect(tester.getSize(idleWidget), const Size.square(72));
+        }
+        if (id == 'grok') {
+          expect(
+            find.ancestor(of: idleWidget, matching: find.byType(ShaderMask)),
+            findsOneWidget,
+          );
+        }
+        await tester.runAsync(() async {
+          final bytes = await rootBundle.load(idle);
+          final codec = await ui.instantiateImageCodec(
+            bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
+          );
+          try {
+            expect(codec.frameCount, greaterThan(2), reason: id);
+            final first = await codec.getNextFrame();
+            first.image.dispose();
+          } finally {
+            codec.dispose();
+          }
+        });
+        await _render(tester, wallet(true));
+        expect(idleWidget, findsNothing, reason: id);
+      }
+    },
+  );
+
+  testWidgets(
+    'the terminal shares the wallet cutout and respects reduced motion',
+    (tester) async {
+      const asset = 'assets/models/terminal-device-portrait.webp';
+      final cutout = find.byWidgetPredicate(
+        (widget) => widget is Image && _assetOf(widget) == asset,
+      );
+      await _render(
+        tester,
+        const ChineseTestApp(
+          home: Center(
+            child: SizedBox(
+              width: 200,
+              height: 130,
+              child: MediaQuery(
+                data: MediaQueryData(disableAnimations: true),
+                child: CloverToolBackdrop(
+                  toolId: '',
+                  animatePortrait: true,
+                  fallbackToTerminal: true,
+                  softenWalletCrop: true,
+                ),
+              ),
+            ),
+          ),
+        ),
+        match: cutout,
+      );
+      expect(tester.widget<Image>(cutout).alignment, Alignment.bottomRight);
+      const animated = ValueKey('assets/models/terminal-tool-idle.webp');
+      expect(find.byKey(animated), findsNothing);
+      await tester.runAsync(() async {
+        final bytes = await rootBundle.load(asset);
+        final codec = await ui.instantiateImageCodec(
+          bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
+        );
+        final frame = await codec.getNextFrame();
+        try {
+          final rgba = (await frame.image.toByteData())!;
+          expect(rgba.getUint8(3), 0);
+          expect(rgba.getUint8((frame.image.width - 1) * 4 + 3), 0);
+        } finally {
+          frame.image.dispose();
+          codec.dispose();
+        }
+      });
+      await _render(
+        tester,
+        const ChineseTestApp(
+          home: Center(
+            child: SizedBox(
+              width: 200,
+              height: 130,
+              child: CloverToolBackdrop(
+                toolId: '',
+                animatePortrait: true,
+                fallbackToTerminal: true,
+                softenWalletCrop: true,
+              ),
+            ),
+          ),
+        ),
+        match: find.byKey(animated),
+      );
+    },
+  );
+
+  testWidgets(
+    'one portrait action handles taps and restarts the automatic wait',
+    (tester) async {
+      const movingKey = ValueKey('assets/models/gpt-tool-idle.webp');
+      final portrait = find.byKey(movingKey);
+      final tapTarget = find.bySemanticsLabel('播放角色动作');
+      Widget app(int seconds, {bool suspended = false, bool onTap = true}) =>
+          ChineseTestApp(
+            home: Center(
+              child: SizedBox(
+                width: 200,
+                height: 130,
+                child: CloverToolBackdrop(
+                  toolId: 'gpt',
+                  animatePortrait: true,
+                  portraitMotion: (seconds: seconds, onTap: onTap),
+                  suspendPortraitMotion: suspended,
                 ),
               ),
             ),
           );
-      await _render(tester, wallet(false), match: idleWidget);
-      if (id == 'doubao') {
-        expect(tester.getSize(idleWidget), const Size.square(72));
+      ui.Image frame() => tester.widget<RawImage>(portrait).image!;
+      await _render(tester, app(0), match: portrait);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 80)),
+      );
+      final neutral = frame();
+      await tester.pump(const Duration(seconds: 10));
+      expect(frame(), same(neutral));
+
+      await tester.pumpWidget(app(3));
+      await tester.pump(const Duration(milliseconds: 2950));
+      expect(frame(), same(neutral));
+      await tester.tap(tapTarget);
+      await tester.pump();
+      final firstActionFrame = frame();
+      expect(firstActionFrame, isNot(same(neutral)));
+      await tester.tap(tapTarget);
+      await tester.pump();
+      expect(frame(), same(firstActionFrame));
+
+      for (var i = 0; i < 140 && !identical(frame(), neutral); i++) {
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 12)),
+        );
+        await tester.pump();
       }
-      if (id == 'grok') {
-        expect(find.ancestor(of: idleWidget, matching: find.byType(ShaderMask)),
-            findsOneWidget);
-      }
-      await tester.runAsync(() async {
-        final bytes = await rootBundle.load(idle);
-        final codec = await ui.instantiateImageCodec(
-            bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes));
-        try {
-          expect(codec.frameCount, greaterThan(2), reason: id);
-          final first = await codec.getNextFrame();
-          first.image.dispose();
-        } finally {
-          codec.dispose();
-        }
-      });
-      await _render(tester, wallet(true));
-      expect(idleWidget, findsNothing, reason: id);
-    }
-  });
+      expect(frame(), same(neutral));
+      await tester.pump(const Duration(milliseconds: 2600));
+      expect(frame(), same(neutral));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(frame(), isNot(same(neutral)));
+
+      await tester.pumpWidget(app(3, suspended: true, onTap: false));
+      final paused = frame();
+      expect(tapTarget, findsNothing);
+      await tester.pump(const Duration(seconds: 12));
+      expect(frame(), same(paused));
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   testWidgets('Grok wallet softens only the fitted portrait left edge', (
     tester,
@@ -505,24 +730,25 @@ void main() {
       await _render(
         tester,
         ChineseTestApp(
-            home: Center(
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final softened in [false, true])
-                RepaintBoundary(
-                  key: ValueKey(softened),
-                  child: SizedBox.fromSize(
-                    size: viewport,
-                    child: CloverToolBackdrop(
-                      toolId: 'grok',
-                      softenWalletCrop: softened,
+          home: Center(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final softened in [false, true])
+                  RepaintBoundary(
+                    key: ValueKey(softened),
+                    child: SizedBox.fromSize(
+                      size: viewport,
+                      child: CloverToolBackdrop(
+                        toolId: 'grok',
+                        softenWalletCrop: softened,
+                      ),
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
-        )),
+        ),
         match: find.descendant(
           of: find.byKey(const ValueKey(false)),
           matching: _decoded,
@@ -634,8 +860,10 @@ void main() {
                 final width = frame.image.width;
                 for (var y = 0; y < frame.image.height; y++) {
                   expect(rgba.getUint8(y * width * 4 + 3), lessThan(16));
-                  expect(rgba.getUint8((y * width + width - 1) * 4 + 3),
-                      lessThan(16));
+                  expect(
+                    rgba.getUint8((y * width + width - 1) * 4 + 3),
+                    lessThan(16),
+                  );
                 }
               }
               if ([
@@ -723,6 +951,11 @@ Widget _toolCard({
 Finder get _decoded => find.byWidgetPredicate(
       (widget) => widget is RawImage && widget.image != null,
       description: 'decoded tool artwork',
+    );
+
+Finder _imageAsset(String asset) => find.byWidgetPredicate(
+      (widget) => widget is Image && _assetOf(widget) == asset,
+      description: asset,
     );
 
 Future<void> _render(WidgetTester tester, Widget app, {Finder? match}) async {

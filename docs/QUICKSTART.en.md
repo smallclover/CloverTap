@@ -4,7 +4,7 @@
 
 CloverTap lets you read AI coding sessions shared by your Windows PC on an Android phone. With permission, you can also pick up a shared Codex session from your phone.
 
-GitHub Releases offers the **Android 0.4.56 (67)** APK. The public application source is **0.4.30 (41)** and can be used to build the Windows app and service. You can install this APK over an earlier GitHub release and keep your pairing. [Current public download](https://github.com/smallclover/CloverTap/releases/latest) · [Build from public source](BUILD.md)
+GitHub Releases offers the **Android 0.4.56 (67)** APK. It can update an earlier APK with the same signature and keep your pairing. This branch contains **Android 0.4.60 (71)**, **Windows app 0.4.40 (51)**, and the companion service. Android release builds default to ARM64. Build a separate x86_64 test APK when needed. [Current public download](https://github.com/smallclover/CloverTap/releases/latest) · [Build from public source](BUILD.md)
 
 ## Pair your phone and read a session
 
@@ -12,7 +12,7 @@ GitHub Releases offers the **Android 0.4.56 (67)** APK. The public application s
 2. On Windows, open **Pair a phone**. On Android, go to **My devices → Pair**, choose **Scan QR code**, and tap the frame to open the camera. Each code can pair one phone within five minutes. If the phone is already paired, open the existing PC entry.
 3. Choose the PC, tap **View sessions** on a tool card, and open a session. The phone prefers the LAN and tries Iroh when the LAN is out of reach. Check the active connection and permission on the device page. Both direct and relayed Iroh connections use the remote permission.
 
-**Codex, OpenCode and DeepSeek Harness** support reading shared sessions, viewing supported images, following activity and receiving completion notifications in the public release.
+**Codex, OpenCode and DeepSeek Harness** support reading shared sessions, viewing supported images, following activity and receiving completion notifications with the companion service. **Qoder, WorkBuddy and Google Antigravity** support read-only local history and recorded activity.
 
 ## Control what the phone can do
 
@@ -25,6 +25,13 @@ Type in the multiline composer and tap **Send**. CloverTap first tries to start 
 Open **Settings → Language** on the device you want to change. Choose **简体中文**, **English**, **日本語**, or **Follow system**. The interface changes immediately and remembers your choice after a restart. Windows and Android save separate preferences.
 
 When following the system, CloverTap uses the first supported language in the device’s preference list. Chinese variants use Simplified Chinese. If the list contains no supported language, the app uses English. The interface follows changes to the list. Messages, model IDs and tool output keep their original text.
+
+## Android 0.4.60 source features
+
+- The 187 dp tool cards open sessions through **View sessions**. Use the button in the top-right corner to expand or stack the wallet.
+- Open the session list filters to combine a project and model with the current search. The panel shows the result count. Cancel to keep your place.
+- Follow-up receipts stay next to their messages. Supported Codex desktop cards and preview references appear in the conversation.
+- Completion notifications group by conversation and show how many new turns finished. Tap to open the start of the latest completed turn’s final reply.
 
 ## Android 0.4.56 interface
 

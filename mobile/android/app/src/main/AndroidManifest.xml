@@ -61,6 +61,7 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity-alias>
+        <receiver android:name=".CompletionDismissed" android:exported="false" />
         <service android:name=".WatchService" android:exported="false"
             android:foregroundServiceType="dataSync" android:stopWithTask="true" />
         <!-- Don't delete the meta-data below.

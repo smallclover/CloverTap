@@ -13,10 +13,32 @@ import 'device_book_test.dart' show FakeHost, credential, invitation, session, f
 import 'fixtures/desktop_iroh.dart';
 
 final _peer = IrohPeer('a' * 64, Uri.parse('https://relay.example/'));
-late final List<int> _certificate;
-late final List<int> _privateKey;
-late final String _fingerprint;
+late Directory _tlsDirectory;
+late String _cert;
+late String _testKey;
+late String _fingerprint;
 
+Future<void> _createTlsFixture() async {
+  _tlsDirectory = await Directory.systemTemp.createTemp('clovertap-test-tls-');
+  _cert = '${_tlsDirectory.path}/cert.pem';
+  _testKey = '${_tlsDirectory.path}/key.pem';
+  final openssl = Platform.environment['CLOVERTAP_OPENSSL'] ?? 'openssl';
+  try {
+    final result = await Process.run(openssl, [
+      'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
+      '-subj', '/CN=CloverTap test', '-keyout', _testKey, '-out', _cert,
+    ]);
+    if (result.exitCode != 0) {
+      throw StateError('Could not generate CloverTap test TLS certificate: ${result.stderr}');
+    }
+    final pem = await File(_cert).readAsLines();
+    final der = base64Decode(pem.where((line) => !line.startsWith('---')).join());
+    _fingerprint = sha256.convert(der).toString();
+  } catch (_) {
+    await _tlsDirectory.delete(recursive: true);
+    rethrow;
+  }
+}
 
 Uri _loopback(int port) => Uri(scheme: 'https', host: '127.0.0.1', port: port);
 
@@ -32,8 +54,8 @@ class _HttpsFixture {
       address ?? InternetAddress.loopbackIPv4,
       port,
       SecurityContext()
-        ..useCertificateChainBytes(_certificate)
-        ..usePrivateKeyBytes(_privateKey),
+        ..useCertificateChain(_cert)
+        ..usePrivateKey(_testKey),
     );
     final fixture = _HttpsFixture(server);
     server.listen((request) async {
@@ -121,28 +143,10 @@ Json _writeMetadata({String channel = 'lan', String permission = 'readWrite'}) =
 };
 
 void main() {
-  setUpAll(() async {
-    final scratch = await Directory.systemTemp.createTemp('clovertap-tls-');
-    try {
-      final openssl = Platform.environment['CLOVERTAP_OPENSSL'] ?? 'openssl';
-      final result = await Process.run(openssl, [
-        'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1',
-        '-nodes', '-sha256', '-days', '1', '-subj', '/CN=CloverTap test',
-        '-keyout', 'key.pem', '-out', 'cert.pem',
-        '-addext', 'basicConstraints=critical,CA:FALSE',
-        '-addext', 'extendedKeyUsage=serverAuth',
-      ], workingDirectory: scratch.path);
-      if (result.exitCode != 0) {
-        throw StateError('OpenSSL failed to generate the TLS test fixture: ${result.stderr}');
-      }
-      final certFile = File('${scratch.path}/cert.pem');
-      _certificate = await certFile.readAsBytes();
-      _privateKey = await File('${scratch.path}/key.pem').readAsBytes();
-      final pemLines = await certFile.readAsLines();
-      final der = base64Decode(pemLines.where((line) => !line.startsWith('---')).join());
-      _fingerprint = sha256.convert(der).toString();
-    } finally {
-      await scratch.delete(recursive: true);
+  setUpAll(_createTlsFixture);
+  tearDownAll(() async {
+    if (await _tlsDirectory.exists()) {
+      await _tlsDirectory.delete(recursive: true);
     }
   });
   test('local follow-ups negotiate the queue and use a read-only status header', () async {

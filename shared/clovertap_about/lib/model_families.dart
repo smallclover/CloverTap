@@ -1,5 +1,68 @@
 import 'dart:ui' show Locale;
 
+enum ToolCardModelSource { active, recent, configured }
+
+/// A confirmed model selection and, for Auto, the model used by the tool.
+class ToolCardModel {
+  const ToolCardModel({
+    this.modelId,
+    this.modelFamily,
+    this.actualModelId,
+    this.actualModelFamily,
+    this.isSelection = false,
+    this.isReported = false,
+    required this.source,
+  });
+
+  final String? modelId, modelFamily, actualModelId, actualModelFamily;
+  final bool isSelection, isReported;
+  final ToolCardModelSource source;
+
+  static ToolCardModel? parse(Object? value) {
+    if (value is! Map) return null;
+    final source = switch (value['source']) {
+      'active' => ToolCardModelSource.active,
+      'recent' => ToolCardModelSource.recent,
+      'configured' => ToolCardModelSource.configured,
+      _ => null,
+    };
+    if (source == null) return null;
+    final model = ToolCardModel(
+      modelId: _field(value['modelId']),
+      modelFamily: _field(value['modelFamily']),
+      actualModelId: _field(value['actualModelId']),
+      actualModelFamily: _field(value['actualModelFamily']),
+      isSelection: value['modelSource'] == 'selected',
+      isReported: value['modelSource'] == 'reported',
+      source: source,
+    );
+    return model.modelId != null || model.modelFamily != null ? model : null;
+  }
+
+  static String? _field(Object? value) =>
+      value is String && value.trim().isNotEmpty ? value.trim() : null;
+
+  bool get isAuto =>
+      (modelId ?? modelFamily)?.split('/').last.toLowerCase() == 'auto';
+
+  bool get _hasActualModel => actualModelId != null &&
+      actualModelId!.split('/').last.toLowerCase() != 'auto';
+
+  String? get artworkId => isAuto ? (_hasActualModel ? actualModelId : null) : modelId;
+  String? get artworkFamily => isAuto ? (_hasActualModel ? actualModelFamily : null) : modelFamily;
+
+  String? _label(String? id, String? family, Locale locale) =>
+      id ?? cloverModelFamilyName(family, locale) ?? family;
+
+  String? label(Locale locale) =>
+      isAuto ? 'Auto' : _label(modelId, modelFamily, locale);
+
+  String? actualLabel(Locale locale) =>
+      (isAuto || isSelection) && _hasActualModel && actualModelId != modelId
+          ? _label(actualModelId, actualModelFamily, locale)
+          : null;
+}
+
 /// Gallery identifiers and display names shared by the CloverTap apps.
 const cloverModelFamilyNames = <String, String>{
   'gpt': 'GPT',
@@ -46,11 +109,27 @@ String? cloverToolModelFamily(String toolId) => switch (_toolIdKey(toolId)) {
 bool isOpenCodeTool(String toolId) => _toolIdKey(toolId) == 'opencode';
 const cloverOpenCodePortrait = 'opencode-tool-portrait.png';
 
-String? cloverToolBrand(String toolId) => switch (_toolIdKey(toolId)) {
+/// A cached descriptor may retain an older source ID and the product's display name.
+/// This lookup is presentation-only. Requests and grants keep the original ID.
+String? cloverToolBrand(String toolId, {String? displayName}) =>
+    _brandForId(toolId) ?? (displayName == null ? null : _brandForId(displayName));
+
+const cloverBundledToolMarks = {'codex', 'opencode', 'deepseek-harness', 'claude-code'};
+
+String? _brandForId(String id) => switch (_toolIdKey(id)) {
   'codex' || 'codexlocal' || 'codexcli' || 'openaicodex' => 'codex',
   'opencode' || 'opencodelocal' => 'opencode',
   'deepseekharness' || 'deepseekharnesslocal' => 'deepseek-harness',
   'claudecode' || 'claudecodelocal' => 'claude-code',
+  'qoder' || 'qoderlocal' || 'qoderdesktop' || 'qoderapp' || 'qoderide' => 'qoder',
+  'workbuddy' || 'workbuddylocal' => 'workbuddy',
+  'antigravity' ||
+  'antigravitylocal' ||
+  'antigravityapp' ||
+  'antigravityide' ||
+  'googleantigravity' ||
+  'googleantigravityapp' ||
+  'googleantigravityide' => 'antigravity',
   _ => null,
 };
 

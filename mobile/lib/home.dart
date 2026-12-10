@@ -10,25 +10,46 @@ class MonitorHome extends StatefulWidget {
 
 class _MonitorHomeState extends State<MonitorHome> {
   DeviceRoute? _view;
-  final _walletSelections = <String, String>{};
+  final _stackedWallets = <String>{};
   final _toolFilters = <DeviceRoute, _ToolSessionFilter>{};
-  bool _onlineExpanded = true, _offlineExpanded = true;
+  _DeviceFilter _deviceFilter = _DeviceFilter.all;
+  bool _settingsSelected = false;
 
-  void _go(DeviceRoute? view) => setState(() => _view = view);
+  void _go(DeviceRoute? view) => setState(() {
+        _view = view;
+        _settingsSelected = false;
+      });
 
   void _home() => _go(null);
 
-  Future<void> openNotification(SessionAddress? address, String? turnId, {bool toolOnly = false}) async {
+  Future<void> openNotification(SessionAddress? address, String? turnId,
+      {bool toolOnly = false, bool? completion, int? turnOrder}) async {
     final navigator = Navigator.of(context);
     navigator.popUntil((route) => route.isFirst);
     await Future<void>.delayed(Duration.zero);
     if (!mounted) return;
     final book = widget.book;
-    final monitor = address == null ? null : book.device(address.host);
-    if (monitor == null || !monitor.canViewShared || address == null) {
+    final monitor = address == null || !toolOnly && !address.valid
+        ? null
+        : book.device(address.host);
+    final accessLost = monitor != null &&
+        address != null &&
+        !toolOnly &&
+        (monitor.accessRevoked ||
+            !monitor.shares(address.tool, address.project));
+    if (monitor == null ||
+        !monitor.canViewShared ||
+        address == null ||
+        accessLost) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar( SnackBar(content: Text(MobileCopy.notificationDeviceUnavailable.of(context))));
+      ).showSnackBar(SnackBar(
+          content: Text(
+        (accessLost
+                ? MobileCopy.sessionAccessLost
+                : MobileCopy.notificationDeviceUnavailable)
+            .of(context),
+      )));
       return;
     }
     _go((host: address.host, tool: address.tool));
@@ -40,6 +61,8 @@ class _MonitorHomeState extends State<MonitorHome> {
         monitor.sessionAt(address),
         _home,
         turnId: turnId,
+        completion: completion,
+        turnOrder: turnOrder,
       ),
     );
   }
@@ -55,82 +78,80 @@ class _MonitorHomeState extends State<MonitorHome> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: widget.book,
-    builder: (context, _) {
-      final book = widget.book;
-      final route = _view;
-      final active = route == null ? null : book.device(route.host);
-      if (route != null && active == null) {
-        _view = null;
-      } else if (route?.tool != null &&
-          active?.online == true &&
-          !active!.tools.any((tool) => tool.id == route!.tool)) {
-        _view = (host: route!.host, tool: null);
-      }
-      final selected = _view;
-      final toolId = selected?.tool;
-      final tool = toolId == null
-          ? null
-          : active?.tools.where((item) => item.id == toolId).firstOrNull;
-      return PopScope<void>(
-        canPop: selected == null,
-        onPopInvokedWithResult: (popped, _) {
-          if (!popped && selected != null) _back();
-        },
-        child: Scaffold(
-          appBar: _previewBar(
-            context,
-            book,
-            leading: tool == null ? null : _BackLink(MobileCopy.toolCards.of(context), _back),
-          ),
-          bottomNavigationBar: _previewNav(
-            context,
-            book,
-            onHome: _home,
-            onGallery: () => _openGallery(context, book, onHome: _home),
-          ),
-          body: SafeArea(
-            top: false,
-            bottom: book.theme == CloverTheme.minimal,
-            child: selected == null || active == null
-                ? _DeviceOverview(
-                    book: book,
-                    onlineExpanded: _onlineExpanded,
-                    offlineExpanded: _offlineExpanded,
-                    toggleOnline: () => setState(() => _onlineExpanded = !_onlineExpanded),
-                    toggleOffline: () => setState(() => _offlineExpanded = !_offlineExpanded),
-                    openDevice: (host) => _go((host: host, tool: null)),
-                  )
-                : _DeviceDetail(
-                    key: ValueKey(selected),
-                    book: book,
-                    monitor: active,
-                    tool: tool,
-                    onBack: _back,
-                    onHome: _home,
-                    onDevice: (host) => _go((host: host, tool: null)),
-                    walletSelection: _walletSelections[active.hostId],
-                    onWalletSelect: (source) => setState(
-                      () => _walletSelections[active.hostId] = source.id,
+        listenable: widget.book,
+        builder: (context, _) {
+          final book = widget.book;
+          final route = _view;
+          final active = route == null ? null : book.device(route.host);
+          if (route != null && active == null) {
+            _view = null;
+          } else if (route?.tool != null &&
+              active?.online == true &&
+              !active!.tools.any((tool) => tool.id == route!.tool)) {
+            _view = (host: route!.host, tool: null);
+          }
+          final selected = _view;
+          final toolId = selected?.tool;
+          final tool = toolId == null
+              ? null
+              : active?.tools.where((item) => item.id == toolId).firstOrNull;
+          return PopScope<void>(
+            canPop: selected == null && !_settingsSelected,
+            onPopInvokedWithResult: (popped, _) {
+              if (!popped && (selected != null || _settingsSelected)) _back();
+            },
+            child: Scaffold(
+              bottomNavigationBar: selected == null
+                  ? _RootNavigation(
+                      settingsSelected: _settingsSelected,
+                      onSelected: (settings) =>
+                          setState(() => _settingsSelected = settings),
+                    )
+                  : null,
+              body: _settingsSelected
+                  ? _SettingsPage(book, embedded: true)
+                  : SafeArea(
+                      child: selected == null || active == null
+                          ? _DeviceOverview(
+                              book: book,
+                              filter: _deviceFilter,
+                              onFilter: (filter) =>
+                                  setState(() => _deviceFilter = filter),
+                              openDevice: (host) =>
+                                  _go((host: host, tool: null)),
+                            )
+                          : _DeviceDetail(
+                              key: ValueKey(selected),
+                              book: book,
+                              monitor: active,
+                              tool: tool,
+                              onBack: _back,
+                              onHome: _home,
+                              onDevice: (host) => _go((host: host, tool: null)),
+                              stacked: _stackedWallets.contains(active.hostId),
+                              onStack: () => setState(() {
+                                if (!_stackedWallets.add(active.hostId)) {
+                                  _stackedWallets.remove(active.hostId);
+                                }
+                              }),
+                              toolFilter: _toolFilters[selected] ??
+                                  _noToolSessionFilter,
+                              onToolFilter: (filter) => setState(() {
+                                if (filter == _noToolSessionFilter) {
+                                  _toolFilters.remove(selected);
+                                } else {
+                                  _toolFilters[selected] = filter;
+                                }
+                              }),
+                              onTool: (source) {
+                                _go((host: active.hostId, tool: source.id));
+                              },
+                            ),
                     ),
-                    toolFilter: _toolFilters[selected] ?? _noToolSessionFilter,
-                    onToolFilter: (filter) => setState(() {
-                      if (filter == _noToolSessionFilter) {
-                        _toolFilters.remove(selected);
-                      } else {
-                        _toolFilters[selected] = filter;
-                      }
-                    }),
-                    onTool: (source) {
-                      _walletSelections[active.hostId] = source.id;
-                      _go((host: active.hostId, tool: source.id));
-                    },
-                  ),
-          ),
-        ),
+            ),
+          );
+        },
       );
-    },
-  );
 }
 
 Future<void> _showFailure(
@@ -150,66 +171,36 @@ Future<void> _showFailure(
 }
 
 Future<void> _openGallery(
-  BuildContext context,
-  DeviceBook book, {
+  BuildContext context, {
   String? family,
   String? backLabel,
-  VoidCallback? onHome,
 }) async {
-  final home = await Navigator.of(context).push<bool>(
+  await Navigator.of(context).push<void>(
     MaterialPageRoute(
-      builder: (context) => ListenableBuilder(
-        listenable: book,
-        builder: (context, _) {
-          if (book.theme == CloverTheme.minimal) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (context.mounted &&
-                  ModalRoute.of(context)?.isCurrent == true) {
-                Navigator.of(context).pop(false);
-              }
-            });
-            return Scaffold(appBar: _previewBar(context, book));
-          }
-          return Scaffold(
-            appBar: _previewBar(context, book),
-            bottomNavigationBar: _previewNav(
-              context,
-              book,
-              gallery: true,
-              onHome: () => Navigator.of(context).pop(true),
-              onGallery: () {},
-            ),
-            body: SafeArea(
-              top: false,
-              bottom: false,
-              child: _CharacterGallery(
-                initialFamily: family,
-                backLabel: backLabel,
-                onBack: family == null
-                    ? null
-                    : () => Navigator.of(context).pop(false),
-              ),
-            ),
-          );
-        },
+      builder: (context) => Scaffold(
+        body: _CharacterGallery(
+          initialFamily: family,
+          backLabel: backLabel ?? MobileCopy.myDevices.of(context),
+          onBack: () => Navigator.of(context).pop(),
+        ),
       ),
     ),
   );
-  if (home == true && context.mounted) onHome?.call();
 }
 
 void _openToolArtwork(BuildContext context, DeviceBook book, AgentTool tool) =>
     Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (context) => Scaffold(
-          appBar: _previewBar(context, book),
+          appBar: AppBar(title: Text(tool.name)),
           body: SafeArea(
             child: ListView(
               padding: EdgeInsets.all(_previewInset(context)),
               children: [
                 Align(
                   alignment: Alignment.centerLeft,
-                  child: _BackLink(MobileCopy.back.of(context), () => Navigator.of(context).pop()),
+                  child: _BackLink(MobileCopy.back.of(context),
+                      () => Navigator.of(context).pop()),
                 ),
                 CloverToolArtwork(toolId: tool.id, compact: false),
               ],
@@ -219,28 +210,31 @@ void _openToolArtwork(BuildContext context, DeviceBook book, AgentTool tool) =>
       ),
     );
 
-String? _artFamily(ModelChoice model) => model.family ?? model.id;
+String? _artFamily(ModelChoice model, {String? toolId}) =>
+    _toolModelVisualFamily(model, toolId: toolId);
 
-String _deviceStatus(Monitor monitor) => switch (monitor.connection) {
-  Connection.online ||
-  Connection.checkingSource ||
-  Connection.sourceUnavailable => MobileCopy.online.current,
-  Connection.offline => MobileCopy.offline.current,
-  Connection.revoked => MobileCopy.noAccessOnThisConnection.current,
-  Connection.bindingExpired => MobileCopy.pairingExpiredScanAgain.current,
-  Connection.identityChanged => MobileCopy.certificateVerificationFailed.current,
-  Connection.connecting => MobileCopy.checking.current,
-  _ => MobileCopy.connecting.current,
-};
+String _deviceStatus(Monitor monitor, BuildContext context) =>
+    (switch (monitor.connection) {
+      Connection.online => MobileCopy.online,
+      Connection.checkingSource => MobileCopy.indexing,
+      Connection.sourceUnavailable => MobileCopy.sourceUnavailable,
+      Connection.offline => MobileCopy.offline,
+      Connection.revoked => MobileCopy.noAccessOnThisConnection,
+      Connection.bindingExpired => MobileCopy.pairingExpiredScanAgain,
+      Connection.identityChanged => MobileCopy.certificateVerificationFailed,
+      Connection.connecting => MobileCopy.checking,
+      _ => MobileCopy.connecting,
+    })
+        .of(context);
 
 AgentTool _currentTool(Monitor monitor, Session session) =>
     monitor.sessionTool(session);
 
 String _projectLabel(List<SharedProject> projects, SharedProject project) =>
     projects.where((item) => item.name == project.name).length > 1 &&
-        project.parent.isNotEmpty
-    ? '${project.displayName} · ${project.parent}'
-    : project.displayName;
+            project.parent.isNotEmpty
+        ? '${project.displayName} · ${project.parent}'
+        : project.displayName;
 
 Future<void> _openSession(
   BuildContext context,
@@ -248,6 +242,8 @@ Future<void> _openSession(
   Session item,
   VoidCallback? onHome, {
   String? turnId,
+  bool? completion,
+  int? turnOrder,
 }) async {
   final monitor = book.device(item.host);
   if (monitor == null) return;
@@ -259,105 +255,13 @@ Future<void> _openSession(
         monitor: monitor,
         session: item,
         initialTurn: turnId,
+        completionNotice: completion,
+        noticeTurnOrder: turnOrder,
       ),
     ),
   );
   if (identical(book.device(item.host), monitor)) monitor.select(null);
   if (showHome == true && context.mounted) onHome?.call();
-}
-
-class _LineTap extends StatelessWidget {
-  const _LineTap({
-    required this.child,
-    required this.onTap,
-  });
-  final Widget child;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final side = BorderSide(color: _colors(context).line);
-    return Material(
-      color: Colors.transparent,
-      child: Ink(
-        decoration: BoxDecoration(
-          border: Border(top: side),
-        ),
-        child: InkWell(
-          onTap: onTap,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 60),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              child: child,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SessionLine extends StatelessWidget {
-  const _SessionLine({
-    super.key,
-    required this.book,
-    required this.session,
-    this.modelLabel,
-    this.onHome,
-  });
-  final DeviceBook book;
-  final Session session;
-  final String? modelLabel;
-  final VoidCallback? onHome;
-
-  @override
-  Widget build(BuildContext context) {
-    final monitor = book.device(session.host);
-    final subtitle = '${session.displayProject} · ${modelLabel ?? MobileCopy.modelNotReported.of(context)}';
-    return _LineTap(
-      onTap: () => _openSession(context, book, session, onHome),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  session.displayTitle,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    height: 1.35,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                _meta(context, subtitle, maxLines: 2),
-              ],
-            ),
-          ),
-          const SizedBox(width: 11),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (session.updatedAt != null)
-                Padding(
-                  padding: const EdgeInsets.only(right: 7),
-                  child: _meta(context, _clock(session.updatedAt)),
-                ),
-              _TaskStatusTag(
-                monitor?.sessionStatus(session) ?? session.status.asRecord,
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 const _toolMetadataHeight = 40.0;
@@ -408,19 +312,23 @@ class _ToolWatchButtonState extends State<ToolWatchButton> {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(
-          content: Text(needsSettings ? MobileCopy.checkNotificationPermissions.of(context, [message]) : message),
+          content: Text(needsSettings
+              ? MobileCopy.checkNotificationPermissions.of(context, [message])
+              : message),
           action: needsSettings
               ? SnackBarAction(
                   label: MobileCopy.notificationSettings.of(context),
                   onPressed: () => _showFailure(
-                      context, follows.notices.openSettings(), MobileCopy.couldNotOpenNotificationSettings.of(context)),
+                      context,
+                      follows.notices.openSettings(),
+                      MobileCopy.couldNotOpenNotificationSettings.of(context)),
                 )
               : null,
         ));
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar( SnackBar(content: Text(MobileCopy.toolWatchSaveError.of(context))));
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(MobileCopy.toolWatchSaveError.of(context))));
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -441,14 +349,19 @@ class _ToolWatchButtonState extends State<ToolWatchButton> {
                       tool.status != ToolSourceStatus.unavailable &&
                       tool.status != ToolSourceStatus.indexing);
           final tooltip = ready
-              ? MobileCopy.watchAllToolSessions.of(context, [watching ? MobileCopy.unfollow.of(context) : MobileCopy.follow.of(context), tool.name])
+              ? MobileCopy.watchAllToolSessions.of(context, [
+                  watching
+                      ? MobileCopy.unfollow.of(context)
+                      : MobileCopy.follow.of(context),
+                  tool.name
+                ])
               : follows.loadFailed
                   ? MobileCopy.followSettingsUnavailable.of(context)
                   : _saving || !follows.ready
                       ? MobileCopy.preparingToolUpdates.of(context)
                       : MobileCopy.waitingForDeviceAndTool.of(context);
           final sk = _colors(context);
-          final moe = sk == _moeColors;
+          final moe = isCloverMoe(context);
           return GestureDetector(
             // Keep a disabled bell from activating the surrounding tool card.
             onTap: ready ? null : () {},
@@ -457,7 +370,8 @@ class _ToolWatchButtonState extends State<ToolWatchButton> {
               tooltip: tooltip,
               isSelected: watching,
               onPressed: ready ? () => _toggle(!watching) : null,
-              constraints: const BoxConstraints.tightFor(width: 44, height: _toolMetadataHeight),
+              constraints: const BoxConstraints.tightFor(
+                  width: 44, height: _toolMetadataHeight),
               padding: EdgeInsets.zero,
               style: IconButton.styleFrom(
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -485,8 +399,8 @@ class _DeviceDetail extends StatefulWidget {
     required this.onHome,
     required this.onDevice,
     required this.onTool,
-    required this.walletSelection,
-    required this.onWalletSelect,
+    required this.stacked,
+    required this.onStack,
     required this.toolFilter,
     required this.onToolFilter,
   });
@@ -496,8 +410,8 @@ class _DeviceDetail extends StatefulWidget {
   final VoidCallback onBack, onHome;
   final ValueChanged<String> onDevice;
   final ValueChanged<AgentTool> onTool;
-  final String? walletSelection;
-  final ValueChanged<AgentTool> onWalletSelect;
+  final bool stacked;
+  final VoidCallback onStack;
   final _ToolSessionFilter toolFilter;
   final ValueChanged<_ToolSessionFilter> onToolFilter;
 
@@ -506,6 +420,28 @@ class _DeviceDetail extends StatefulWidget {
 }
 
 class _DeviceDetailState extends State<_DeviceDetail> {
+  Timer? _updateHint;
+  bool _showUpdate = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.tool == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(monitor.refreshDevice());
+      });
+      _updateHint = Timer(const Duration(milliseconds: 450), () {
+        if (mounted) setState(() => _showUpdate = true);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _updateHint?.cancel();
+    super.dispose();
+  }
+
   bool _removing = false;
   Monitor get monitor => widget.monitor;
   DeviceBook get book => widget.book;
@@ -515,7 +451,9 @@ class _DeviceDetailState extends State<_DeviceDetail> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(localOnly ? MobileCopy.removeFromThisPhoneOnly.of(context) : MobileCopy.unpair.of(context)),
+        title: Text(localOnly
+            ? MobileCopy.removeFromThisPhoneOnly.of(context)
+            : MobileCopy.unpair.of(context)),
         content: Text(
           localOnly
               ? MobileCopy.removeLocalPairingHelp.of(context)
@@ -528,7 +466,9 @@ class _DeviceDetailState extends State<_DeviceDetail> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: Text(localOnly ? MobileCopy.remove.of(context) : MobileCopy.unpair.of(context)),
+            child: Text(localOnly
+                ? MobileCopy.remove.of(context)
+                : MobileCopy.unpair.of(context)),
           ),
         ],
       ),
@@ -554,10 +494,13 @@ class _DeviceDetailState extends State<_DeviceDetail> {
             shrinkWrap: true,
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
             children: [
-              Text(MobileCopy.sharingAndPairing.of(context), style: Theme.of(context).textTheme.titleLarge),
+              Text(MobileCopy.sharingAndPairing.of(context),
+                  style: Theme.of(context).textTheme.titleLarge),
               ListTile(
                 title: Text(MobileCopy.pairingStatus.of(context)),
-                trailing: Text(monitor.invalid ? MobileCopy.pairingRequired.of(context) : MobileCopy.paired.of(context)),
+                trailing: Text(monitor.invalid
+                    ? MobileCopy.pairingRequired.of(context)
+                    : MobileCopy.paired.of(context)),
               ),
               ListTile(
                 title: Text(MobileCopy.lastSync.of(context)),
@@ -567,26 +510,29 @@ class _DeviceDetailState extends State<_DeviceDetail> {
                 title: Text(MobileCopy.connection.of(context)),
                 trailing: Text(monitor.channelLabel),
                 subtitle: monitor.channelLabel == monitor.access.label
-                    ? null : Text(monitor.access.label),
+                    ? null
+                    : Text(monitor.access.label),
               ),
               if (monitor.permissionLabel case final permission?)
                 ListTile(
                   title: Text(MobileCopy.currentPermissions.of(context)),
                   trailing: Text(permission),
-                  subtitle: monitor.activePolicy?.permission == DevicePermission.readWrite
+                  subtitle: monitor.activePolicy?.permission ==
+                          DevicePermission.readWrite
                       ? null
                       : Text(MobileCopy.setDesktopPermissions.of(context)),
                 ),
-              for (final project in monitor.canViewShared ? monitor.projects : const <SharedProject>[])
+              for (final project in monitor.canViewShared
+                  ? monitor.projects
+                  : const <SharedProject>[])
                 ListTile(
                   dense: true,
                   leading: const Icon(Icons.folder_outlined),
                   title: Text(_projectLabel(monitor.projects, project)),
                 ),
               OutlinedButton(
-                onPressed: _removing
-                    ? null
-                    : () => Navigator.of(context).pop(true),
+                onPressed:
+                    _removing ? null : () => Navigator.of(context).pop(true),
                 child: Text(
                   monitor.online && monitor.canUnbindOnline
                       ? MobileCopy.unpair.of(context)
@@ -601,93 +547,167 @@ class _DeviceDetailState extends State<_DeviceDetail> {
     if (mounted && remove == true) await _remove();
   }
 
-  Widget _deviceMenu() => PopupMenuButton<_DeviceAction>(
-    tooltip: MobileCopy.deviceActions.of(context),
-    padding: EdgeInsets.zero,
-    icon: const Icon(Icons.more_horiz, size: 18),
-    onSelected: (action) {
-      switch (action) {
-        case _DeviceAction.sync:
-          monitor.sync(immediate: true);
-        case _DeviceAction.pair:
-          _pairScreen(context, book, widget.onDevice);
-        case _DeviceAction.binding:
-          _binding();
-      }
-    },
-    itemBuilder: (_) => [
-       PopupMenuItem(value: _DeviceAction.sync, child: Text(MobileCopy.syncNow.of(context))),
-      if (monitor.invalid)
-         PopupMenuItem(value: _DeviceAction.pair, child: Text(MobileCopy.pairPhone.of(context))),
-       PopupMenuItem(value: _DeviceAction.binding, child: Text(MobileCopy.sharingAndPairing.of(context))),
-    ],
-  );
+  Widget _deviceMenu({Widget? child}) => PopupMenuButton<_DeviceAction>(
+        tooltip: MobileCopy.deviceActions.of(context),
+        padding: EdgeInsets.zero,
+        icon: child == null ? const Icon(Icons.more_horiz, size: 18) : null,
+        child: child,
+        onSelected: (action) {
+          switch (action) {
+            case _DeviceAction.sync:
+              unawaited(monitor.refreshDevice());
+              unawaited(monitor.sync(immediate: true));
+            case _DeviceAction.pair:
+              openPairing(context, book, widget.onDevice,
+                  backLabel: MobileCopy.toolCards);
+            case _DeviceAction.binding:
+              _binding();
+          }
+        },
+        itemBuilder: (_) => [
+          PopupMenuItem(
+              value: _DeviceAction.sync,
+              child: Text(MobileCopy.syncNow.of(context))),
+          if (monitor.invalid)
+            PopupMenuItem(
+                value: _DeviceAction.pair,
+                child: Text(MobileCopy.pairPhone.of(context))),
+          PopupMenuItem(
+              value: _DeviceAction.binding,
+              child: Text(MobileCopy.sharingAndPairing.of(context))),
+        ],
+      );
 
   String get _windowsConnection => [
-    'Windows', monitor.channelLabel, ...[if (monitor.permissionLabel case final permission?) permission],
-  ].join(' · ');
+        'Windows',
+        monitor.channelLabel,
+        ...[if (monitor.permissionLabel case final permission?) permission],
+      ].join(' · ');
 
   Widget _devicePage(BuildContext context, {required bool moe}) {
     final tools = monitor.tools;
     final showTools = monitor.canViewShared && tools.isNotEmpty;
-    final walletTool = showTools
-        ? tools
-                  .where((item) => item.id == widget.walletSelection)
-                  .firstOrNull ??
-              tools.first
-        : null;
     final inset = _previewInset(context);
+    final connection = monitor.online
+        ? _windowsConnection
+        : [
+            if (!monitor.confirming || _showUpdate)
+              _deviceStatus(monitor, context),
+            if (monitor.lastOnline case final last?)
+              MobileCopy.lastOnline.of(context, [
+                _clock(last, includeDate: true),
+              ]),
+          ].join(' · ');
     return ListView(
-      padding: EdgeInsets.fromLTRB(inset, _previewTop(context), inset, 14),
+      key: PageStorageKey(('tool-wallet', monitor.hostId)),
+      padding: EdgeInsets.fromLTRB(inset, moe ? 12 : 6, inset, 20),
       children: [
-        Align(
-          alignment: Alignment.centerLeft,
-          child: _BackLink(MobileCopy.myDevices.of(context), widget.onBack),
-        ),
-        const SizedBox(height: 6),
         Row(
           children: [
-            Expanded(child: _PreviewHeading(monitor.deviceName, moe: moe)),
-            const SizedBox(width: 6),
-            if (monitor.online)
-              _onlineTag(context, MobileCopy.pairedMessage.of(context, [_deviceStatus(monitor)]), moe: moe),
-            SizedBox(
-              width: 32,
-              height: 32,
-              child: _deviceMenu(),
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child:
+                    _BackLink(MobileCopy.myDevices.of(context), widget.onBack),
+              ),
             ),
+            if (!moe) _deviceMenu(),
           ],
         ),
-        const SizedBox(height: 10),
-        _meta(
-          context,
-          monitor.online
-              ? _windowsConnection
-              : '${monitor.invalid ? MobileCopy.pairingRequired.of(context) : MobileCopy.paired.of(context)} · ${_deviceStatus(monitor)}',
+        SizedBox(height: moe ? 12 : 4),
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _PreviewHeading(MobileCopy.toolCards.of(context),
+                      moe: moe, size: moe ? 32 : 28),
+                  const SizedBox(height: 5),
+                  if (moe)
+                    _deviceMenu(
+                      child: _meta(
+                          context,
+                          [
+                            monitor.deviceName,
+                            if (showTools)
+                              MobileCopy.sharedToolCount
+                                  .of(context, [tools.length]),
+                          ].join(' · ')),
+                    )
+                  else
+                    _meta(context, monitor.deviceName),
+                ],
+              ),
+            ),
+            if (showTools)
+              Flexible(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: Semantics(
+                    expanded: !widget.stacked,
+                    child: TextButton(
+                      key: const ValueKey('wallet-stack-toggle'),
+                      onPressed: widget.onStack,
+                      style: TextButton.styleFrom(
+                        minimumSize: Size(0, moe ? 48 : 44),
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        foregroundColor: _colors(context).accent,
+                        backgroundColor: _colors(context).tint,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(moe ? 22 : 12),
+                        ),
+                      ),
+                      child: Text((widget.stacked
+                              ? MobileCopy.expandToolCards
+                              : MobileCopy.stackToolCards)
+                          .of(context)),
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
-        if (!monitor.online)
+        if ((!moe || !monitor.online) && connection.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 5),
+            child: _meta(context, connection),
+          ),
+        if (monitor.accessRevoked)
           _OfflineNote(
             moe: moe,
-            message:
-                monitor.accessRevoked
-                    ? MobileCopy.phoneChannelPermissionHelp.of(context)
-                    : MobileCopy.statusLastSync.of(context, [monitor.channelLabel, _clock(monitor.lastSync, includeDate: true)]),
+            message: MobileCopy.phoneChannelPermissionHelp.of(context),
           ),
-        const SizedBox(height: 18),
-        _sectionHeading(context, MobileCopy.toolCards.of(context),
-            showTools ? _meta(context, MobileCopy.cardCountShort.of(context, [tools.length])) : null),
-        if (walletTool != null)
+        if (monitor.connection == Connection.offline ||
+            monitor.connection == Connection.sourceUnavailable)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: () {
+                unawaited(monitor.refreshDevice());
+                unawaited(monitor.sync(immediate: true));
+              },
+              child: Text(MobileCopy.tryAgain.of(context)),
+            ),
+          ),
+        SizedBox(height: moe ? 19 : 20),
+        if (showTools)
           _ToolWallet(
             monitor: monitor,
             tools: tools,
-            front: walletTool,
             sessions: book.recentFor(monitor),
+            portraitMotion: book.portraitMotion,
             moe: moe,
-            onSelect: widget.onWalletSelect,
+            stacked: widget.stacked,
             onOpen: widget.onTool,
           )
         else if (monitor.canViewShared)
-          _meta(context, monitor.online ? MobileCopy.noToolsSharedYet.of(context) : MobileCopy.noCachedTools.of(context)),
+          _meta(
+              context,
+              (monitor.online
+                      ? MobileCopy.noToolsSharedYet
+                      : MobileCopy.noCachedTools)
+                  .of(context)),
       ],
     );
   }
@@ -706,6 +726,7 @@ class _DeviceDetailState extends State<_DeviceDetail> {
       filter: widget.toolFilter,
       onFilter: widget.onToolFilter,
       menu: _deviceMenu(),
+      onBack: widget.onBack,
       onHome: widget.onHome,
     );
   }

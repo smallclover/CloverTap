@@ -13,4 +13,8 @@
     <string name="watch_sync_sessions">フォロー中の %1$d 件のセッションを同期中</string>
     <string name="watch_sync">セッションを同期し、ターンの結果を待っています</string>
     <string name="watch_view">タップしてターンを表示</string>
+    <string name="watch_untitled">無題のセッション</string>
+    <string name="watch_completion_turn">第 %1$d ターン完了</string>
+    <string name="watch_completion_batch">%1$d ターン完了 · 最新は第 %2$d ターン</string>
+    <plurals name="watch_completion_count"><item quantity="other">%d ターン完了</item></plurals>
 </resources>

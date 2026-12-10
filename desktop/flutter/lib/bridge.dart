@@ -155,6 +155,8 @@ class DesktopBridge {
             ? const Duration(minutes: 30)
             : operation == 'preview' ||
                   operation == 'discover' ||
+                  operation == 'identifyTool' ||
+                  operation == 'configureTool' ||
                   operation == 'test'
             ? const Duration(seconds: 40)
             : const Duration(seconds: 18),

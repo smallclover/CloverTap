@@ -103,8 +103,11 @@ test('Iroh first pairing is scoped to the dedicated TLS listener and preserves e
   const home = path.join(temp, 'codex');
   const root = path.join(temp, 'shared');
   const privateRoot = path.join(temp, 'private');
+  const qoderHome = path.join(temp, 'qoder');
+  const qoderPrivate = path.join(root, 'unshared-qoder');
   const journal = path.join(home, 'sessions');
-  await Promise.all([root, privateRoot, journal].map((directory) => mkdir(directory, { recursive: true })));
+  const qoderJournal = path.join(qoderHome, 'projects', 'synthetic');
+  await Promise.all([root, privateRoot, journal, qoderJournal, qoderPrivate].map((directory) => mkdir(directory, { recursive: true })));
   const ident = new Identity(state);
   const oldToken = 'A'.repeat(43);
   const png = await sharp({ create: { width: 12, height: 6, channels: 3, background: '#168777' } }).png().toBuffer();
@@ -115,6 +118,26 @@ test('Iroh first pairing is scoped to the dedicated TLS listener and preserves e
     row('event_msg', { type: 'task_complete', turn_id: 'turn-id' });
   await writeFile(path.join(journal, 'rollout-shared.jsonl'), doc(root, 'public fixture'));
   await writeFile(path.join(journal, 'rollout-private.jsonl'), doc(privateRoot, 'private fixture'));
+  await writeFile(path.join(state, 'tools.json'), JSON.stringify({ version: 1, tools: [
+    { id: 'codex', enabled: true },
+    { id: 'qoder', enabled: true, home: qoderHome, projectMode: 'discovered', projectIds: [project(root).id] },
+  ] }));
+  const qoderLog = (sessionId: string, cwd: string, selection: string, records: object[]) =>
+    writeFile(path.join(qoderJournal, sessionId + '.jsonl'), [{ type: 'runtime-config', model: selection }, ...records]
+      .map(record => JSON.stringify({ sessionId, cwd, timestamp: '2026-12-03T00:00:00Z', ...record })).join('\n') + '\n');
+  await qoderLog('visible-qoder', root, 'auto', [
+    { type: 'user', uuid: 'q1', businessModelKey: 'auto', message: { role: 'user', content: 'Synthetic routed question' } },
+    { type: 'assistant', uuid: 'a1', parentUuid: 'q1',
+      message: { role: 'assistant', content: 'Synthetic confirmed reply', model: 'gemini-3' } },
+    { type: 'assistant', uuid: 'a2', parentUuid: 'a1',
+      message: { role: 'assistant', content: 'Synthetic unknown reply', model: 'auto' } },
+    { type: 'user', uuid: 'q2', businessModelKey: 'auto', message: { role: 'user', content: 'Synthetic next question' } },
+    { type: 'assistant', uuid: 'a3', parentUuid: 'q2', isApiErrorMessage: true,
+      message: { role: 'assistant', content: 'Synthetic hidden error', model: '<synthetic>' } },
+  ]);
+  await qoderLog('excluded-qoder', qoderPrivate, 'excluded-model', [
+    { type: 'user', uuid: 'private-q1', message: { role: 'user', content: 'Synthetic excluded question' } },
+  ]);
 
   const localPort = await freePort();
   const child = spawn(process.execPath, ['--input-type=module', '-e', runner, '--', '--port', String(localPort),
@@ -246,7 +269,7 @@ test('Iroh first pairing is scoped to the dedicated TLS listener and preserves e
   assert.equal(onlyLan.iroh, undefined);
   await rm(relayOff);
   await checkDesktopStatus(true, true);
-  assert.equal((await call(ready.port, '/v2/sessions', { token })).json().sessions.length, 1);
+  assert.equal((await call(ready.port, '/v2/sessions', { token })).json().sessions.length, 2);
   assert.equal((await call(ready.port, '/v2/device/authorize-followup', { token, body: {} })).status, 405);
 
   const projectId = project(root).id;
@@ -272,6 +295,30 @@ test('Iroh first pairing is scoped to the dedicated TLS listener and preserves e
   const decline = { id: interaction.id, decision: 'decline' };
   assert.equal((await call(ready.port, replies, { token, body: decline })).json().error, 'access_revoked');
   await manage('permission', { phoneId: a.id, channel: 'remote', value: 'readWrite' });
+  const qoderRoute = '/v2/sessions/qoder/' + projectId + '/visible-qoder';
+  const excludedQoderRoute = '/v2/sessions/qoder/' + project(qoderPrivate).id + '/excluded-qoder';
+  const compareRoutes = ['/v2/device', '/v2/sessions', qoderRoute];
+  const responses = await Promise.all([localPort, ready.port].map(port =>
+    Promise.all(compareRoutes.map(route => call(port, route, { token })))));
+  assert.deepEqual(responses.map(side => side.map(result => result.status)), [[200, 200, 200], [200, 200, 200]]);
+  const [[lanDevice, lanSessions, lanHistory], [remoteProfile, remoteSessions, remoteHistory]] =
+    responses.map(side => side.map(result => result.json()));
+  assert.deepEqual(lanDevice.device.accessPolicy, { channel: 'lan', permission: 'readWrite', deviceId: a.id });
+  assert.deepEqual(remoteProfile.device.accessPolicy, { channel: 'remote', permission: 'readWrite', deviceId: a.id });
+  assert.deepEqual(lanDevice.device.toolModels, remoteProfile.device.toolModels);
+  assert.deepEqual(lanSessions.device.toolModels, remoteSessions.device.toolModels);
+  assert.deepEqual(lanSessions.sessions, remoteSessions.sessions);
+  assert.deepEqual(lanHistory, remoteHistory);
+  assert.deepEqual(remoteProfile.device.toolModels.qoder, { modelId: 'auto', modelSource: 'selected', source: 'recent' });
+  assert.deepEqual(remoteHistory.turns.map((turn: any) => [turn.modelId, turn.modelSource, turn.actualModelId,
+    turn.messages.map((msg: any) => [msg.modelId, msg.actualModelId, msg.actualModelFamily, msg.modelSource])]), [
+    ['auto', 'selected', undefined, [[undefined, undefined, undefined, undefined],
+      ['gemini-3', 'gemini-3', 'gemini', 'reported'], [undefined, undefined, undefined, undefined]]],
+    ['auto', 'selected', undefined, [[undefined, undefined, undefined, undefined]]],
+  ]);
+  assert.doesNotMatch(JSON.stringify(responses.map(side => side.map(result => result.json()))),
+    /excluded-qoder|excluded-model|Synthetic excluded question|Synthetic hidden error|<synthetic>/);
+  for (const port of [localPort, ready.port]) assert.equal((await call(port, excludedQoderRoute, { token })).status, 404);
   await manage('rename', { phoneId: a.id, value: '本机重命名' });
   assert.equal((await call(ready.port, replies, { token: other })).status, 403);
   assert.deepEqual((await call(localPort, replies, { token: other })).json(), { pending: [] });
@@ -293,7 +340,11 @@ test('Iroh first pairing is scoped to the dedicated TLS listener and preserves e
   const pending = (await call(ready.port, replies, { token })).json().pending[0];
   await manage('revoke', { phoneId: a.id });
   for (const port of [localPort, ready.port]) {
-    assert.equal((await call(port, '/v2/device', { token })).json().error, 'access_revoked');
+    for (const route of compareRoutes) {
+      const denied = await call(port, route, { token });
+      assert.equal(denied.status, 403);
+      assert.deepEqual(denied.json(), { error: 'access_revoked' });
+    }
   }
   assert.equal((await call(ready.port, followups, { token, body: { ...next, checkOnly: true } })).status, 403);
   await manage('permission', { phoneId: a.id, channel: 'remote', value: 'read' });

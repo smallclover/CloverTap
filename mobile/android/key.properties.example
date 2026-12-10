@@ -1,0 +1,6 @@
+# Copy to key.properties and fill in your local release keystore settings.
+# Use an absolute path or a path relative to mobile/android. Forward slashes work on Windows.
+storeFile=
+storePassword=
+keyAlias=
+keyPassword=

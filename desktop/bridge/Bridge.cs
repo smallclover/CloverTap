@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
@@ -20,14 +21,20 @@ namespace CloverTap {
         readonly ToolSettings settings;
         readonly AutoResetEvent received = new AutoResetEvent(false);
         readonly object commandLock = new object();
+        readonly Mutex settingsWriteLock;
         EventWaitHandle pairSignal;
         Process ownerProcess;
         RegisteredWaitHandle pairSubscription;
         bool pairRequested, disposed;
         Dictionary<string,object> response;
         string waiting, waitingType, relayUrl;
-        Dictionary<string,object> lastPreview, previewTool;
-        string[] previewRoots;
+        sealed class SourcePreview {
+            public Dictionary<string,object> Data, Tool;
+            public string[] Roots;
+            public string Revision;
+        }
+        readonly Dictionary<string,SourcePreview> previews = new Dictionary<string,SourcePreview>();
+        readonly Queue<string> previewOrder = new Queue<string>();
         string[] roots;
         string failure;
         bool valid;
@@ -35,6 +42,11 @@ namespace CloverTap {
         public Bridge(Options opts) {
             options=opts; service = new Service(opts);
             settings=new ToolSettings(opts.State, opts.OpenCodeUrl); projects=new ProjectStore(opts.State);
+            using(var sha=SHA256.Create()) {
+                string identity=Path.GetFullPath(opts.State).TrimEnd(Path.DirectorySeparatorChar).ToUpperInvariant();
+                var hash=BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(identity))).Replace("-","");
+                settingsWriteLock=new Mutex(false,@"Local\CloverTap.Settings."+hash);
+            }
             service.Configure=settings.Configure;
             service.DesktopResponse=delegate(Dictionary<string,object> value) {
                 lock(received) {
@@ -99,13 +111,46 @@ namespace CloverTap {
         void RestartIfRunning() {
             if(service.Child!=null) { service.Stop(); Start(); }
         }
-        object Info() {
+        static bool IsPalette(string value) {
+            return value=="mobile" || value=="apricot" || value=="mist" || value=="lilac";
+        }
+        static bool IsBrightness(string value) {
+            return value=="system" || value=="light" || value=="dark";
+        }
+        object ReadAppearance() {
+            var defaults = new { palette="mobile", brightness="system", reduce=false };
+            var file=Pref("desktop-appearance.json");
+            try {
+                if(!File.Exists(file)) return defaults;
+                var value=json.Deserialize<Dictionary<string,object>>(File.ReadAllText(file));
+                if(value==null) return defaults;
+                string palette=Str(value,"palette"), brightness=Str(value,"brightness");
+                object reduce;
+                return new {
+                    palette=IsPalette(palette) ? palette : defaults.palette,
+                    brightness=IsBrightness(brightness) ? brightness : defaults.brightness,
+                    reduce=value.TryGetValue("reduce",out reduce) && object.Equals(reduce,true)
+                };
+            } catch(ArgumentException) { return defaults; }
+              catch(InvalidOperationException) { return defaults; }
+              catch(IOException) { return defaults; }
+              catch(UnauthorizedAccessException) { return defaults; }
+        }
+        void WritePreference(string name, string value) {
+            string file=Pref(name), temp=file+"."+Guid.NewGuid().ToString("N")+".tmp";
+            Directory.CreateDirectory(options.State);
+            try {
+                File.WriteAllText(temp,value,new UTF8Encoding(false));
+                if(File.Exists(file)) File.Replace(temp,file,null); else File.Move(temp,file);
+            } finally { if(File.Exists(temp)) File.Delete(temp); }
+        }
+        object Info(bool bindingPending=false) {
             service.Poll();
             return new { running=service.Running, started=service.Child!=null,
                 fault=failure ?? service.Failure, valid, iroh=service.IrohReady, relay=service.RelayKnown, port=options.Port,
                 lanUrls=service.LanUrls, remoteState=service.RemoteState, relayUrl, host=Environment.MachineName,
                 roots=roots ?? new string[0], tools=settings.Tools, revision=settings.Revision,
-                minimal=File.Exists(Pref("desktop-theme-minimal")) };
+                minimal=File.Exists(Pref("desktop-theme-minimal")), appearance=ReadAppearance(), bindingPending };
         }
         object Read(string path) {
             if(path==null || !path.StartsWith("/v2/",StringComparison.Ordinal) || path.Length>2048)
@@ -158,7 +203,7 @@ namespace CloverTap {
             var list=raw as IList;
             return list==null?Enumerable.Empty<Dictionary<string,object>>():list.Cast<object>().OfType<Dictionary<string,object>>();
         }
-        Dictionary<string,object> Discover(string op,Dictionary<string,object> tool,string project,Dictionary<string,object> auth,int offset=0,bool summaryOnly=false) {
+        Dictionary<string,object> Discover(string op,Dictionary<string,object> tool,string project,Dictionary<string,object> auth,int offset=0,bool summaryOnly=false,string folder=null) {
             var request=new Dictionary<string,object>{{"op",op},{"stateDir",options.State}};
             if(options.CodexHome!=null)request["codexHome"]=options.CodexHome;
             if(tool!=null) {
@@ -168,11 +213,13 @@ namespace CloverTap {
             }
             else if(settings.Tools!=null)request["tools"]=settings.Tools;
             if(project!=null)request["projectId"]=project;
+            if(folder!=null)request["folder"]=folder;
             if(offset>0)request["offset"]=offset;
             if(summaryOnly)request["summaryOnly"]=true;
             var start=Service.DiscoveryCommand();
             var openCode=tool==null?settings.Tools.FirstOrDefault(t=>Str(t,"id")=="opencode"):tool;
-            if(openCode!=null && Str(openCode,"id")=="opencode") settings.ConfigureProbe(start,Str(openCode,"url")??"http://127.0.0.1:4096",auth);
+            if(openCode!=null && Str(openCode,"id")=="opencode" && Str(openCode,"url")!=null)
+                settings.ConfigureProbe(start,Str(openCode,"url"),auth);
             using(var process=Process.Start(start)) {
                 var output=process.StandardOutput.ReadToEndAsync();
                 process.BeginErrorReadLine();
@@ -184,34 +231,66 @@ namespace CloverTap {
                 if(result==null || result.ContainsKey("error"))throw new InvalidDataException("无法预览来源，请检查输入后重试。");
                 if(op=="preview") {
                     if(!result.ContainsKey("projects") || !result.ContainsKey("sharedProjects"))throw new InvalidDataException("预览未返回项目授权范围。");
-                    lastPreview=result; previewTool=tool; previewRoots=roots.ToArray();
+                    string token=Guid.NewGuid().ToString("N");
+                    previews[token]=new SourcePreview {Data=result, Tool=tool, Roots=roots.ToArray(), Revision=settings.Revision};
+                    previewOrder.Enqueue(token);
+                    if(previewOrder.Count>32)previews.Remove(previewOrder.Dequeue());
+                    result["previewToken"]=token;
                 }
                 return result;
             }
         }
-        void ConfigureTool(Dictionary<string,object> cmd,Dictionary<string,object> auth) {
+        bool ConfigureTool(Dictionary<string,object> cmd,Dictionary<string,object> auth) {
             Guard();
             var entry=cmd["tool"] as Dictionary<string,object>;
             string id=entry==null?null:Str(entry,"id");
-            if(lastPreview==null || id==null || Str(previewTool,"id")!=id ||
-                Str(entry,"home")!=Str(previewTool,"home") || Str(entry,"url")!=Str(previewTool,"url") ||
-                !roots.SequenceEqual(previewRoots,StringComparer.OrdinalIgnoreCase) || !projects.Unchanged)
+            bool autoPreview=cmd.ContainsKey("autoPreview") && Object.Equals(cmd["autoPreview"],true);
+            string token=Str(cmd,"previewToken");
+            if(autoPreview) {
+                if(id==null || Str(entry,"projectMode")!="discovered" || entry.ContainsKey("projectIds") ||
+                    !entry.ContainsKey("enabled") || !Object.Equals(entry["enabled"],true) ||
+                    settings.Tools.Any(t=>Str(t,"id")==id))
+                    throw new InvalidDataException("仅新的工具可直接绑定并共享全部项目。");
+                if(id=="opencode") ToolSettings.Origin(Str(entry,"url"));
+                if(!projects.Unchanged || Str(cmd,"revision")!=settings.Revision)
+                    throw new InvalidDataException("共享设置已经变化，请刷新后重试。");
+                token=Str(Discover("preview",entry,null,auth,summaryOnly:true),"previewToken");
+            }
+            SourcePreview preview;
+            if(token==null || !previews.TryGetValue(token,out preview) || id==null ||
+                Str(cmd,"revision")!=preview.Revision || settings.Revision!=preview.Revision ||
+                Str(preview.Tool,"id")!=id || Str(entry,"home")!=Str(preview.Tool,"home") ||
+                Str(entry,"url")!=Str(preview.Tool,"url") ||
+                !roots.SequenceEqual(preview.Roots,StringComparer.OrdinalIgnoreCase) || !projects.Unchanged)
                 throw new InvalidDataException("来源或共享目录已经变化，请重新预览。");
+            var lastPreview=preview.Data;
             var selected=entry.ContainsKey("projectIds")?entry["projectIds"] as IList:null;
-            if(selected==null)throw new InvalidDataException("请选择要共享的项目。");
+            bool discovered=Str(entry,"projectMode")=="discovered";
+            if(selected==null && (!discovered || entry.ContainsKey("projectIds")))
+                throw new InvalidDataException("请选择要共享的项目。");
             var prior=Rows(lastPreview["sharedProjects"]).ToDictionary(p=>Str(p,"id"),p=>Str(p,"root"));
             bool workspaces=id=="deepseek-harness" && Str(lastPreview,"projectMode")=="workspaces";
-            if(workspaces) entry["projectMode"]="workspaces"; else entry.Remove("projectMode");
-            if(id=="deepseek-harness" && Str(lastPreview,"status")=="unavailable")
+            if(workspaces) entry["projectMode"]="workspaces"; else if(!discovered) entry.Remove("projectMode");
+            bool pending=autoPreview && id=="opencode" && Str(lastPreview,"status")=="unavailable";
+            if(!pending && Str(lastPreview,"status")=="unavailable" && (discovered || id=="deepseek-harness"))
                 throw new InvalidDataException("工具数据暂不可用，请重新读取预览后设置共享范围。");
             var choices=Rows(lastPreview["projects"]);
-            var known=(workspaces ? choices : choices.Concat(Rows(lastPreview["sharedProjects"])))
+            var known=(workspaces || discovered ? choices : choices.Concat(Rows(lastPreview["sharedProjects"])))
                 .GroupBy(p=>Str(p,"id")).ToDictionary(g=>g.Key,g=>Str(g.First(),"root"));
+            var previous=settings.Tools.FirstOrDefault(t=>Str(t,"id")==id && Str(t,"home")==Str(entry,"home") &&
+                Str(t,"url")==Str(entry,"url") && (Str(t,"projectMode")==Str(entry,"projectMode") ||
+                    (discovered && Str(t,"projectMode")==null && Str(lastPreview,"scopeMode")=="discovered")));
+            var previousIds=previous!=null && previous.ContainsKey("projectIds")
+                ? ((IList)previous["projectIds"]).Cast<string>().ToArray() : new string[0];
             var additions=new List<string>();
-            foreach(object value in selected) {
+            foreach(object value in selected ?? new object[0]) {
                 string key=value as string, root;
-                if(key==null || !known.TryGetValue(key,out root))throw new InvalidDataException("所选项目已变化，请重新预览。");
-                if(!workspaces && !prior.ContainsKey(key)) {
+                if(key==null)throw new InvalidDataException("所选项目已变化，请重新预览。");
+                if(!known.TryGetValue(key,out root)) {
+                    if(previousIds.Contains(key))continue;
+                    throw new InvalidDataException("所选项目已变化，请重新预览。");
+                }
+                if(!workspaces && !discovered && !prior.ContainsKey(key)) {
                     if(!Directory.Exists(root))throw new InvalidDataException("所选项目目录已移动，请重新预览。");
                     additions.Add(root);
                 }
@@ -220,17 +299,27 @@ namespace CloverTap {
             // Adding a root for one tool must preserve each other tool's effective grants,
             // including when its settings still mention a root removed in an earlier release.
             if(additions.Count>0)foreach(var other in tools) {
-                if(Str(other,"projectMode")=="workspaces")continue;
+                if(Str(other,"projectMode")=="workspaces" || Str(other,"projectMode")=="discovered")continue;
                 var scopes=other.ContainsKey("projectIds") ? (IList)other["projectIds"] : null;
                 other["projectIds"]=scopes==null ? prior.Keys.ToArray() : scopes.Cast<string>().Where(prior.ContainsKey).ToArray();
             }
             tools.Add(entry);
             var next=roots.Concat(additions).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             settings.Save(tools,Str(cmd,"revision"),auth,additions.Count==0?null:(Action)(()=>projects.Save(next)));
-            roots=next; lastPreview=null; RestartIfRunning();
+            roots=next; previews.Clear(); previewOrder.Clear();
+            try { RestartIfRunning(); } catch(Exception error) { failure=Safe(error); }
+            return pending;
         }
         public object Run(Dictionary<string,object> cmd) {
-            lock(commandLock) return Dispatch(cmd);
+            lock(commandLock) {
+                switch(Str(cmd,"op")) {
+                case "init": case "refresh": case "start": case "configureTool": case "tools":
+                case "addProject": case "removeProject":
+                    try { settingsWriteLock.WaitOne(); } catch(AbandonedMutexException) {}
+                    try { return Dispatch(cmd); } finally { settingsWriteLock.ReleaseMutex(); }
+                default: return Dispatch(cmd);
+                }
+            }
         }
         [System.Runtime.InteropServices.DllImport("kernel32.dll")]
         static extern ushort SetThreadUILanguage(ushort language);
@@ -268,16 +357,19 @@ namespace CloverTap {
             case "unbindPhones": return ManagePhones("unbindAll");
             case "testRelay": return ProbeRelay(Str(cmd,"url"));
             case "discover": return Discover("discover",null,null,null);
+            case "identifyTool": return Discover("identify",cmd.ContainsKey("tool") ? cmd["tool"] as Dictionary<string,object> : null,
+                    null,null,folder:Str(cmd,"folder"));
             case "preview": return Discover("preview",cmd["tool"] as Dictionary<string,object>,Str(cmd,"projectId"),auth,
                     cmd.ContainsKey("offset") && cmd["offset"] is int ? (int)cmd["offset"] : 0,
                     cmd.ContainsKey("summaryOnly") && Object.Equals(cmd["summaryOnly"],true));
-            case "configureTool": ConfigureTool(cmd,auth); return Info();
+            case "configureTool": return Info(ConfigureTool(cmd,auth));
             case "pickHome":
                 using(var folder=new FolderBrowserDialog {Description=Str(cmd,"title") ?? "选择工具的数据目录",ShowNewFolderButton=false})
                     return folder.ShowDialog()==DialogResult.OK?folder.SelectedPath:null;
             case "test":
                 string tested=Str(cmd,"tool");
-                if(tested=="deepseek-harness" || (tested=="codex" && Str(cmd,"home")!=null)) {
+                if(tested=="deepseek-harness" || tested=="qoder" || tested=="workbuddy" || tested=="antigravity" ||
+                    (tested=="codex" && Str(cmd,"home")!=null)) {
                     var source=new Dictionary<string,object>{{"id",tested}};
                     if(Str(cmd,"home")!=null)source["home"]=Str(cmd,"home");
                     return Discover("preview",source,null,auth)["status"];
@@ -301,14 +393,17 @@ namespace CloverTap {
             case "relay":
                 Guard();
                 if(!(cmd.ContainsKey("url") && cmd["url"] is string)) throw new InvalidDataException("请选择中继。");
-                string relay=RelayOrigin(Str(cmd,"url")), file=Pref("desktop-relay.txt");
-                Directory.CreateDirectory(options.State);
-                string temp=file+"."+Guid.NewGuid().ToString("N")+".tmp";
-                try {
-                    File.WriteAllText(temp,relay,new UTF8Encoding(false));
-                    if(File.Exists(file)) File.Replace(temp,file,null); else File.Move(temp,file);
-                } finally { if(File.Exists(temp)) File.Delete(temp); }
+                string relay=RelayOrigin(Str(cmd,"url"));
+                WritePreference("desktop-relay.txt",relay);
                 relayUrl=relay; RestartIfRunning(); return Info();
+            case "appearance":
+                string palette=Str(cmd,"palette"), brightness=Str(cmd,"brightness");
+                object reduce;
+                if(!IsPalette(palette) || !IsBrightness(brightness) ||
+                    !cmd.TryGetValue("reduce",out reduce) || !(reduce is bool))
+                    throw new InvalidDataException("Invalid desktop appearance preference.");
+                WritePreference("desktop-appearance.json",json.Serialize(new {palette,brightness,reduce}));
+                return true;
             case "theme":
                 Directory.CreateDirectory(options.State);
                 if(object.Equals(cmd["minimal"],true)) File.WriteAllText(Pref("desktop-theme-minimal"),"1");
@@ -364,6 +459,7 @@ namespace CloverTap {
                 if(pairSubscription!=null)pairSubscription.Unregister(null);
                 if(pairSignal!=null)pairSignal.Dispose();
                 if(ownerProcess!=null)ownerProcess.Dispose();
+                settingsWriteLock.Dispose();
                 service.Dispose(); received.Dispose();
             }
         }

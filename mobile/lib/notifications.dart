@@ -9,8 +9,11 @@ class NoticeTarget {
     this.tool,
     this.project,
     this.session,
-    this.turn,
-  );
+    this.turn, {
+    this.completion,
+    this.turnOrder,
+    this.completedCount,
+  });
 
   factory NoticeTarget.forSession(SessionAddress address, String? turn) =>
       NoticeTarget(
@@ -26,7 +29,8 @@ class NoticeTarget {
 
   // Colons cannot occur in v2 project or session IDs.
   static const _toolOnly = ':tool';
-  bool get isTool => project == _toolOnly && session == _toolOnly && turn == null;
+  bool get isTool =>
+      project == _toolOnly && session == _toolOnly && turn == null;
 
   static NoticeTarget? from(Object? payload) {
     if (payload is! Map) return null;
@@ -40,30 +44,50 @@ class NoticeTarget {
         project is! String ||
         session is! String ||
         turn is! String ||
-        turn.length > 512)
-      return null;
+        turn.length > 512) return null;
     return NoticeTarget(
       device,
       tool,
       project,
       session,
       turn == _sessionOnly ? null : turn,
+      completion: payload['completion'] as bool?,
+      turnOrder: payload['turnOrder'] as int?,
+      completedCount: payload['completedCount'] as int?,
     );
   }
 
   static const _sessionOnly = 'clovertap-session';
   final String device, tool, project, session;
   final String? turn;
+  // Old PendingIntents did not distinguish live status from completion.
+  final bool? completion;
+  final int? turnOrder, completedCount;
 
   SessionAddress get address => SessionAddress(device, tool, project, session);
 
   Json toJson() => {
-    'deviceId': device,
-    'toolId': tool,
-    'projectId': project,
-    'sessionId': session,
-    'turnId': turn ?? _sessionOnly,
-  };
+        'deviceId': device,
+        'toolId': tool,
+        'projectId': project,
+        'sessionId': session,
+        'turnId': turn ?? _sessionOnly,
+      };
+}
+
+class CompletionNotice {
+  const CompletionNotice(
+    this.address,
+    this.turns, {
+    this.title,
+    this.source,
+    this.legacyTurns = const {},
+  });
+
+  final SessionAddress address;
+  final Map<String, TurnActivity?> turns;
+  final String? title, source;
+  final Set<String> legacyTurns;
 }
 
 class NoticeCapabilities {
@@ -100,7 +124,9 @@ class NoticeCapabilities {
       promotedSupported,
       canPromote,
       promoted,
-      watching, huaweiSettings, paused;
+      watching,
+      huaweiSettings,
+      paused;
   final String? reason;
 }
 
@@ -114,15 +140,52 @@ abstract interface class FollowNotices {
     int followedCount = 1,
     TaskStatus? status,
   });
-  Future<NoticeCapabilities> showCompleted(NoticeTarget target);
+  Future<NoticeCapabilities> showCompleted(CompletionNotice notice);
   Future<void> clearRunning(NoticeTarget target);
   Future<void> openSettings({String? channel});
+}
+
+class BackgroundConnectionStatus {
+  const BackgroundConnectionStatus({
+    this.watching,
+    this.paused = false,
+    this.batteryExempt,
+  });
+
+  final bool? watching, batteryExempt;
+  final bool paused;
 }
 
 class AndroidFollowNotices implements FollowNotices {
   const AndroidFollowNotices();
 
   static const _channel = MethodChannel('clovertap/notifications');
+
+  static Future<BackgroundConnectionStatus> backgroundStatus() async {
+    try {
+      final data =
+          await _channel.invokeMapMethod<String, bool>('backgroundStatus');
+      return BackgroundConnectionStatus(
+        watching: data?['watching'],
+        paused: data?['paused'] == true,
+        batteryExempt: data?['batteryExempt'],
+      );
+    } on MissingPluginException {
+      return const BackgroundConnectionStatus();
+    } on PlatformException {
+      return const BackgroundConnectionStatus();
+    }
+  }
+
+  static Future<bool> openBatterySettings() async {
+    try {
+      return await _channel.invokeMethod<bool>('openBatterySettings') == true;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
 
   void listen({
     void Function()? onOpen,
@@ -183,27 +246,43 @@ class AndroidFollowNotices implements FollowNotices {
     required bool confirmedRunning,
     int followedCount = 1,
     TaskStatus? status,
-  }) => _capability('showRunning', {
-    ...target.toJson(),
-    if (userInitiated) 'userInitiated': true,
-    'confirmedRunning': confirmedRunning,
-    'followedCount': followedCount,
-    'toolWatch': target.isTool,
-    'title': MobileCopy.clovertapLiveUpdates.current,
-    'body': switch (status) {
-      TaskStatus.running when confirmedRunning => MobileCopy.noticeTurnRunning.current,
-      TaskStatus.completed => MobileCopy.noticeTurnCompleted.current,
-      TaskStatus.failed => MobileCopy.noticeTurnFailed.current,
-      TaskStatus.interrupted => MobileCopy.noticeTurnInterrupted.current,
-      _ => MobileCopy.noticeTurnUnconfirmed.current,
-    },
-  });
+  }) =>
+      _capability('showRunning', {
+        ...target.toJson(),
+        if (userInitiated) 'userInitiated': true,
+        'confirmedRunning': confirmedRunning,
+        'followedCount': followedCount,
+        'toolWatch': target.isTool,
+        'title': MobileCopy.clovertapLiveUpdates.current,
+        'body': switch (status) {
+          TaskStatus.running when confirmedRunning =>
+            MobileCopy.noticeTurnRunning.current,
+          TaskStatus.completed => MobileCopy.noticeTurnCompleted.current,
+          TaskStatus.failed => MobileCopy.noticeTurnFailed.current,
+          TaskStatus.interrupted => MobileCopy.noticeTurnInterrupted.current,
+          _ => MobileCopy.noticeTurnUnconfirmed.current,
+        },
+      });
 
   @override
-  Future<NoticeCapabilities> showCompleted(NoticeTarget target) => _capability(
-    'showCompleted',
-    {...target.toJson(), 'title': MobileCopy.clovertapTurnCompleted.current, 'body': MobileCopy.openCompletedTurn.current},
-  );
+  Future<NoticeCapabilities> showCompleted(CompletionNotice notice) =>
+      _capability(
+        'showCompleted',
+        {
+          ...NoticeTarget.forSession(notice.address, null).toJson(),
+          'title': notice.title ?? MobileCopy.untitledSession.current,
+          'source': notice.source,
+          'turns': [
+            for (final turn in notice.turns.entries)
+              {
+                'turnId': turn.key,
+                'turnOrder': turn.value?.order,
+                'updatedAt': turn.value?.updatedAt?.millisecondsSinceEpoch,
+              },
+          ],
+          'legacyTurns': notice.legacyTurns.toList(),
+        },
+      );
 
   @override
   Future<void> clearRunning(NoticeTarget target) =>

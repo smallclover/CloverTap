@@ -13,4 +13,8 @@
     <string name="watch_sync_sessions">正在同步 %1$d 个关注的会话</string>
     <string name="watch_sync">正在同步会话，等待轮次结果</string>
     <string name="watch_view">点按查看对应轮次</string>
+    <string name="watch_untitled">未命名会话</string>
+    <string name="watch_completion_turn">第 %1$d 轮已完成</string>
+    <string name="watch_completion_batch">%1$d 轮已完成 · 最新第 %2$d 轮</string>
+    <plurals name="watch_completion_count"><item quantity="other">%d 轮已完成</item></plurals>
 </resources>

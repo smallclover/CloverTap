@@ -36,18 +36,23 @@ class SessionCache {
   String _page(String host, String tool, String project, String id) =>
       '${_dir(host)}/${_hash(tool)}/${_hash(project)}/${_hash(id)}.json';
 
-  Future<T> _run<T>(T fallback, Future<T> Function(Directory root) work) {
+  Future<T> _run<T>(
+    T fallback,
+    Future<T> Function(Directory root) work, {
+    bool reportFailure = false,
+  }) {
     final result = _queue.then((_) async {
       try {
         final parent = await _directory();
         return await work(Directory('${parent.path}/clovertap_sessions_v1'));
       } catch (_) {
+        if (reportFailure) rethrow;
         // An OS eviction, full disk, interrupted write or unavailable plugin
         // must never break the online reader.
         return fallback;
       }
     });
-    _queue = result.then<void>((_) {});
+    _queue = result.then<void>((_) {}, onError: (Object _, StackTrace __) {});
     return result;
   }
 
@@ -335,12 +340,12 @@ class SessionCache {
           if (entry is File) size += await entry.length();
         }
         return size;
-      });
+      }, reportFailure: true);
 
-  Future<void> removeDevice(String host) {
+  Future<void> removeDevice(String host, {bool notify = true}) {
     _hosts[host] = (_hosts[host] ?? 0) + 1;
     _lastLists.remove(host);
-    _cleared.add(host);
+    if (notify) _cleared.add(host);
     return _run(null, (root) async {
       final dir = Directory('${root.path}/${_dir(host)}');
       if (await dir.exists()) await dir.delete(recursive: true);
@@ -351,9 +356,9 @@ class SessionCache {
     _generation++;
     _lastLists.clear();
     _recent.clear();
-    _cleared.add(null);
     return _run(null, (root) async {
       if (await root.exists()) await root.delete(recursive: true);
-    });
+      _cleared.add(null);
+    }, reportFailure: true);
   }
 }

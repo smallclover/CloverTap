@@ -8,15 +8,22 @@
 
 [简体中文](docs/USAGE.md) · [English](docs/QUICKSTART.en.md) · [日本語](docs/QUICKSTART.ja.md)
 
-GitHub Releases 提供 **Android 0.4.56（67）** APK。仓库的软件源码版本为 **0.4.30（41）**，Windows 管理端可按[源码构建指南](docs/BUILD.md)构建。
+本分支包含 **Android 0.4.60（71）**、**Windows 管理端 0.4.40（51）** 和配套 Node 服务源码。Android release APK 默认仅包含 ARM64，x86_64 供按需单独构建测试包。GitHub Releases 当前提供 **Android 0.4.56（67）** APK。[源码构建指南](docs/BUILD.md)
 
 ## 三步上手
 
 1. **电脑选择共享范围。** 打开 Windows 三叶窗，在「本机工具 → 添加工具」选择已安装的工具，再选择要共享的项目或工作区。在「概览」确认服务已运行。
 2. **手机扫码配对。** 在电脑打开「配对手机」。在 Android 的「我的设备」点「配对」，选「扫二维码」并轻触取景框打开相机。每张码五分钟内可绑定一台手机。
-3. **打开一条会话。** 在手机点电脑名称，在工具卡上点「查看 N 个会话」，再打开一条会话。电脑保持开机联网时，手机优先走局域网，离开后尝试 Iroh。设备页会显示实际连接方式和权限。
+3. **打开一条会话。** 在手机点电脑名称，在工具卡上点「查看会话」，再打开一条会话。电脑保持开机联网时，手机优先走局域网，离开后尝试 Iroh。设备页会显示实际连接方式和权限。
 
-公开电脑端支持 **Codex、OpenCode、DeepSeek Harness** 的会话浏览、活动关注与完成通知。仅 Codex 支持在获得读写权限后继续已共享的会话。新配对默认局域网读写、远程只读，Iroh 直连与中继均使用远程权限。[共享与权限](docs/USAGE.md)
+电脑端支持 **Codex、OpenCode、DeepSeek Harness** 的会话浏览、活动关注与完成通知，也可读取 **Qoder、WorkBuddy、Google Antigravity** 的本地会话。仅 Codex 支持在获得读写权限后继续已共享的会话。新配对默认局域网读写、远程只读，Iroh 直连与中继均使用远程权限。[共享与权限](docs/USAGE.md)
+
+## Android 0.4.60 源码功能
+
+- 工具卡高 187 dp，右上角按钮展开或叠起卡包，点「查看会话」进入对应列表。
+- 会话列表的项目和模型筛选可与搜索组合。底部面板显示匹配数，取消时保留当前位置。
+- 追问回执随原消息显示。桌面服务把可读的 Codex 卡片、异步追问结果和预览引用投影到会话记录中。
+- 完成通知按会话合并，显示新增轮数。点开后定位到最新完成轮次的最终回复开头。
 
 ## Android 0.4.56 界面
 
@@ -38,5 +45,5 @@ GitHub Releases 提供 **Android 0.4.56（67）** APK。仓库的软件源码版
 ## 文档与许可
 
 - [配置与使用](docs/USAGE.md) · [Windows 快速入门](server/QUICKSTART-Windows.md) · [源码构建](docs/BUILD.md) · [数据与隐私](docs/PRIVACY.md)
-- [Android](mobile/) · [Windows 管理端](desktop/) · [Node 服务](server/) · [Iroh 组件](transport/iroh/)
+- [Android 源码](mobile/) · [Android 结构与测试](docs/mobile-refactor.md) · [Windows 管理端](desktop/) · [Node 服务](server/) · [Iroh 组件](transport/iroh/)
 - CloverTap 的原创源码、文档与原创资源采用 [MIT 许可证](LICENSE)。上游依赖和随附素材见[第三方许可与素材](THIRD_PARTY_NOTICES.md)。

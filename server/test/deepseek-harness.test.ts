@@ -61,7 +61,8 @@ test('reads real multi-frame generations, exposes only human transcript and expl
   const a=new DeepSeekHarnessSessions(f.home,[p]);
   assert.equal(a.status,'indexing');await a.refresh();assert.equal(a.status,'ready');
   assert.deepEqual(a.list().map(x=>x.id),[id]);
-  assert.equal(a.list()[0].modelId,'deepseek-v4');
+  assert.equal(a.list()[0].modelId,'user-reported-model');
+  assert.equal(a.list()[0].actualModelId,'deepseek-v4');
   assert.equal(a.list()[0].status,'lastRunning');
   const first=await a.detail(p.id,id);assert.ok(first);
   assert.deepEqual(first.turns.map(x=>x.messages.map(m=>m.text)),[['human question','public answer'],['pending']]);
@@ -133,7 +134,9 @@ test('an explicitly reported unfamiliar model clears an earlier family on that t
   const turn=(await a.detail(p.id,id))?.turns[0];
   assert.equal(turn?.modelId,'local-router-beta');
   assert.equal(turn?.modelFamily,undefined);
-  assert.equal(a.list()[0].modelId,'local-router-beta');
+  assert.equal(a.list()[0].modelId,'deepseek-v4');
+  assert.equal(a.list()[0].actualModelId,'local-router-beta');
+  assert.equal(a.list()[0].modelSource,'selected');
 });
 
 test('registered desktop groups replay historical workspace and ungrouped journals only under their own grants', async t => {

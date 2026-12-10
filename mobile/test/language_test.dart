@@ -29,8 +29,8 @@ void main() {
       DeviceBook.storageKey: jsonEncode({'theme': 'minimal', 'devices': []}),
     });
 
-    Future<void> openSettings(String tooltip) async {
-      await tester.tap(find.byTooltip(tooltip));
+    Future<void> openSettings() async {
+      await tester.tap(find.byKey(const ValueKey('nav-settings')));
       await tester.pumpAndSettle();
     }
 
@@ -46,7 +46,7 @@ void main() {
     await tester.pumpWidget(const CloverTapApp());
     await tester.pumpAndSettle();
     expect(find.text('マイデバイス'), findsOneWidget);
-    await openSettings('設定');
+    await openSettings();
     expect(find.text('システムに合わせる'), findsOneWidget);
     platform.localesTestValue = const [
       Locale.fromSubtags(
@@ -54,35 +54,43 @@ void main() {
     ];
     await tester.pumpAndSettle();
     expect(find.text('跟随系统'), findsOneWidget);
-    await pick('语言', 'English');
+    await pick('应用语言', 'English');
     expect(find.text('System notifications'), findsOneWidget);
     platform.localesTestValue = const [Locale('ja')];
     await tester.pumpAndSettle();
-    expect(find.text('Language'), findsOneWidget);
+    expect(find.text('App language'), findsOneWidget);
     final stored = jsonDecode(
         (await const FlutterSecureStorage().read(key: DeviceBook.storageKey))!);
-    expect(stored, {'theme': 'minimal', 'devices': [], 'language': 'en'});
+    expect(stored, {
+      'theme': 'minimal',
+      'appearance': 'light',
+      'devices': [],
+      'language': 'en',
+    });
 
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();
     await tester.pumpWidget(const CloverTapApp());
     await tester.pumpAndSettle();
     expect(find.text('My devices'), findsOneWidget);
-    await openSettings('Settings');
-    await pick('Language', '日本語');
-    expect(find.text('言語'), findsOneWidget);
-    await pick('言語', '简体中文');
-    expect(find.text('语言'), findsOneWidget);
-    await pick('语言', '跟随系统');
+    await openSettings();
+    await pick('App language', '日本語');
+    expect(find.text('アプリの言語'), findsOneWidget);
+    await pick('アプリの言語', '简体中文');
+    expect(find.text('应用语言'), findsOneWidget);
+    await pick('应用语言', '跟随系统');
     expect(find.text('システムに合わせる'), findsOneWidget);
     platform.localesTestValue = const [Locale('de'), Locale('fr')];
     await tester.pumpAndSettle();
     expect(find.text('Follow system'), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Pair a phone'));
+    await tester.tap(find.text('Pair'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Paste pairing code'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'invalid');
+    await tester.pump();
     await tester.tap(find.text('Connect'));
     await tester.pumpAndSettle();
     expect(find.text('Invalid pairing code. Copy it again from the computer.'),
@@ -106,17 +114,36 @@ void main() {
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     const target = NoticeTarget('设备{0}', 'tool', '项目', 'session', 'ターン');
     for (final (language, title) in [
-      ('zh', '三叶窗 · 有一轮已完成'),
-      ('en', 'CloverTap · Turn completed'),
-      ('ja', 'CloverTap · ターン完了'),
+      ('zh', '未命名会话'),
+      ('en', 'Untitled session'),
+      ('ja', '無題のセッション'),
     ]) {
       MobileCopy.activeLocale = Locale(language);
-      await const AndroidFollowNotices().showCompleted(target);
+      await const AndroidFollowNotices().showCompleted(
+        CompletionNotice(target.address, {target.turn!: null}),
+      );
       expect(sent.last.method, 'showCompleted');
       expect(sent.last.arguments, containsPair('title', title));
-      for (final entry in target.toJson().entries) {
+      for (final entry
+          in NoticeTarget.forSession(target.address, null).toJson().entries) {
         expect(sent.last.arguments, containsPair(entry.key, entry.value));
       }
+      expect(
+          sent.last.arguments['turns'], [containsPair('turnId', target.turn)]);
+      await const AndroidFollowNotices().showCompleted(
+        CompletionNotice(
+          target.address,
+          {
+            target.turn!:
+                TurnActivity(target.turn!, 53, TaskStatus.completed, null),
+          },
+          title: 'Bilingual 会话',
+          source: 'Codex · Desktop',
+        ),
+      );
+      expect(sent.last.arguments, containsPair('title', 'Bilingual 会话'));
+      expect(sent.last.arguments['turns'], [containsPair('turnOrder', 53)]);
+      expect(sent.last.arguments, containsPair('source', 'Codex · Desktop'));
     }
   });
 

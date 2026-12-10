@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -14,6 +15,7 @@ import io.flutter.plugin.common.MethodChannel
 internal class WatchBridge(private val context: Context, private val channel: MethodChannel) {
     var activity: MainActivity? = null
     private val notices = WatchNotifications(context)
+    private val completions = CompletionNotifications(context, notices)
     private var permissionReply: MethodChannel.Result? = null
     private val stopped: (WatchTarget, String) -> Unit = { target, reason ->
         channel.invokeMethod("watchStopped", target.asMap() + ("reason" to reason))
@@ -56,6 +58,19 @@ internal class WatchBridge(private val context: Context, private val channel: Me
                     result.success(null)
                 }
                 "capabilities" -> result.success(notices.capabilities())
+                "backgroundStatus" -> {
+                    val status = notices.capabilities()
+                    val batteryExempt = if (Build.VERSION.SDK_INT >= 23) {
+                        context.getSystemService(PowerManager::class.java)
+                            ?.isIgnoringBatteryOptimizations(context.packageName)
+                    } else null
+                    result.success(mapOf(
+                        "watching" to status["watching"],
+                        "paused" to status["paused"],
+                        "batteryExempt" to batteryExempt
+                    ))
+                }
+                "openBatterySettings" -> result.success(openBatterySettings())
                 "requestPermission" -> {
                     val activity = activity ?: run { result.success(notices.capabilities("activityClosed")); return }
                     if (Build.VERSION.SDK_INT >= 33 &&
@@ -100,15 +115,53 @@ internal class WatchBridge(private val context: Context, private val channel: Me
         }
     }
 
+    private fun openBatterySettings(): Boolean {
+        val owner = activity ?: return false
+        val appDetails = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", owner.packageName, null)
+        )
+        val options = if (Build.VERSION.SDK_INT >= 23) {
+            listOf(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS), appDetails)
+        } else listOf(appDetails)
+        for (option in options) {
+            try {
+                owner.startActivity(option)
+                return true
+            } catch (_: ActivityNotFoundException) {
+                // Try the app details page if the phone has no battery list.
+            } catch (_: SecurityException) {
+                // Some Android builds restrict the battery list to system apps.
+            }
+        }
+        return false
+    }
+
     private fun show(call: MethodCall, result: MethodChannel.Result) {
         val target = WatchTarget.from { call.argument<String>(it) }
         if (target == null) { result.error("target", "Incomplete notification target", null); return }
         val running = call.method == "showRunning"
-        val confirmed = call.argument<Boolean>("confirmedRunning") != false
-        val generic = running && !confirmed
         val strings = WatchLocale.resources(context)
+        if (!running) {
+            val turns = call.argument<List<Map<String, Any?>>>("turns").orEmpty().mapNotNull { row ->
+                val turn = (row["turnId"] as? String)?.takeIf { it.isNotBlank() && it.length <= 512 }
+                    ?: return@mapNotNull null
+                CompletionTurn(turn, (row["turnOrder"] as? Number)?.toInt()?.takeIf { it >= 0 },
+                    (row["updatedAt"] as? Number)?.toLong())
+            }
+            if (turns.isEmpty()) { result.error("target", "Missing completed turns", null); return }
+            val title = call.argument<String>("title")?.trim()?.take(160)?.takeIf { it.isNotEmpty() }
+                ?: strings.getString(R.string.watch_untitled)
+            val source = call.argument<String>("source")?.trim()?.take(160).orEmpty()
+            val legacyTurns = call.argument<List<String>>("legacyTurns").orEmpty()
+            completions.post(target, title, source, turns, legacyTurns)
+            result.success(notices.capabilities())
+            return
+        }
+        val confirmed = call.argument<Boolean>("confirmedRunning") != false
+        val generic = !confirmed
         val title = if (generic) strings.getString(R.string.watch_background) else call.argument<String>("title")?.trim()?.take(64)?.takeIf { it.isNotEmpty() }
-            ?: if (running) strings.getString(R.string.watch_turn_running) else strings.getString(R.string.watch_private_completed)
+            ?: strings.getString(R.string.watch_turn_running)
         val count = (call.argument<Number>("followedCount")?.toInt() ?: 1).coerceAtLeast(0)
         val body = when {
             generic && call.argument<Boolean>("toolWatch") == true && count == 0 -> strings.getString(R.string.watch_waiting_tool)
@@ -117,10 +170,7 @@ internal class WatchBridge(private val context: Context, private val channel: Me
             else -> call.argument<String>("body")?.trim()?.take(120)?.takeIf { it.isNotEmpty() } ?: strings.getString(R.string.watch_view)
         }
         val card = WatchCard(target, title, body, confirmed)
-        if (!running) {
-            notices.completed(card)
-            result.success(notices.capabilities())
-        } else if (!notices.usable(WatchNotifications.RUNNING)) {
+        if (!notices.usable(WatchNotifications.RUNNING)) {
             WatchService.clear()
             result.success(notices.capabilities())
         } else {

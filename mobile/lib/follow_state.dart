@@ -11,6 +11,7 @@ class FollowEntry {
     this.baselineOrder = -1,
     this.baselineOpen = const {},
     this.pending = const {},
+    this.pendingActivity = const {},
   })  : sessionLive = live,
         sessionCompletion = completion;
 
@@ -25,6 +26,11 @@ class FollowEntry {
         baselineOpen:
             (json['baselineOpen'] as List?)?.whereType<String>().toSet() ?? {},
         pending: (json['pending'] as List?)?.whereType<String>().toSet() ?? {},
+        pendingActivity: {
+          for (final data
+              in (json['pendingActivity'] as List? ?? []).whereType<Json>())
+            data['id'] as String: TurnActivity.from(data),
+        },
       );
 
   final SessionAddress address;
@@ -36,6 +42,7 @@ class FollowEntry {
   final int baselineOrder;
   final Set<String> baselineOpen;
   final Set<String> pending;
+  final Map<String, TurnActivity> pendingActivity;
 
   bool get enabled => live || completion;
 
@@ -57,6 +64,7 @@ class FollowEntry {
       baselineOrder: completed ? baselineOrder : -1,
       baselineOpen: completed ? baselineOpen : const {},
       pending: completed ? pending : const {},
+      pendingActivity: completed ? pendingActivity : const {},
     );
   }
 
@@ -67,6 +75,11 @@ class FollowEntry {
     );
     final baseline = seen;
     if (baseline == null) {
+      final first = {
+        if (since != null)
+          for (final turn in completed)
+            if (turn.updatedAt?.isAfter(since) == true) turn.id: turn,
+      };
       return FollowEntry(
         address,
         live: sessionLive,
@@ -74,11 +87,8 @@ class FollowEntry {
         toolLive: toolLive,
         toolCompletion: toolCompletion,
         seen: completed.map((turn) => turn.id).toSet(),
-        pending: {
-          if (since != null)
-            for (final turn in completed)
-              if (turn.updatedAt?.isAfter(since) == true) turn.id,
-        },
+        pending: first.keys.toSet(),
+        pendingActivity: first,
         baselineOrder: turns.fold(
           -1,
           (last, turn) => turn.order > last ? turn.order : last,
@@ -108,6 +118,10 @@ class FollowEntry {
       baselineOpen: {...baselineOpen}
         ..removeAll(newTurns.map((turn) => turn.id)),
       pending: {...pending, ...newTurns.map((turn) => turn.id)},
+      pendingActivity: {
+        ...pendingActivity,
+        for (final turn in newTurns) turn.id: turn,
+      },
     );
   }
 
@@ -121,6 +135,8 @@ class FollowEntry {
         baselineOrder: baselineOrder,
         baselineOpen: baselineOpen,
         pending: {...pending}..removeAll(ids),
+        pendingActivity: {...pendingActivity}
+          ..removeWhere((id, _) => ids.contains(id)),
       );
 
   Json toJson() => {
@@ -133,5 +149,8 @@ class FollowEntry {
         if (seen != null) 'baselineOrder': baselineOrder,
         if (baselineOpen.isNotEmpty) 'baselineOpen': baselineOpen.toList(),
         if (pending.isNotEmpty) 'pending': pending.toList(),
+        if (pendingActivity.isNotEmpty)
+          'pendingActivity':
+              pendingActivity.values.map((turn) => turn.toJson()).toList(),
       };
 }

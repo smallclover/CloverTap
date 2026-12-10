@@ -10,6 +10,9 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.Keep
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -17,15 +20,17 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var nativeChannels: EngineChannels? = null
+    private var galleryChannel: MethodChannel? = null
+    private var systemBarsBehaviorBeforeGallery: Int? = null
     private var preserveEngine = false
     private var watchBridge: WatchBridge? = null
-    private var pendingOpen: WatchTarget? = null
+    private var pendingOpen: WatchOpen? = null
     internal var watchVisible = false
         private set
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        pendingOpen = if (savedInstanceState == null) WatchNotifications.fromIntent(this, intent)
-            else savedInstanceState.getBundle(WatchNotifications.TARGET)?.let { WatchTarget.from(it::getString) }
+        pendingOpen = if (savedInstanceState == null) openNotification(intent)
+            else savedInstanceState.getBundle(WatchNotifications.TARGET)?.let(WatchOpen::from)
         super.onCreate(savedInstanceState)
     }
 
@@ -37,13 +42,16 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        WatchNotifications.fromIntent(this, intent)?.let {
+        openNotification(intent)?.let {
             pendingOpen = it
             watchBridge?.openAvailable()
         }
     }
 
-    internal fun takeWatchOpen(): WatchTarget? = pendingOpen.also { pendingOpen = null }
+    private fun openNotification(intent: Intent?): WatchOpen? =
+        WatchNotifications.fromIntent(this, intent)?.also { consumeCompletion(this, it) }
+
+    internal fun takeWatchOpen(): WatchOpen? = pendingOpen.also { pendingOpen = null }
 
     override fun onStart() {
         super.onStart()
@@ -54,6 +62,29 @@ class MainActivity : FlutterActivity() {
     override fun onStop() {
         watchVisible = false
         super.onStop()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && systemBarsBehaviorBeforeGallery != null) setGalleryFullscreen(true)
+    }
+
+    private fun setGalleryFullscreen(fullscreen: Boolean) {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        val bars = WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars()
+        if (fullscreen) {
+            if (systemBarsBehaviorBeforeGallery == null) {
+                systemBarsBehaviorBeforeGallery = controller.systemBarsBehavior
+            }
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(bars)
+        } else {
+            val previousBehavior = systemBarsBehaviorBeforeGallery ?: return
+            controller.show(bars)
+            controller.systemBarsBehavior = previousBehavior
+            systemBarsBehaviorBeforeGallery = null
+        }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
@@ -71,6 +102,20 @@ class MainActivity : FlutterActivity() {
             // Local access remains available when the native transport is absent.
         }
         super.configureFlutterEngine(flutterEngine)
+        galleryChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "clovertap/gallery_fullscreen",
+        ).apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "setFullscreen" -> {
+                        setGalleryFullscreen(call.arguments == true)
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
         val old = retained?.takeIf { it.engine === flutterEngine }
         nativeChannels = old ?: EngineChannels(applicationContext, flutterEngine)
         retained = null
@@ -85,6 +130,9 @@ class MainActivity : FlutterActivity() {
         !preserveEngine && !WatchService.startingOrActive
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        setGalleryFullscreen(false)
+        galleryChannel?.setMethodCallHandler(null)
+        galleryChannel = null
         val channels = nativeChannels
         watchBridge?.detach(this)
         watchBridge = null

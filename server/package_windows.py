@@ -22,8 +22,9 @@ DIST = ROOT / "dist"
 SERVICE_FILES = (
     "codex-log.ts", "identity.ts", "images.ts", "iroh.ts", "lan.ts", "main.ts", "models.ts",
     "opencode.ts", "pair-window.ts", "pair-window.cs", "projects.ts", "turns.ts",
-    "tool-sources.ts", "tool-discovery.ts", "deepseek-harness.ts",
-    "codex-followup.ts", "followup-requests.ts", "remote-history.ts", "state-json.ts",
+    "tool-sources.ts", "tool-discovery.ts", "deepseek-harness.ts", "local-transcripts.ts",
+    "tool-project-discovery.ts", "tool-installation.ts", "tool-model.ts",
+    "codex-followup.ts", "codex-interactions.ts", "followup-requests.ts", "remote-history.ts", "state-json.ts",
     "package.json", "package-lock.json", "README.md",
 )
 

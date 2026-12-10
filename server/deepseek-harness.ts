@@ -5,7 +5,8 @@ import path from 'node:path';
 import { setImmediate as yieldThread } from 'node:timers/promises';
 import { zstdDecompressSync } from 'node:zlib';
 import { digest, renderImageBuffer } from './images.ts';
-import { reportedModel } from './models.ts';
+import { assignModel, resolvedModel, sessionModel } from './models.ts';
+import type { ReportedModel } from './models.ts';
 import { project, within } from './projects.ts';
 import type { Project } from './projects.ts';
 import { sessionTitle, turnActivity, turnDirectory, turnUpdate } from './turns.ts';
@@ -44,13 +45,13 @@ async function directory(file: string) {
 // A registered workspace's old disk need not be attached to replay its journal.
 // Do not read workspace contents. Check the nearest existing ancestor to keep
 // junctions and symlinks out of both active and historical path identities.
-async function historicalPath(raw: string) {
+export async function historicalPath(raw: string, localOnly = false) {
   if (!path.isAbsolute(raw)) return;
   if (process.platform === 'win32') {
     // A registered network share is only an identity here. Never connect to it
     // (or probe a device namespace) to open a transcript stored on this PC.
     if (/^[\\/]{2}[?.][\\/]/.test(raw)) return;
-    if (/^[\\/]{2}[^\\/]+[\\/][^\\/]+/.test(raw)) return path.normalize(raw);
+    if (/^[\\/]{2}[^\\/]+[\\/][^\\/]+/.test(raw)) return localOnly ? undefined : path.normalize(raw);
     if (!/^[a-z]:[\\/]/i.test(raw)) return;
   }
   const normalized = path.resolve(raw);
@@ -62,7 +63,7 @@ async function historicalPath(raw: string) {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return;
       const up = path.dirname(parent);
-      if (up === parent) return normalized;
+      if (up === parent) return localOnly ? undefined : normalized;
       parent = up;
     }
   }
@@ -259,28 +260,23 @@ async function* rows(data: Buffer, zipped: boolean) {
 function parse() {
   return {
     turns: [] as Turn[], images: new Map<string, string>(), title: '', updatedAt: '', lastPromptAt: '',
-    model: {} as ReturnType<typeof reportedModel>,
+    model: {} as ReportedModel,
   };
-}
-
-function recordModel(data: Data, turn: Turn, value: unknown) {
-  const model = reportedModel(value);
-  if (!model.modelId) return;
-  data.model = model;
-  turn.modelId = model.modelId;
-  turn.modelFamily = model.modelFamily;
 }
 
 async function projectLog(source: Buffer, c: Candidate, h: Header) {
   let parsed = parse();
   const byNumber = new Map<number, Turn>();
   let active: Turn | undefined, seeded = h.seeded;
+  const selections = new Map<Turn, string>();
+  const actuals = new Map<Turn, string>();
   parsed.updatedAt = h.createdAt;
   for await (const row of rows(source, c.zipped)) {
     if (h.seeded && row.type === 'session/end-seed' && obj(row.data).inherited === true) {
       // Nested forks may contain earlier inherited boundaries. Only content
       // after the final marked boundary belongs to the current session.
       seeded = false; parsed = parse(); parsed.updatedAt = h.createdAt; byNumber.clear(); active = undefined;
+      selections.clear(); actuals.clear();
       continue;
     }
     if (seeded) continue;
@@ -299,7 +295,11 @@ async function projectLog(source: Buffer, c: Candidate, h: Header) {
     if (!turn) continue;
     let message: Message | undefined;
     if (row.type === 'request/context' && typeof d.model === 'string') {
-      recordModel(parsed, turn, d.model); continue;
+      if (d.model.trim()) {
+        selections.set(turn, d.model);
+        if (!actuals.has(turn)) assignModel(turn, sessionModel(d.model));
+      }
+      continue;
     }
     if (row.type === 'turn/end') {
       const end: Record<string, Status> = { completed: 'completed', interrupted: 'interrupted', aborted: 'interrupted', error: 'failed' };
@@ -325,14 +325,19 @@ async function projectLog(source: Buffer, c: Candidate, h: Header) {
     } else if (row.type === 'assistant/message' && row.surfaceOp === 'append') {
       const m = obj(d.message), origin = obj(m.source);
       if (m.role !== 'assistant' || origin.kind !== 'model' || !Array.isArray(m.content)) continue;
-      recordModel(parsed, turn, origin.model);
+      const model = resolvedModel(origin.model);
+      if (model.actualModelId) actuals.set(turn, model.actualModelId);
+      else actuals.delete(turn);
+      assignModel(turn, model.actualModelId ? model : sessionModel(selections.get(turn)));
       const text = m.content.map(obj).filter(p => p.type === 'text' && typeof p.text === 'string').map(p => p.text).join('\n');
       if (!text) continue;
-      message = { id: 'assistant-'+row.seq, role: 'assistant', phase: 'progress', text };
+      message = { id: 'assistant-'+row.seq, role: 'assistant', phase: 'progress', text, ...model };
     } else continue;
     if (message && int(row.seq)) turn.messages.push(message);
     if (when) parsed.updatedAt = turn.updatedAt = when;
   }
+  const recent = parsed.turns.findLast(turn => selections.has(turn) || actuals.has(turn));
+  if (recent) parsed.model = sessionModel(selections.get(recent), actuals.get(recent));
   return parsed;
 }
 

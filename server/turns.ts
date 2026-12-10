@@ -11,8 +11,8 @@ export function sessionTitle(title: string | undefined, fallback: 'untitled' | '
 export type Status = 'unknown' | 'lastRunning' | 'running' | 'completed' | 'failed' | 'interrupted';
 export type FollowupIssue = 'execution_failed' | 'interaction_required' | 'background_interaction_required' | 'outcome_unknown';
 export type Content = { type: 'text'; text: string } | { type: 'image'; id: string; available: boolean };
-export type Message = { id: string; role: 'user' | 'assistant'; phase: 'request' | 'progress' | 'final'; text: string;
-  content?: Content[]; clientUserMessageId?: string };
+export type Message = ReportedModel & { id: string; role: 'user' | 'assistant'; phase: 'request' | 'progress' | 'final'; text: string;
+  content?: Content[]; clientUserMessageId?: string; desktopPreviewOffsets?: number[] };
 export type Turn = ReportedModel & { id: string; order: number; status: Status; updatedAt: string; messages: Message[];
   followupIssue?: FollowupIssue };
 export type VersionedTurn = Turn & { revision: number };
@@ -31,8 +31,9 @@ export function turnActivity(turns: TurnActivity[]) {
 }
 
 function publicTurn(turn: VersionedTurn): Turn {
-  const { id, order, updatedAt, messages, modelId, modelFamily, followupIssue } = turn;
-  return { id, order, status: reportedStatus(turn), updatedAt, messages, modelId, modelFamily, followupIssue };
+  const { id, order, updatedAt, messages, modelId, modelFamily, modelSource, actualModelId, actualModelFamily, followupIssue } = turn;
+  return { id, order, status: reportedStatus(turn), updatedAt, messages, modelId, modelFamily, modelSource,
+    actualModelId, actualModelFamily, followupIssue };
 }
 
 export function turnDirectory(turns: Turn[], before?: number) {

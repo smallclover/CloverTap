@@ -13,11 +13,6 @@ if (!$FlutterRoot) {
 $sdk = (Resolve-Path -LiteralPath $FlutterRoot).ProviderPath
 $env:FLUTTER_ROOT = $sdk
 $project = Join-Path $PSScriptRoot 'flutter'
-foreach ($group in @('models', 'tools')) {
-    $assets = Join-Path $project "assets\$group"
-    New-Item -ItemType Directory -Force -Path $assets | Out-Null
-    Copy-Item -Path (Join-Path $PSScriptRoot "..\mobile\assets\$group\*") -Destination $assets
-}
 $sourceProject = $project
 if (!$BuildRoot -and $project -match '[^\x00-\x7f]') {
     $BuildRoot = Join-Path ([IO.Path]::GetTempPath()) 'CloverTap-Flutter-build'

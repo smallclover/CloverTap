@@ -10,7 +10,8 @@ import 'package:agent_monitor/notifications.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'device_book_test.dart' show FakeApi, FakeHost, fixturePairingBody, a, b, invite;
+import 'device_book_test.dart'
+    show FakeApi, FakeHost, fixturePairingBody, a, b, invite;
 
 TurnActivity _turn(String id, int order, TaskStatus status) =>
     TurnActivity(id, order, status, DateTime.utc(2026));
@@ -32,7 +33,10 @@ class _ActivityHost extends FakeHost {
   List<Json> get sessions {
     if (!sharesProject) return [];
     if (sessionIds == null) return super.sessions;
-    return [for (final id in sessionIds!) {...super.sessions.single, 'id': id, ...?summaries[id]}];
+    return [
+      for (final id in sessionIds!)
+        {...super.sessions.single, 'id': id, ...?summaries[id]}
+    ];
   }
 
   @override
@@ -43,24 +47,26 @@ class _ActivityHost extends FakeHost {
       'sourceStatus': {'opencode': 'ready'},
       if (!sharesProject) 'projects': <Json>[],
       if (toolCapabilities != null)
-        'tools': [for (final tool in data['tools'] as List)
-          <String, dynamic>{...tool as Json, 'capabilities': toolCapabilities}],
+        'tools': [
+          for (final tool in data['tools'] as List)
+            <String, dynamic>{...tool as Json, 'capabilities': toolCapabilities}
+        ],
     };
   }
 
   List<Json> publicTurns(String session) => [
-    for (final turn in turnsBySession[session] ?? turns)
-      {
-        'id': turn.id,
-        'order': turn.order,
-        'status': turn.status.name,
-        'updatedAt': turn.updatedAt?.toIso8601String(),
-        if (legacyActivity)
-          'messages': [
-            {'text': 'fixture content, not notification data'},
-          ],
-      },
-  ];
+        for (final turn in turnsBySession[session] ?? turns)
+          {
+            'id': turn.id,
+            'order': turn.order,
+            'status': turn.status.name,
+            'updatedAt': turn.updatedAt?.toIso8601String(),
+            if (legacyActivity)
+              'messages': [
+                {'text': 'fixture content, not notification data'},
+              ],
+          },
+      ];
 }
 
 class _ActivityApi extends FakeApi {
@@ -91,7 +97,10 @@ class _ActivityApi extends FakeApi {
 }
 
 class _NoticeRecorder implements FollowNotices {
-  bool allowed = true, completedChannel = true, watching = false, paused = false;
+  bool allowed = true,
+      completedChannel = true,
+      watching = false,
+      paused = false;
   final live = <(NoticeTarget, bool, bool)>[];
   final counts = <int>[];
   final completed = <NoticeTarget>[];
@@ -99,12 +108,12 @@ class _NoticeRecorder implements FollowNotices {
 
   @override
   Future<NoticeCapabilities> capabilities() async => NoticeCapabilities(
-    enabled: allowed,
-    runningEnabled: allowed,
-    completedEnabled: allowed && completedChannel,
-    watching: watching,
-    paused: paused,
-  );
+        enabled: allowed,
+        runningEnabled: allowed,
+        completedEnabled: allowed && completedChannel,
+        watching: watching,
+        paused: paused,
+      );
 
   @override
   Future<NoticeCapabilities> requestPermission() => capabilities();
@@ -119,13 +128,19 @@ class _NoticeRecorder implements FollowNotices {
   }) async {
     live.add((target, userInitiated, confirmedRunning));
     counts.add(followedCount);
-    if (userInitiated && allowed) { watching = true; paused = false; }
+    if (userInitiated && allowed) {
+      watching = true;
+      paused = false;
+    }
     return capabilities();
   }
 
   @override
-  Future<NoticeCapabilities> showCompleted(NoticeTarget target) async {
-    if (allowed && completedChannel) completed.add(target);
+  Future<NoticeCapabilities> showCompleted(CompletionNotice notice) async {
+    if (allowed && completedChannel) {
+      completed.addAll(notice.turns.keys
+          .map((turn) => NoticeTarget.forSession(notice.address, turn)));
+    }
     return capabilities();
   }
 
@@ -149,15 +164,26 @@ Future<void> _wait(bool Function() condition, [SessionFollows? follows]) async {
 }
 
 void main() {
-  test('upgrading preserves an individual follow and its delivered turns', () async {
-    const address = SessionAddress(a, 'opencode', 'same-project', 'same-thread');
-    FlutterSecureStorage.setMockInitialValues({SessionFollows.storageKey: jsonEncode([
-      {'address': address.toJson(), 'live': false, 'completion': true,
-       'seen': ['delivered'], 'baselineOrder': 0},
-    ])});
+  test('upgrading preserves an individual follow and its delivered turns',
+      () async {
+    const address =
+        SessionAddress(a, 'opencode', 'same-project', 'same-thread');
+    FlutterSecureStorage.setMockInitialValues({
+      SessionFollows.storageKey: jsonEncode([
+        {
+          'address': address.toJson(),
+          'live': false,
+          'completion': true,
+          'seen': ['delivered'],
+          'baselineOrder': 0
+        },
+      ])
+    });
     final host = _ActivityHost('Desktop')
       ..turns = [_turn('delivered', 0, TaskStatus.completed)];
-    final book = DeviceBook(pairingBody: fixturePairingBody, buildApi: (p) => _ActivityApi(p, host))..foreground(false);
+    final book = DeviceBook(
+        pairingBody: fixturePairingBody, buildApi: (p) => _ActivityApi(p, host))
+      ..foreground(false);
     addTearDown(book.dispose);
     await book.restore();
     final monitor = await book.pair(invite(a, '127.0.0.1'));
@@ -175,11 +201,16 @@ void main() {
     expect(notices.completed, isEmpty);
   });
 
-  test('a tool follow covers existing sessions on its own computer and keeps individual preferences on removal', () async {
+  test(
+      'a tool follow covers existing sessions on its own computer and keeps individual preferences on removal',
+      () async {
     FlutterSecureStorage.setMockInitialValues({});
-    final firstHost = _ActivityHost('First')..sessionIds = ['same-thread', 'tool-only'];
+    final firstHost = _ActivityHost('First')
+      ..sessionIds = ['same-thread', 'tool-only'];
     final secondHost = _ActivityHost('Second');
-    final book = DeviceBook(pairingBody: fixturePairingBody, buildApi: (p) => _ActivityApi(p, p.pin == a ? firstHost : secondHost))
+    final book = DeviceBook(
+        pairingBody: fixturePairingBody,
+        buildApi: (p) => _ActivityApi(p, p.pin == a ? firstHost : secondHost))
       ..foreground(false);
     addTearDown(book.dispose);
     await book.restore();
@@ -194,7 +225,8 @@ void main() {
     await follows.restore();
     await follows.setOptions(own, completion: true);
     await follows.setToolWatch(first, first.tools.single, true);
-    await _wait(() => follows.forSession(toolOnly.address).seen != null, follows);
+    await _wait(
+        () => follows.forSession(toolOnly.address).seen != null, follows);
     expect(follows.watchesTool(first.hostId, 'opencode'), true);
     expect(follows.watchesTool(second.hostId, 'opencode'), false);
     expect(follows.forSession(own.address).live, true);
@@ -209,25 +241,32 @@ void main() {
     expect(restored.watchesTool(first.hostId, 'opencode'), true);
     expect(restored.watchesTool(second.hostId, 'opencode'), false);
     firstHost.turnsBySession[toolOnly.id] = [
-      ...firstHost.turns, _turn('new-result', 1, TaskStatus.completed),
+      ...firstHost.turns,
+      _turn('new-result', 1, TaskStatus.completed),
     ];
     await _wait(() => port.completed.isNotEmpty, restored);
     await restored.poll();
     expect(port.completed.map((n) => (n.device, n.session, n.turn)).toList(),
-      [(first.hostId, toolOnly.id, 'new-result')]);
+        [(first.hostId, toolOnly.id, 'new-result')]);
     await restored.setToolWatch(first, first.tools.single, false);
     expect(restored.forSession(own.address).completion, true);
     expect(restored.forSession(own.address).live, false);
     expect(restored.forSession(toolOnly.address).enabled, false);
   });
 
-  test('a reshared project after restart delivers only new completions', () async {
+  test('a reshared project after restart delivers only new completions',
+      () async {
     FlutterSecureStorage.setMockInitialValues({});
     final host = _ActivityHost('Desktop')..sessionIds = ['same-thread'];
     final before = DateTime.now().toUtc().subtract(const Duration(minutes: 1));
-    host.summaries['same-thread'] = {'status': 'lastRunning', 'updatedAt': before.toIso8601String()};
+    host.summaries['same-thread'] = {
+      'status': 'lastRunning',
+      'updatedAt': before.toIso8601String()
+    };
     host.turns = [TurnActivity('first', 0, TaskStatus.lastRunning, before)];
-    final book = DeviceBook(pairingBody: fixturePairingBody, buildApi: (p) => _ActivityApi(p, host))..foreground(false);
+    final book = DeviceBook(
+        pairingBody: fixturePairingBody, buildApi: (p) => _ActivityApi(p, host))
+      ..foreground(false);
     addTearDown(book.dispose);
     await book.restore();
     final monitor = await book.pair(invite(a, '127.0.0.1'));
@@ -237,10 +276,15 @@ void main() {
     await follows.restore();
     await follows.setToolWatch(monitor, monitor.tools.single, true);
     final address = monitor.sessions.single.address;
-    await _wait(() => follows.forSession(address).baselineOpen.contains('first'), follows);
+    await _wait(
+        () => follows.forSession(address).baselineOpen.contains('first'),
+        follows);
 
     final first = DateTime.now().toUtc();
-    host.summaries[address.session] = {'status': 'completed', 'updatedAt': first.toIso8601String()};
+    host.summaries[address.session] = {
+      'status': 'completed',
+      'updatedAt': first.toIso8601String()
+    };
     host.turns = [TurnActivity('first', 0, TaskStatus.completed, first)];
     await monitor.sync();
     await _wait(() => port.completed.length == 1, follows);
@@ -255,9 +299,14 @@ void main() {
     await restored.restore();
     host.sharesProject = true;
     await monitor.sync();
-    await _wait(() => restored.forSession(address).seen?.contains('first') == true, restored);
+    await _wait(
+        () => restored.forSession(address).seen?.contains('first') == true,
+        restored);
     final second = first.add(const Duration(seconds: 1));
-    host.summaries[address.session] = {'status': 'completed', 'updatedAt': second.toIso8601String()};
+    host.summaries[address.session] = {
+      'status': 'completed',
+      'updatedAt': second.toIso8601String()
+    };
     host.turns.add(TurnActivity('second', 1, TaskStatus.completed, second));
     await monitor.sync();
     await _wait(() => port.completed.any((n) => n.turn == 'second'), restored);
@@ -265,10 +314,14 @@ void main() {
     expect(port.completed.map((n) => n.turn).toList(), ['first', 'second']);
   });
 
-  test('an initially empty watched tool discovers a new session while the app is in the background', () async {
+  test(
+      'an initially empty watched tool discovers a new session while the app is in the background',
+      () async {
     FlutterSecureStorage.setMockInitialValues({});
     final host = _ActivityHost('Desktop')..sessionIds = [];
-    final book = DeviceBook(pairingBody: fixturePairingBody, buildApi: (p) => _ActivityApi(p, host))..foreground(false);
+    final book = DeviceBook(
+        pairingBody: fixturePairingBody, buildApi: (p) => _ActivityApi(p, host))
+      ..foreground(false);
     addTearDown(book.dispose);
     await book.restore();
     final monitor = await book.pair(invite(a, '127.0.0.1'));
@@ -283,14 +336,15 @@ void main() {
     follows.foreground(false);
     host.sessionIds = ['future-thread'];
     host.turns = [_turn('working', 0, TaskStatus.running)];
-    const address = SessionAddress(a, 'opencode', 'same-project', 'future-thread');
+    const address =
+        SessionAddress(a, 'opencode', 'same-project', 'future-thread');
     await _wait(() => follows.forSession(address).seen != null, follows);
     expect(follows.forSession(address).live, true);
     host.turns = [_turn('working', 0, TaskStatus.completed)];
     await _wait(() => port.completed.isNotEmpty, follows);
     await follows.poll();
     expect(port.completed.map((n) => (n.session, n.turn)).toList(),
-      [('future-thread', 'working')]);
+        [('future-thread', 'working')]);
     // These two sessions first appear in the same index refresh. Only one
     // finished after the watch began, without a poll seeing it running.
     final now = DateTime.now().toUtc();
@@ -299,21 +353,32 @@ void main() {
       ('quick', now),
     ]) {
       host.sessionIds!.add(id);
-      host.summaries[id] = {'status': 'completed', 'updatedAt': at.toIso8601String()};
+      host.summaries[id] = {
+        'status': 'completed',
+        'updatedAt': at.toIso8601String()
+      };
       host.turnsBySession[id] = [TurnActivity(id, 0, TaskStatus.completed, at)];
     }
     await _wait(() => port.completed.length == 2, follows);
     await follows.poll();
-    expect(port.completed.map((n) => n.session).toList(), ['future-thread', 'quick']);
+    expect(port.completed.map((n) => n.session).toList(),
+        ['future-thread', 'quick']);
   });
 
-  test('pausing mid-read keeps a completed summary eligible for a retry after resume', () async {
+  test(
+      'pausing mid-read keeps a completed summary eligible for a retry after resume',
+      () async {
     FlutterSecureStorage.setMockInitialValues({});
     final host = _ActivityHost('Desktop')..sessionIds = ['same-thread'];
     final before = DateTime.now().toUtc().subtract(const Duration(minutes: 1));
-    host.summaries['same-thread'] = {'status': 'lastRunning', 'updatedAt': before.toIso8601String()};
+    host.summaries['same-thread'] = {
+      'status': 'lastRunning',
+      'updatedAt': before.toIso8601String()
+    };
     host.turns = [TurnActivity('t', 0, TaskStatus.lastRunning, before)];
-    final book = DeviceBook(pairingBody: fixturePairingBody, buildApi: (p) => _ActivityApi(p, host))..foreground(false);
+    final book = DeviceBook(
+        pairingBody: fixturePairingBody, buildApi: (p) => _ActivityApi(p, host))
+      ..foreground(false);
     addTearDown(book.dispose);
     await book.restore();
     final monitor = await book.pair(invite(a, '127.0.0.1'));
@@ -324,13 +389,17 @@ void main() {
     await follows.restore();
     await follows.setToolWatch(monitor, monitor.tools.single, true);
     final address = monitor.sessions.single.address;
-    await _wait(() => follows.forSession(address).baselineOpen.contains('t'), follows);
+    await _wait(
+        () => follows.forSession(address).baselineOpen.contains('t'), follows);
     expect(follows.backgroundWatching, false);
 
     final completed = DateTime.now().toUtc();
     final gate = Completer<void>();
     host.activityWait = gate.future;
-    host.summaries[address.session] = {'status': 'completed', 'updatedAt': completed.toIso8601String()};
+    host.summaries[address.session] = {
+      'status': 'completed',
+      'updatedAt': completed.toIso8601String()
+    };
     host.turns = [TurnActivity('t', 0, TaskStatus.completed, completed)];
     await monitor.sync();
     final reads = host.activityReads;
@@ -346,13 +415,17 @@ void main() {
     follows.foreground(true);
     await _wait(() => port.completed.isNotEmpty, follows);
     await follows.poll();
-    expect(port.completed.map((n) => (n.session, n.turn)).toList(), [('same-thread', 't')]);
+    expect(port.completed.map((n) => (n.session, n.turn)).toList(),
+        [('same-thread', 't')]);
   });
 
   test('tool watches honor adapter notification capabilities', () async {
     FlutterSecureStorage.setMockInitialValues({});
-    final host = _ActivityHost('Desktop')..toolCapabilities = {'activity': false, 'completion': true};
-    final book = DeviceBook(pairingBody: fixturePairingBody, buildApi: (p) => _ActivityApi(p, host))..foreground(false);
+    final host = _ActivityHost('Desktop')
+      ..toolCapabilities = {'activity': false, 'completion': true};
+    final book = DeviceBook(
+        pairingBody: fixturePairingBody, buildApi: (p) => _ActivityApi(p, host))
+      ..foreground(false);
     addTearDown(book.dispose);
     await book.restore();
     final monitor = await book.pair(invite(a, '127.0.0.1'));
@@ -415,7 +488,8 @@ void main() {
         a: _ActivityHost('First desktop'),
         b: _ActivityHost('Second desktop')..legacyActivity = true,
       };
-      final book = DeviceBook(pairingBody: fixturePairingBody,
+      final book = DeviceBook(
+        pairingBody: fixturePairingBody,
         storage: storage,
         buildApi: (pairing) => _ActivityApi(pairing, hosts[pairing.pin]!),
       )..foreground(false);
@@ -489,7 +563,8 @@ void main() {
       FlutterSecureStorage.setMockInitialValues({});
       final host = _ActivityHost('Fixture')
         ..turns = [_turn('t', 0, TaskStatus.lastRunning)];
-      final book = DeviceBook(pairingBody: fixturePairingBody,
+      final book = DeviceBook(
+        pairingBody: fixturePairingBody,
         buildApi: (pairing) => _ActivityApi(pairing, host),
       )..foreground(false);
       addTearDown(book.dispose);
@@ -525,39 +600,58 @@ void main() {
       expect(port.cleared.single.session, session.id);
     },
   );
-  test('a newly completed turn uses the visible live history as its baseline before the first activity read', () async {
+  test(
+      'a newly completed turn uses the visible live history as its baseline before the first activity read',
+      () async {
     FlutterSecureStorage.setMockInitialValues({});
-    final host = _ActivityHost('Fixture')..turns = [_turn('now', 2, TaskStatus.completed)];
-    final book = DeviceBook(pairingBody: fixturePairingBody, buildApi: (p) => _ActivityApi(p, host))..foreground(false);
+    final host = _ActivityHost('Fixture')
+      ..turns = [_turn('now', 2, TaskStatus.completed)];
+    final book = DeviceBook(
+        pairingBody: fixturePairingBody, buildApi: (p) => _ActivityApi(p, host))
+      ..foreground(false);
     addTearDown(book.dispose);
     await book.restore();
     final monitor = await book.pair(invite(a, '127.0.0.1'));
     await monitor.sync();
     final session = monitor.sessions.single;
     monitor.history(session).apply({
-      'epoch': 'live', 'revision': 1, 'reset': true, 'hasEarlier': false,
-      'turns': [{'id': 'now', 'order': 2, 'status': 'lastRunning', 'messages': []}],
+      'epoch': 'live',
+      'revision': 1,
+      'reset': true,
+      'hasEarlier': false,
+      'turns': [
+        {'id': 'now', 'order': 2, 'status': 'lastRunning', 'messages': []}
+      ],
     }, historyPage: false);
     final port = _NoticeRecorder()..completedChannel = false;
     final follows = SessionFollows(book, port);
     addTearDown(follows.dispose);
     await follows.restore();
     await follows.setOptions(session, completion: true);
-    await _wait(() => follows.forSession(session.address).pending.contains('now'), follows);
+    await _wait(
+        () => follows.forSession(session.address).pending.contains('now'),
+        follows);
     expect(port.live, isEmpty);
     expect(port.completed, isEmpty);
     port.completedChannel = true;
     follows.foreground(true);
-    await _wait(() => port.completed.length == 1 && follows.backgroundWatching, follows);
+    await _wait(() => port.completed.length == 1 && follows.backgroundWatching,
+        follows);
     expect(port.completed.single.turn, 'now');
     expect(port.live.every((e) => !e.$3), true);
   });
 
-  test('completion-only monitors every session in background, pauses deliberately, and resumes on demand', () async {
+  test(
+      'completion-only monitors every session in background, pauses deliberately, and resumes on demand',
+      () async {
     FlutterSecureStorage.setMockInitialValues({});
-    final one = _ActivityHost('One')..turns = [_turn('one', 0, TaskStatus.lastRunning)];
-    final two = _ActivityHost('Two')..turns = [_turn('two', 0, TaskStatus.lastRunning)];
-    final book = DeviceBook(pairingBody: fixturePairingBody, buildApi: (p) => _ActivityApi(p, p.pin == a ? one : two))
+    final one = _ActivityHost('One')
+      ..turns = [_turn('one', 0, TaskStatus.lastRunning)];
+    final two = _ActivityHost('Two')
+      ..turns = [_turn('two', 0, TaskStatus.lastRunning)];
+    final book = DeviceBook(
+        pairingBody: fixturePairingBody,
+        buildApi: (p) => _ActivityApi(p, p.pin == a ? one : two))
       ..foreground(false);
     addTearDown(book.dispose);
     await book.restore();
@@ -571,8 +665,11 @@ void main() {
     await follows.restore();
     await follows.setOptions(sessionA, completion: true);
     await follows.setOptions(sessionB, completion: true);
-    await _wait(() => follows.forSession(sessionA.address).seen != null &&
-        follows.forSession(sessionB.address).seen != null, follows);
+    await _wait(
+        () =>
+            follows.forSession(sessionA.address).seen != null &&
+            follows.forSession(sessionB.address).seen != null,
+        follows);
     expect(follows.followedCount, 2);
     expect(follows.systemWatching(sessionB.address), true);
     expect(port.live.where((e) => e.$2).length, 1);

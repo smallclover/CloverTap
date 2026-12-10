@@ -1,29 +1,24 @@
 part of 'model_art.dart';
 
-/// Opens a model gallery, optionally on a specific character.
+/// Opens the character stage, optionally on a specific character.
 class CloverGallery extends StatelessWidget {
   const CloverGallery({super.key, this.initialFamily});
 
   final String? initialFamily;
 
   @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Scaffold(
-      appBar: Navigator.canPop(context)
-          ? AppBar(
-              toolbarHeight: 44,
-              titleSpacing: 0,
-              foregroundColor: colors.primary,
-              title: Text(MobileCopy.back.of(context), style: TextStyle(fontSize: 12)),
-            )
-          : null,
-      body: SafeArea(child: CloverGalleryContent(initialFamily: initialFamily)),
-    );
-  }
+  Widget build(BuildContext context) => Scaffold(
+        body: SafeArea(
+          child: CloverGalleryContent(
+            initialFamily: initialFamily,
+            onBack:
+                Navigator.canPop(context) ? () => Navigator.pop(context) : null,
+          ),
+        ),
+      );
 }
 
-/// Scrollable gallery body for a host that provides its own page chrome.
+/// The character stage with its own heading, lens selector and profile sheet.
 class CloverGalleryContent extends StatelessWidget {
   const CloverGalleryContent({
     super.key,
@@ -41,19 +36,51 @@ class CloverGalleryContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final family = _reportedFamily(initialFamily);
-    return _WithCollection(
-      loading: const _CollectionLoading(),
-      error: _CollectionError(family),
-      builder: (context, collection) => _GalleryBody(
-        collection: collection,
-        initialFamily: family,
-        onBack: onBack,
-        onFamilyChanged: onFamilyChanged,
-        backLabel: backLabel,
+    return Material(
+      color: Theme.of(context).scaffoldBackgroundColor,
+      child: _WithCollection(
+        loading: const _CollectionLoading(),
+        error: _CollectionError(family),
+        builder: (context, collection) => _GalleryBody(
+          collection: collection,
+          initialFamily: family,
+          onBack: onBack,
+          onFamilyChanged: onFamilyChanged,
+          backLabel: backLabel,
+        ),
       ),
     );
   }
 }
+
+const _atlasGold = Color(0xfff4d7aa);
+const _atlasNight = Color(0xff191729);
+
+String _galleryDisplayName(BuildContext context, _ModelWork? work) {
+  if (work?.id == 'qwen' &&
+      Localizations.localeOf(context).languageCode == 'zh') {
+    return '千问';
+  }
+  return work?.name ?? MobileCopy.standInTerminal.of(context);
+}
+
+_ModelWork _openCodeGalleryWork(BuildContext context) => _ModelWork.fromJson({
+      'id': 'opencode',
+      'name': 'OpenCode',
+      'format': 'standing',
+      'profile': MobileCopy.opencodeCharacter.of(context),
+      'description': MobileCopy.opencodeCharacter.of(context),
+      'trivia': '',
+      'author': 'ZipZipPipe',
+      'usage': MobileCopy.openCodeArtCredit.of(context),
+      'source': 'https://www.bilibili.com/opus/1233069202138464289',
+      'notice': 'https://www.bilibili.com/video/BV1bARXBYEZz/',
+      'asset': 'tool-opencode-zipzippipe.jpg',
+      'assetWidth': 768,
+      'assetHeight': 1365,
+      'galleryBorderInset': 3,
+      'toolPortraitAsset': 'opencode-tool-portrait.png',
+    }, Localizations.localeOf(context));
 
 class _GalleryBody extends StatefulWidget {
   const _GalleryBody({
@@ -74,267 +101,338 @@ class _GalleryBody extends StatefulWidget {
   State<_GalleryBody> createState() => _GalleryBodyState();
 }
 
-const _thumbnailExtent = 56.0;
+class _GalleryBodyState extends State<_GalleryBody>
+    with TickerProviderStateMixin {
+  final _railController = ScrollController(keepScrollOffset: false);
+  final _tileKeys = <String?, GlobalKey>{};
+  final _answers = <String?, AnimationController>{};
+  Timer? _greetingTimer;
+  bool _greeting = false;
+  bool _full = false;
+  String? _selectedId;
+  String? _requestedId;
+  String? _unlistedName;
+  int _request = 0;
+  double _swipeDistance = 0;
 
-String _albumNumber(int value) => value.toString().padLeft(2, '0');
-
-class _GalleryBodyState extends State<_GalleryBody> {
-  late List<List<_ModelWork?>> _groups;
-  late List<_ModelWork?> _works;
-  late int _index;
-  late final PageController _pages;
-  double? _thumbnailViewportWidth;
-  final _scroll = ScrollController();
-  final _thumbnails = ScrollController(keepScrollOffset: false);
+  AnimationController _answerFor(String? id) => _answers.putIfAbsent(
+        id,
+        () => AnimationController(
+          vsync: this,
+          duration: const Duration(milliseconds: 880),
+        ),
+      );
 
   @override
   void initState() {
     super.initState();
-    _readCollection();
-    _pages = PageController(initialPage: _index, keepPage: false);
+    _readInitialFamily();
   }
 
   @override
   void didUpdateWidget(covariant _GalleryBody oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.initialFamily != widget.initialFamily ||
-        oldWidget.collection != widget.collection) {
-      final previous = _index;
-      _readCollection();
-      if (oldWidget.initialFamily == widget.initialFamily && previous < _works.length) _index = previous;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        _pages.jumpToPage(_index);
-        _scroll.jumpTo(0);
-        _centerThumbnail(animate: false);
-      });
+    if (oldWidget.initialFamily != widget.initialFamily) {
+      _readInitialFamily();
     }
-  }
-
-  void _readCollection() {
-    final groups = widget.collection.groups;
-    _groups = [
-      for (var i = 0; i < groups.length; i++)
-        [...groups[i], if (i == groups.length - 1) null],
-    ];
-    _works = _groups.expand((group) => group).toList();
-    final initial = widget.initialFamily;
-    _index = initial == null
-        ? 0
-        : _works.indexOf(widget.collection.byFamily(initial));
-  }
-
-  void _centerThumbnail({required bool animate}) {
-    if (!_thumbnails.hasClients || !_thumbnails.position.hasContentDimensions) {
-      return;
-    }
-    final position = _thumbnails.position;
-    final center = (_index + .5) * _thumbnailExtent;
-    final target = (center - position.viewportDimension / 2)
-        .clamp(0.0, position.maxScrollExtent);
-    if ((target - position.pixels).abs() < .5) return;
-    if (animate && !MediaQuery.disableAnimationsOf(context)) {
-      _thumbnails.animateTo(
-        target,
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeOut,
-      );
-    } else {
-      _thumbnails.jumpTo(target);
-    }
-  }
-
-  void _onPageChanged(int index) {
-    if (index == _index) return;
-    setState(() => _index = index);
-    widget.onFamilyChanged?.call(_works[index]?.id ?? 'terminal');
-    _centerThumbnail(animate: true);
-  }
-
-  void _jumpTo(int index) {
-    _pages.jumpToPage(index);
-    if (index == _index) _centerThumbnail(animate: true);
-  }
-
-  Future<void> _openDirectory() async {
-    final collection = widget.collection;
-    final index = await showModalBottomSheet<int>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      useSafeArea: true,
-      builder: (context) =>
-          _GalleryDirectory(groups: _groups, selectedIndex: _index),
-    );
-    if (!mounted || index == null || collection != widget.collection) return;
-    _jumpTo(index);
   }
 
   @override
   void dispose() {
-    _pages.dispose();
-    _scroll.dispose();
-    _thumbnails.dispose();
+    _greetingTimer?.cancel();
+    for (final answer in _answers.values) {
+      answer.dispose();
+    }
+    _railController.dispose();
     super.dispose();
+  }
+
+  void _readInitialFamily() {
+    final family = widget.initialFamily?.trim() ?? 'gpt';
+    final name = family.toLowerCase();
+    final id =
+        name == 'opencode' ? name : widget.collection.byFamily(family)?.id;
+    final unlisted = id == null && !const ['unknown', 'terminal'].contains(name)
+        ? family
+        : null;
+    if (_selectedId == id && _unlistedName == unlisted) return;
+    _request++;
+    _selectedId = _requestedId = id;
+    _unlistedName = unlisted;
+    _clearGreeting();
+    _revealAvatar(id);
+  }
+
+  void _revealAvatar(String? id) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _selectedId != id) return;
+      final target = _tileKeys[id]?.currentContext?.findRenderObject();
+      if (target == null || !_railController.hasClients) return;
+      final position = _railController.position;
+      position.ensureVisible(
+        target,
+        alignment: .5,
+      );
+    });
+  }
+
+  void _clearGreeting() {
+    _greetingTimer?.cancel();
+    _greeting = false;
+  }
+
+  void _call() {
+    _greetingTimer?.cancel();
+    setState(() => _greeting = true);
+    final answer = _answerFor(_selectedId);
+    if (_requestedId == _selectedId &&
+        !answer.isAnimating &&
+        !MediaQuery.disableAnimationsOf(context)) {
+      answer.forward(from: 0);
+    }
+    _greetingTimer = Timer(const Duration(milliseconds: 2100), () {
+      if (mounted) setState(() => _greeting = false);
+    });
+  }
+
+  Future<void> _show(_ModelWork? work, Size artworkViewport) async {
+    final request = ++_request;
+    _requestedId = work?.id;
+    if (_selectedId == work?.id && _unlistedName == null) {
+      _greetingTimer?.cancel();
+      if (_greeting) setState(_clearGreeting);
+      return;
+    }
+    final id = work?.id ?? 'terminal';
+    final art = _artFor(id);
+    final density = MediaQuery.devicePixelRatioOf(context);
+    await Future.wait([
+      for (final full in [false, true])
+        precacheImage(
+          art.provider(
+            full: full,
+            pixelWidth:
+                art.galleryFrame(artworkViewport, full: full).width * density,
+          ),
+          context,
+          onError: (_, __) {},
+        ),
+      if (art.closeEyes != null)
+        for (final eye in ['half', 'shut'])
+          precacheImage(
+              AssetImage('$_characterArtDirectory$id-$eye.webp'), context,
+              onError: (_, __) {}),
+    ]);
+    if (!mounted || request != _request) return;
+    setState(() {
+      _clearGreeting();
+      _selectedId = work?.id;
+      _unlistedName = null;
+    });
+    _revealAvatar(work?.id);
+    widget.onFamilyChanged?.call(work?.id ?? 'terminal');
+  }
+
+  void _openProfile(_ModelWork? work) {
+    final unlistedName = _unlistedName;
+    final theme = Theme.of(context);
+    showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(23)),
+        side: BorderSide(color: theme.colorScheme.outlineVariant),
+      ),
+      backgroundColor: theme.colorScheme.surface,
+      clipBehavior: Clip.antiAlias,
+      constraints: const BoxConstraints(maxWidth: 476),
+      builder: (sheetContext) => _GalleryPersonalProfile(
+        work: work,
+        unlistedName: unlistedName,
+        onClose: () => Navigator.pop(sheetContext),
+        onOpenArtwork: () {
+          Navigator.pop(sheetContext);
+          _openGalleryArtwork(context, work, unlistedName: unlistedName);
+        },
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final model = _works[_index];
-    final initial = widget.initialFamily;
-    final unlistedName = model == null &&
-            initial?.toLowerCase() != 'unknown' &&
-            widget.collection.byFamily(initial) == null
-        ? initial
-        : null;
-    final scrollBehavior = ScrollConfiguration.of(context);
-    final horizontalScroll = scrollBehavior.copyWith(
-      dragDevices: {...scrollBehavior.dragDevices, PointerDeviceKind.mouse},
-    );
-
+    final openCode = _openCodeGalleryWork(context);
+    _ModelWork? findWork(String? id) =>
+        id == 'opencode' ? openCode : widget.collection.byFamily(id);
+    final model = findWork(_selectedId);
+    final works = [
+      for (final id in _characterArt.keys)
+        if (id == 'terminal') null else if (findWork(id) case final work?) work,
+    ];
     return LayoutBuilder(
       builder: (context, constraints) {
-        final inset = constraints.maxWidth <= 390 ? 12.0 : 20.0;
-        final width = (constraints.maxWidth - inset * 2).clamp(0.0, 560.0);
-        final artHeight = (width * .98).clamp(220.0, 440.0);
-        return SingleChildScrollView(
-          controller: _scroll,
-          padding: EdgeInsets.fromLTRB(inset, 12, inset, 8),
-          child: Center(
-            child: SizedBox(
-              width: width,
+        final split =
+            constraints.maxWidth >= 580 && constraints.maxHeight < 500;
+        final width = math.min(constraints.maxWidth, split ? 720.0 : 476.0);
+        final compact = width <= 345;
+        final stageHeight = split
+            ? math.max(165.0, constraints.maxHeight - 72)
+            : compact
+                ? 352.0
+                : 386.0;
+        final artLeft = compact ? 57.0 : 62.0;
+        final artworkViewport =
+            Size((split ? width * .6 : width) - artLeft, stageHeight);
+        final reduceMotion = MediaQuery.disableAnimationsOf(context);
+        final name = _galleryDisplayName(context, model);
+        final stage = SizedBox(
+          height: stageHeight,
+          child: Stack(
+            fit: StackFit.expand,
+            clipBehavior: Clip.none,
+            children: [
+              Positioned.fill(
+                left: artLeft,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onHorizontalDragStart: (_) => _swipeDistance = 0,
+                  onHorizontalDragUpdate: (details) =>
+                      _swipeDistance += details.primaryDelta ?? 0,
+                  onHorizontalDragEnd: (_) {
+                    if (_swipeDistance.abs() <= 45) return;
+                    final index =
+                        works.indexWhere((work) => work?.id == _requestedId);
+                    final next =
+                        (index + (_swipeDistance < 0 ? 1 : -1)) % works.length;
+                    _show(works[next], artworkViewport);
+                  },
+                  child: AnimatedSwitcher(
+                    key: const ValueKey('gallery-hero'),
+                    duration: reduceMotion
+                        ? Duration.zero
+                        : const Duration(milliseconds: 200),
+                    switchInCurve: const Cubic(0, 0, .58, 1),
+                    switchOutCurve: const Cubic(.42, 0, 1, 1),
+                    layoutBuilder: (current, previous) => Stack(
+                      fit: StackFit.expand,
+                      clipBehavior: Clip.none,
+                      children: [...previous, if (current != null) current],
+                    ),
+                    child: _GalleryHero(
+                      key: ValueKey(model?.id ?? 'terminal'),
+                      work: model,
+                      name: name,
+                      full: _full,
+                      answer: _answerFor(model?.id),
+                    ),
+                  ),
+                ),
+              ),
+              const Positioned(
+                bottom: 0,
+                left: 0,
+                right: 0,
+                height: 30,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Color(0x00191729), _atlasNight],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                top: 0,
+                bottom: 0,
+                left: compact ? 9 : 11,
+                width: 50,
+                child: Center(
+                  child: FractionallySizedBox(
+                    heightFactor: .76,
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 247),
+                        child: _GalleryRail(
+                          key: const ValueKey('gallery-catalog'),
+                          works: works,
+                          controller: _railController,
+                          tileKeys: _tileKeys,
+                          selectedId: _selectedId,
+                          onSelect: (work) => _show(work, artworkViewport),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (_greeting)
+                Positioned(
+                  bottom: 8,
+                  right: 16,
+                  left: 68,
+                  child: _GalleryGreeting(workId: model?.id),
+                ),
+            ],
+          ),
+        );
+        final scene = DecoratedBox(
+          key: const ValueKey('gallery-stage'),
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [
+                Color(0xff282444),
+                Color(0xff2d2547),
+                _atlasNight,
+              ],
+              begin: Alignment(-.17, -1),
+              end: Alignment(.17, 1),
+              stops: [0, .64, 1],
+            ),
+          ),
+          child: CustomPaint(
+            painter: _AtlasBackdrop(
+              full: _full,
+              glow: _artFor(model?.id).glow,
+            ),
+            child: ClipRect(child: stage),
+          ),
+        );
+        final caption = _GalleryCaption(
+          name: name,
+          description: _unlistedName ??
+              model?.galleryDescription ??
+              MobileCopy.standInDescription.of(context),
+          onCall: _call,
+          onProfile: () => _openProfile(model),
+        );
+        return Center(
+          child: SizedBox(
+            width: width,
+            height: constraints.hasBoundedHeight ? constraints.maxHeight : null,
+            child: SingleChildScrollView(
+              primary: false,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (widget.onBack != null)
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton.icon(
-                        onPressed: widget.onBack,
-                        icon: const Icon(Icons.arrow_back_rounded, size: 15),
-                        label: Text(widget.backLabel ?? MobileCopy.back.of(context)),
-                        style: TextButton.styleFrom(
-                          minimumSize: const Size(0, 36),
-                          padding: EdgeInsets.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          textStyle: const TextStyle(fontSize: 12),
-                        ),
-                      ),
-                    ),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Semantics(
-                          header: true,
-                          child: Text(
-                            MobileCopy.gallery.of(context),
-                            style: TextStyle(
-                              fontFamily: 'serif',
-                              fontSize: 26,
-                              height: 1.2,
-                              fontWeight: FontWeight.w700,
-                              color: colors.onSurface,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      TextButton.icon(
-                        onPressed: _openDirectory,
-                        icon: const Icon(Icons.grid_view_rounded, size: 16),
-                        label: Text(MobileCopy.characterIndex.of(context)),
-                      ),
-                    ],
+                  _GalleryHeading(
+                    full: _full,
+                    onBack: widget.onBack,
+                    backLabel: widget.backLabel,
+                    onLens: (full) => setState(() => _full = full),
                   ),
-                  const SizedBox(height: 8),
-                  _GalleryArtFrame(
-                    radius: 16,
-                    child: SizedBox(
-                      height: artHeight,
-                      child: ColoredBox(
-                        color: model?.galleryPaper ?? Colors.white,
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            PageView.builder(
-                              key: const ValueKey('gallery-art-pages'),
-                              controller: _pages,
-                              scrollBehavior: horizontalScroll,
-                              onPageChanged: _onPageChanged,
-                              itemCount: _works.length,
-                              itemBuilder: (context, index) {
-                                final work = _works[index];
-                                return ExcludeSemantics(
-                                  excluding: index != _index,
-                                  child: ColoredBox(
-                                    color: work?.galleryPaper ?? Colors.white,
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(8),
-                                      child: _FullArtwork(
-                                        key: ValueKey(work?.id ?? 'unknown'),
-                                        model: work,
-                                        standingHeight: artHeight - 16,
-                                        avatarHeight: artHeight - 16,
-                                        inGallery: true,
-                                        onView: () => _openGalleryArtwork(
-                                          context,
-                                          work,
-                                          unlistedName: unlistedName,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                            const Positioned(
-                                left: 10,
-                                top: 10,
-                                child: _GalleryFrameCorner()),
-                            const Positioned(
-                              right: 10,
-                              bottom: 10,
-                              child: RotatedBox(
-                                  quarterTurns: 2,
-                                  child: _GalleryFrameCorner()),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  _GalleryCaption(model: model, unlistedName: unlistedName),
-                  SizedBox(
-                    height:
-                        53 + MediaQuery.textScalerOf(context).scale(10) * 1.2,
-                    child: NotificationListener<ScrollMetricsNotification>(
-                      onNotification: (notification) {
-                        final width = notification.metrics.viewportDimension;
-                        if (_thumbnailViewportWidth != width) {
-                          _thumbnailViewportWidth = width;
-                          _centerThumbnail(animate: false);
-                        }
-                        return false;
-                      },
-                      child: ScrollConfiguration(
-                        behavior: horizontalScroll,
-                        child: ListView.builder(
-                          key: const ValueKey('gallery-filmstrip'),
-                          controller: _thumbnails,
-                          scrollDirection: Axis.horizontal,
-                          itemExtent: _thumbnailExtent,
-                          itemCount: _works.length,
-                          itemBuilder: (context, index) => _GalleryThumbnail(
-                            work: _works[index],
-                            index: index,
-                            selected: index == _index,
-                            onTap: () => _jumpTo(index),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+                  if (split)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(flex: 3, child: scene),
+                        Expanded(flex: 2, child: caption),
+                      ],
+                    )
+                  else ...[scene, caption],
                 ],
               ),
             ),
@@ -345,122 +443,49 @@ class _GalleryBodyState extends State<_GalleryBody> {
   }
 }
 
-class _GalleryFrameCorner extends StatelessWidget {
-  const _GalleryFrameCorner();
+class _GalleryGreeting extends StatelessWidget {
+  const _GalleryGreeting({required this.workId});
 
-  @override
-  Widget build(BuildContext context) => IgnorePointer(
-        child: SizedBox.square(
-          dimension: 11,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              border: Border(
-                top: BorderSide(color: Theme.of(context).colorScheme.outline),
-                left: BorderSide(color: Theme.of(context).colorScheme.outline),
-              ),
-            ),
-          ),
-        ),
-      );
-}
-
-class _GalleryPortrait extends StatelessWidget {
-  const _GalleryPortrait({required this.work});
-
-  final _ModelWork? work;
-  static const _size = 38.0;
+  final String? workId;
 
   @override
   Widget build(BuildContext context) {
-    final cacheWidth =
-        (_size * 2.2 * MediaQuery.devicePixelRatioOf(context)).ceil();
-    final work = this.work;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(4),
-      child: SizedBox.square(
-        dimension: _size,
-        child: work != null
-            ? _Portrait(
-                work: work,
-                size: _size,
-                cacheWidth: cacheWidth,
-                inGallery: true)
-            : _TerminalAvatar(_defaultRobotName),
-      ),
-    );
-  }
-}
-
-class _GalleryThumbnail extends StatelessWidget {
-  const _GalleryThumbnail({
-    required this.work,
-    required this.index,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final _ModelWork? work;
-  final int index;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final work = this.work;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 3),
+    final reply = switch (workId) {
+      'gpt' => MobileCopy.atlasGptGreeting,
+      'claude' => MobileCopy.atlasClaudeGreeting,
+      'qwen' => MobileCopy.atlasQwenGreeting,
+      _ => MobileCopy.atlasGreeting,
+    };
+    return Align(
+      alignment: AlignmentDirectional.centerEnd,
       child: Semantics(
-        selected: selected,
-        label: work?.name ?? _defaultRobotName,
-        button: true,
-        child: Material(
-          color: work?.galleryPaper ?? colors.surface,
-          borderRadius: BorderRadius.circular(6),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            key: ValueKey('gallery-thumb-${work?.id ?? 'unknown'}'),
-            onTap: onTap,
-            child: ExcludeSemantics(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(
-                      width: 2,
-                      color: selected ? colors.primary : colors.outlineVariant,
-                    ),
-                  ),
-                ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    _GalleryPortrait(work: work),
-                    const SizedBox(height: 3),
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: selected ? colors.tertiaryContainer : null,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        child: Text(
-                          work == null ? MobileCopy.defaultLabel.of(context) : _albumNumber(index + 1),
-                          style: TextStyle(
-                            color: selected
-                                ? colors.primary
-                                : colors.onSurfaceVariant,
-                            fontFamily: 'monospace',
-                            fontSize: 10,
-                            height: 1.2,
-                            fontWeight:
-                                selected ? FontWeight.w700 : FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+        liveRegion: true,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: const BorderRadius.only(
+              topLeft: Radius.circular(14),
+              topRight: Radius.circular(14),
+              bottomLeft: Radius.circular(14),
+              bottomRight: Radius.circular(4),
+            ),
+            border: Border.all(color: const Color(0xff9e8599)),
+            color: const Color(0xf5251e36),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x4012101c),
+                blurRadius: 14,
+                offset: Offset(0, 4),
               ),
+            ],
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+            child: Text(
+              reply.of(context),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: const Color(0xffffebd3),
+                    fontSize: 13,
+                  ),
             ),
           ),
         ),
@@ -469,387 +494,262 @@ class _GalleryThumbnail extends StatelessWidget {
   }
 }
 
-class _GalleryDirectory extends StatefulWidget {
-  const _GalleryDirectory({required this.groups, required this.selectedIndex});
-
-  final List<List<_ModelWork?>> groups;
-  final int selectedIndex;
-
-  @override
-  State<_GalleryDirectory> createState() => _GalleryDirectoryState();
-}
-
-class _GalleryDirectoryState extends State<_GalleryDirectory> {
-  static const _groupNames = [MobileCopy.commonModels, MobileCopy.moreModels, MobileCopy.otherAndDefault];
-  late int _group;
-
-  @override
-  void initState() {
-    super.initState();
-    final work =
-        widget.groups.expand((group) => group).elementAt(widget.selectedIndex);
-    _group = widget.groups.indexWhere((group) => group.contains(work));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final entries = widget.groups[_group];
-    final first =
-        widget.groups.take(_group).fold(0, (sum, group) => sum + group.length);
-    return FractionallySizedBox(
-      heightFactor: .72,
-      child: SafeArea(
-        top: false,
-        minimum: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Semantics(
-                    header: true,
-                    child: Text(MobileCopy.characterIndex.of(context),
-                        style: Theme.of(context).textTheme.titleLarge),
-                  ),
-                ),
-                IconButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  tooltip: MobileCopy.closeIndex.of(context),
-                  icon: const Icon(Icons.close_rounded),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (var index = 0; index < _groupNames.length; index++)
-                  _GalleryGroupButton(
-                    label: _groupNames[index],
-                    selected: index == _group,
-                    onPressed: () => setState(() => _group = index),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final label = MediaQuery.textScalerOf(context).scale(12);
-                  final columns =
-                      (constraints.maxWidth / math.max(84.0, label * 6))
-                          .floor()
-                          .clamp(1, 3);
-                  return GridView.builder(
-                    key: ValueKey(_group),
-                    padding: EdgeInsets.zero,
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: columns,
-                      crossAxisSpacing: 6,
-                      mainAxisSpacing: 6,
-                      mainAxisExtent: 54 + label * 2.4,
-                    ),
-                    itemCount: entries.length,
-                    itemBuilder: (context, index) => _GalleryEntry(
-                      work: entries[index],
-                      selected: first + index == widget.selectedIndex,
-                      onTap: () => Navigator.of(context).pop(first + index),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _GalleryGroupButton extends StatelessWidget {
-  const _GalleryGroupButton({
-    required this.label,
-    required this.selected,
-    required this.onPressed,
+class _GalleryHeading extends StatelessWidget {
+  const _GalleryHeading({
+    required this.full,
+    required this.onBack,
+    required this.backLabel,
+    required this.onLens,
   });
 
-  final MobileCopy label;
-  final bool selected;
-  final VoidCallback onPressed;
+  final bool full;
+  final VoidCallback? onBack;
+  final String? backLabel;
+  final ValueChanged<bool> onLens;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    return Semantics(
-      selected: selected,
-      child: OutlinedButton(
-        key: ValueKey('gallery-group-${label.zh}'),
-        onPressed: onPressed,
-        style: OutlinedButton.styleFrom(
-          foregroundColor: selected ? colors.primary : colors.onSurface,
-          backgroundColor: selected ? colors.tertiaryContainer : colors.surface,
-          side: BorderSide(
-            color: selected ? colors.primary : colors.outlineVariant,
+    final inset = cloverPageInset(context);
+    final title = Row(
+      children: [
+        if (onBack != null)
+          IconButton(
+            tooltip: backLabel ?? MobileCopy.back.of(context),
+            color: colors.primary,
+            onPressed: onBack,
+            style: IconButton.styleFrom(
+              minimumSize: const Size.square(44),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            icon: const Icon(Icons.chevron_left_rounded, size: 25),
           ),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-          minimumSize: const Size(0, 32),
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          textStyle: theme.textTheme.labelMedium?.copyWith(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        child: Text(label.of(context)),
-      ),
-    );
-  }
-}
-
-class _GalleryEntry extends StatelessWidget {
-  const _GalleryEntry({
-    required this.work,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final _ModelWork? work;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final work = this.work;
-    final label = work?.name ?? _defaultRobotName;
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: label,
-      child: Material(
-        color: work?.galleryPaper ?? colors.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-          side: BorderSide(
-            color: selected ? colors.primary : colors.outlineVariant,
-            width: selected ? 2 : 1,
-          ),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          key: ValueKey('gallery-entry-${work?.id ?? 'unknown'}'),
-          onTap: onTap,
-          child: ExcludeSemantics(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  _GalleryPortrait(work: work),
-                  const SizedBox(height: 4),
-                  Text(
-                    label,
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: colors.onSurface,
-                      fontSize: 12,
-                      height: 1.2,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
+        if (onBack != null) const SizedBox(width: 6),
+        Expanded(
+          child: Semantics(
+            header: true,
+            child: Text(
+              MobileCopy.gallery.of(context),
+              style: theme.textTheme.titleLarge?.copyWith(
+                fontSize: 22,
+                height: 1.25,
+                letterSpacing: -.66,
+                fontWeight: FontWeight.w700,
               ),
             ),
           ),
         ),
+      ],
+    );
+    final lenses = DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: colors.outlineVariant),
+        color: Color.lerp(
+            theme.scaffoldBackgroundColor, colors.outlineVariant, .55),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(child: _lens(context, false, MobileCopy.atlasCloseUp)),
+            Flexible(child: _lens(context, true, MobileCopy.atlasFullBody)),
+          ],
+        ),
+      ),
+    );
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+          onBack == null ? inset : inset - 8, 14, inset, 11),
+      child: MediaQuery.textScalerOf(context).scale(14) >= 22
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                title,
+                Align(alignment: AlignmentDirectional.centerEnd, child: lenses)
+              ],
+            )
+          : Row(children: [
+              Expanded(child: title),
+              const SizedBox(width: 9),
+              lenses
+            ]),
+    );
+  }
+
+  Widget _lens(BuildContext context, bool value, MobileCopy label) {
+    final selected = value == full;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Semantics(
+      selected: selected,
+      child: TextButton(
+        key: ValueKey(value ? 'gallery-lens-full' : 'gallery-lens-close'),
+        onPressed: () => onLens(value),
+        style: TextButton.styleFrom(
+          backgroundColor: selected ? colors.surface : Colors.transparent,
+          foregroundColor: selected ? colors.primary : colors.onSurfaceVariant,
+          minimumSize: const Size(47, 48),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(19)),
+          textStyle: theme.textTheme.labelLarge?.copyWith(
+            fontSize: 13,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
+          ),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        child: Text(label.of(context), textAlign: TextAlign.center),
       ),
     );
   }
 }
 
 class _GalleryCaption extends StatelessWidget {
-  const _GalleryCaption({required this.model, required this.unlistedName});
+  const _GalleryCaption({
+    required this.name,
+    required this.description,
+    required this.onCall,
+    required this.onProfile,
+  });
 
-  final _ModelWork? model;
-  final String? unlistedName;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final model = this.model;
-    final muted = TextStyle(
-      color: colors.onSurfaceVariant,
-      fontSize: 12,
-      height: 1.4,
-    );
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(7, 12, 7, 9),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Semantics(
-            header: true,
-            child: Text(
-              model?.name ?? _defaultRobotName,
-              style: TextStyle(
-                color: colors.onSurface,
-                fontFamily: 'serif',
-                fontSize: 29,
-                height: 1.13,
-                letterSpacing: -.4,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            model?.galleryDescription ?? _defaultRobotDescription,
-            style: muted,
-          ),
-          const SizedBox(height: 3),
-          Text(
-            model == null ? MobileCopy.usedForUnlistedModels.of(context) : MobileCopy.artist.of(context, [model.galleryAuthor]),
-            style: muted,
-          ),
-          if (unlistedName != null) Text(unlistedName!, style: muted),
-        ],
-      ),
-    );
-  }
-}
-
-class _GalleryCredit extends StatelessWidget {
-  const _GalleryCredit({required this.model});
-
-  final _ModelWork model;
+  final String name;
+  final String description;
+  final VoidCallback onCall;
+  final VoidCallback onProfile;
 
   @override
   Widget build(BuildContext context) {
-    final sourceIsAvatar = model.gallerySource == model.avatarSource;
-    final muted = TextStyle(
-      color: Theme.of(context).colorScheme.onSurfaceVariant,
-      fontSize: 11,
-      height: 1.35,
-    );
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final inset = cloverPageInset(context);
     return Padding(
-      padding: const EdgeInsets.only(top: 6),
+      padding: EdgeInsets.fromLTRB(inset, 14, inset, 7),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Wrap(
-            spacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          Row(
             children: [
-              Text(MobileCopy.artist.of(context, [model.galleryAuthor]), style: muted),
-              _SourceLink(
-                label: sourceIsAvatar ? MobileCopy.referenceAvatar.of(context) : MobileCopy.originalWork.of(context),
-                url: model.gallerySource,
-                compact: true,
-              ),
-              if (model.avatarSource != null && !sourceIsAvatar)
-                _SourceLink(
-                    label: MobileCopy.officialAvatar.of(context), url: model.avatarSource!, compact: true),
-              if (model.originalDesigner != null)
-                _SourceLink(
-                  label: '上善无形',
-                  url: model.originalDesigner!,
-                  compact: true,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      name,
+                      style: _galleryNameStyle(theme, 36),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(description,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                            height: 1.45,
+                            fontSize: 12)),
+                  ],
                 ),
-              if (model.license != null)
-                _SourceLink(label: MobileCopy.licenseTerms.of(context), url: model.license!, compact: true),
-              if (model.galleryNotice != model.gallerySource)
-                _SourceLink(
-                    label: MobileCopy.artistStatement.of(context), url: model.galleryNotice, compact: true),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton(
+                key: const ValueKey('gallery-call'),
+                onPressed: onCall,
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: colors.primaryContainer,
+                  foregroundColor: colors.primary,
+                  side: BorderSide(color: colors.outlineVariant),
+                  padding: const EdgeInsets.symmetric(horizontal: 13),
+                  minimumSize: const Size(44, 48),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(22)),
+                  textStyle: theme.textTheme.labelLarge
+                      ?.copyWith(fontSize: 13, fontWeight: FontWeight.w400),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CustomPaint(
+                      size: const Size.square(9),
+                      painter: _CallSparkle(colors.primary),
+                    ),
+                    const SizedBox(width: 4),
+                    Flexible(child: Text(MobileCopy.atlasCall.of(context))),
+                  ],
+                ),
+              ),
             ],
           ),
-          Text(model.galleryUsage, style: muted),
-        ],
-      ),
-    );
-  }
-}
-
-class _GalleryLore extends StatefulWidget {
-  const _GalleryLore({required this.title, required this.body, this.source});
-
-  final String title;
-  final String body;
-  final Uri? source;
-
-  @override
-  State<_GalleryLore> createState() => _GalleryLoreState();
-}
-
-class _GalleryLoreState extends State<_GalleryLore> {
-  final _tapLink = TapGestureRecognizer();
-
-  @override
-  void dispose() {
-    _tapLink.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final source = widget.source;
-    _tapLink.onTap =
-        source == null ? null : () => _openSourceLink(context, source);
-    return Padding(
-      padding: const EdgeInsets.only(top: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Divider(height: 1, thickness: 1, color: colors.outlineVariant),
-          const SizedBox(height: 12),
-          Semantics(
-            header: true,
-            child: Text(
-              widget.title,
-              style: TextStyle(
-                color: colors.onSurface,
-                fontSize: 15,
-                height: 1.4,
-                fontWeight: FontWeight.w700,
+          const SizedBox(height: 13),
+          Divider(height: 1, color: colors.outlineVariant),
+          InkWell(
+            key: const ValueKey('gallery-profile'),
+            onTap: onProfile,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(
+                  MobileCopy.atlasProfile.of(context),
+                  style: theme.textTheme.bodyMedium?.copyWith(fontSize: 14),
+                ),
               ),
             ),
           ),
-          const SizedBox(height: 4),
-          Text.rich(
-            TextSpan(
-              text: widget.body,
-              children: [
-                if (source != null)
-                  TextSpan(
-                    text: MobileCopy.viewSource.of(context),
-                    recognizer: _tapLink,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: colors.primary,
-                      decoration: TextDecoration.underline,
-                    ),
-                  ),
-              ],
-            ),
-            style: TextStyle(
-              color: colors.onSurface,
-              fontSize: 14,
-              height: 1.6,
-            ),
-          ),
         ],
       ),
     );
   }
 }
 
-void _openGalleryArtwork(BuildContext context, _ModelWork? work,
-    {String? unlistedName}) {
+class _CallSparkle extends CustomPainter {
+  const _CallSparkle(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()
+      ..moveTo(4.5, .75)
+      ..quadraticBezierTo(5.15, 3.85, 8.25, 4.5)
+      ..quadraticBezierTo(5.15, 5.15, 4.5, 8.25)
+      ..quadraticBezierTo(3.85, 5.15, .75, 4.5)
+      ..quadraticBezierTo(3.85, 3.85, 4.5, .75)
+      ..close();
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = .7,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_CallSparkle oldDelegate) => oldDelegate.color != color;
+}
+
+TextStyle? _galleryNameStyle(ThemeData theme, double size) =>
+    theme.textTheme.headlineMedium?.copyWith(
+      fontFamily: 'Georgia',
+      fontFamilyFallback: [
+        'Songti SC',
+        'Noto Serif CJK SC',
+        'SimSun',
+        'serif',
+        ...?theme.textTheme.bodyMedium?.fontFamilyFallback,
+      ],
+      fontSize: size,
+      height: 1.05,
+      letterSpacing: -.04 * size,
+      fontStyle: FontStyle.italic,
+      fontWeight: FontWeight.w600,
+    );
+
+void _openGalleryArtwork(
+  BuildContext context,
+  _ModelWork? work, {
+  String? unlistedName,
+}) {
   Navigator.of(context).push<void>(
     MaterialPageRoute(
       builder: (context) => _WorkViewer(

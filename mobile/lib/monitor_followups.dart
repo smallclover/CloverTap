@@ -16,11 +16,14 @@ typedef _FollowupRequest = ({
   String id,
   String text,
   String? queuedSubmissionId,
+  DateTime? createdAt,
+  String? clientUserMessageId,
+  String? previousTurnId,
 });
 
 enum FollowupMessageState {
   sending(MobileCopy.sending),
-  answering(MobileCopy.waitingForCodexToReply),
+  answering(MobileCopy.sending),
   checking(MobileCopy.checkingDelivery),
   checkingQueue(MobileCopy.checkingQueueStatus),
   queued(MobileCopy.queuedForExecution),
@@ -39,9 +42,24 @@ typedef FollowupTimelineMessage = ({
   String text,
   FollowupMessageState state,
   String? detail,
+  DateTime? createdAt,
+  String? turnId,
+  String? previousTurnId,
+  String? clientUserMessageId,
+  bool canRestore,
 });
 
-typedef _FailedFollowup = ({String text, String detail, bool answerMissing});
+typedef _FollowupReceipt = ({
+  _FollowupRequest request,
+  String? turnId,
+  String? echoTurnId,
+});
+
+typedef _FailedFollowup = ({
+  _FollowupRequest request,
+  String detail,
+  bool answerMissing,
+});
 
 class FollowupDraft {
   static const maxLength = 2000;
@@ -49,13 +67,12 @@ class FollowupDraft {
       text.trim().isNotEmpty && text.runes.length <= maxLength;
 
   String _text = '';
-  String? _recoverableText;
-  String? _recoverableId;
+  _FollowupRequest? _recoverable;
+  String? _restoredId;
   _FollowupRequest? _pending;
-  final Map<String, String> _accepted = {};
+  final Map<String, _FollowupReceipt> _accepted = {};
   final Map<String, _FailedFollowup> _failed = {};
   Object? _activeSend;
-  String? _acceptedTurnId;
   String? _notice;
   DateTime? _nextQueueCheck;
   bool _sending = false;
@@ -64,14 +81,15 @@ class FollowupDraft {
   bool _checkingReceipt = false;
 
   String get text => _text;
-  String? get notice => _notice == null ? null : _displayFollowupNotice(_notice!);
-  bool get received => _acceptedTurnId != null;
+  String? get notice =>
+      _notice == null ? null : _displayFollowupNotice(_notice!);
+  bool get received => _accepted.isNotEmpty;
   bool get sending => _sending;
   bool get awaitingAnswer => _awaitingAnswer;
   bool get checkingReceipt => _checkingReceipt;
   String? get submittedText => _pending?.text;
   String? get submittedId => _pending?.id;
-  bool get canRestoreText => _recoverableText != null;
+  bool get canRestoreText => _recoverable != null;
   bool get hasDraft => text.isNotEmpty || canRestoreText;
   bool get queued => _pending?.queuedSubmissionId != null;
   bool get needsRetry => _pending != null && !queued && !_sending;
@@ -113,9 +131,7 @@ bool _running(TaskStatus? status) =>
 extension MonitorFollowups on Monitor {
   String get _followupStorageKey => 'clovertap_pending_followups_v1_$hostId';
 
-  bool get _localFollowups =>
-      !testingRemote &&
-      _api?.access == AccessPath.lan;
+  bool get _localFollowups => !testingRemote && _api?.access == AccessPath.lan;
 
   bool get _remoteFollowups => _api?.access.isRemote == true;
 
@@ -130,6 +146,7 @@ extension MonitorFollowups on Monitor {
       online && activePolicy?.permission == DevicePermission.readWrite;
 
   bool _followupScope(Session session) =>
+      !_disposed &&
       canViewShared &&
       !_legacyServer &&
       !session.legacy &&
@@ -144,83 +161,225 @@ extension MonitorFollowups on Monitor {
   String? _followupClientId(Session session, String id) {
     final device = this.device?.accessPolicy?.deviceId;
     if (device == null) return null;
-    final bytes = sha256.convert(utf8.encode(jsonEncode([
-      device, session.projectId, session.id, id.toLowerCase(),
-    ]))).bytes.take(16).toList();
+    final bytes = sha256
+        .convert(utf8.encode(jsonEncode([
+          device,
+          session.projectId,
+          session.id,
+          id.toLowerCase(),
+        ])))
+        .bytes
+        .take(16)
+        .toList();
     bytes[6] = (bytes[6] & 0x0f) | 0x80;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    final hex = bytes.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
+    final hex =
+        bytes.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
     return [
-      hex.substring(0, 8), hex.substring(8, 12), hex.substring(12, 16),
-      hex.substring(16, 20), hex.substring(20),
+      hex.substring(0, 8),
+      hex.substring(8, 12),
+      hex.substring(12, 16),
+      hex.substring(16, 20),
+      hex.substring(20),
     ].join('-');
   }
 
-  Turn? _followupEcho(Session session, String id, Iterable<Turn> turns) {
-    final expected = _followupClientId(session, id);
+  String? _expectedClientId(Session session, _FollowupRequest request) =>
+      request.clientUserMessageId ?? _followupClientId(session, request.id);
+
+  Turn? _followupEcho(
+      Session session, _FollowupRequest request, Iterable<Turn> turns) {
+    final expected = _expectedClientId(session, request);
     if (expected == null) return null;
-    return turns.where((turn) => turn.messages.any((message) =>
-        message.isUser &&
-        (message.clientUserMessageId == expected ||
-            message.id == 'clover-local-q-$expected' ||
-            message.id == 'clover-remote-q-$expected'))).firstOrNull;
+    return turns
+        .where((turn) => turn.messages.any((message) =>
+            message.isUser &&
+            (message.clientUserMessageId == expected ||
+                message.id == 'clover-local-q-$expected' ||
+                message.id == 'clover-remote-q-$expected')))
+        .firstOrNull;
   }
+
+  FollowupTimelineMessage _timelineMessage(
+    Session session,
+    _FollowupRequest request,
+    FollowupMessageState state, {
+    String? detail,
+    String? turnId,
+    bool canRestore = false,
+  }) =>
+      (
+        id: request.id,
+        text: request.text,
+        state: state,
+        detail: detail,
+        createdAt: request.createdAt,
+        turnId: turnId,
+        previousTurnId: request.previousTurnId,
+        clientUserMessageId: _expectedClientId(session, request),
+        canRestore: canRestore,
+      );
 
   List<FollowupTimelineMessage> followupTimeline(
     Session session,
     List<Turn> visibleTurns,
   ) {
     final draft = _followupDrafts[session.key];
-    if (draft == null || !_followupScope(session)) return const [];
-    return [
-      for (final failure in draft._failed.entries)
-        (id: failure.key, text: failure.value.text, detail: _displayFollowupNotice(failure.value.detail),
-            state: failure.value.answerMissing ? FollowupMessageState.answerMissing : FollowupMessageState.rejected),
-      for (final accepted in draft._accepted.entries)
-        if (_followupEcho(session, accepted.key, visibleTurns) == null)
-          (id: accepted.key, text: accepted.value, state: FollowupMessageState.accepted, detail: null),
-      if (draft._pending case final request?)
-        if (_followupEcho(session, request.id, visibleTurns) == null)
-          (
-            id: request.id,
-            text: request.text,
-            detail: draft.notice ?? (draft.needsRetry
-                ? MobileCopy.missingReceiptRetry.current : null),
-            state: switch (draft) {
-              _ when draft.queued => draft.sending
-                  ? FollowupMessageState.checkingQueue
-                  : FollowupMessageState.queued,
-              _ when draft.awaitingAnswer => FollowupMessageState.answering,
-              _ when draft.sending => draft._checkingReceipt
-                  ? FollowupMessageState.checking
-                  : FollowupMessageState.sending,
-              _ => FollowupMessageState.uncertain,
-            },
-          ),
-      if (draft._recoverableId case final id? when !draft._failed.containsKey(id))
-        if (draft._recoverableText case final text?)
-          (id: id, text: text, state: FollowupMessageState.rejected,
-              detail: MobileCopy.restoreRejectedDraft.current),
-    ];
+    if (draft == null ||
+        !_followupScope(session) ||
+        _histories[session.key]?.unavailable == true) {
+      return const [];
+    }
+    final result = <FollowupTimelineMessage>[];
+    final canRecover = draft.canRestoreText && canEditFollowupDraft(session);
+    for (final failure in draft._failed.values) {
+      result.add(_timelineMessage(
+        session,
+        failure.request,
+        failure.answerMissing
+            ? FollowupMessageState.answerMissing
+            : FollowupMessageState.rejected,
+        detail: _displayFollowupNotice(failure.detail),
+        canRestore: canRecover && draft._recoverable?.id == failure.request.id,
+      ));
+    }
+    for (final receipt in draft._accepted.values) {
+      final echo = _followupEcho(session, receipt.request, visibleTurns);
+      if (receipt.echoTurnId != null && echo == null) continue;
+      result.add(_timelineMessage(
+        session,
+        receipt.request,
+        FollowupMessageState.accepted,
+        turnId: echo?.id,
+      ));
+    }
+    if (draft._pending case final request?) {
+      final echo = _followupEcho(session, request, visibleTurns);
+      final state = switch (draft) {
+        _ when echo != null => FollowupMessageState.accepted,
+        _ when draft.queued => draft.sending
+            ? FollowupMessageState.checkingQueue
+            : FollowupMessageState.queued,
+        _ when draft.sending => draft.checkingReceipt
+            ? FollowupMessageState.checking
+            : FollowupMessageState.sending,
+        _ => FollowupMessageState.uncertain,
+      };
+      result.add(_timelineMessage(
+        session,
+        request,
+        state,
+        detail: echo != null ? null : draft.notice,
+        turnId: echo?.id,
+      ));
+    }
+    if (draft._recoverable case final request?
+        when !draft._failed.containsKey(request.id)) {
+      result.add(_timelineMessage(
+        session,
+        request,
+        FollowupMessageState.rejected,
+        detail: draft.notice ?? MobileCopy.restoreRejectedDraft.current,
+        canRestore: canRecover,
+      ));
+    }
+    final indexed = result.indexed.toList()
+      ..sort((a, b) {
+        final left = a.$2.createdAt?.microsecondsSinceEpoch ?? 0;
+        final right = b.$2.createdAt?.microsecondsSinceEpoch ?? 0;
+        return left == right ? a.$1.compareTo(b.$1) : left.compareTo(right);
+      });
+    return indexed.map((item) => item.$2).toList();
+  }
+
+  FollowupTimelineMessage? latestLocalFollowup(Session session) {
+    final turns = _histories[session.key]?.turns ?? const <Turn>[];
+    final draft = _followupDrafts[session.key];
+    if (draft == null) return null;
+    final outgoing = followupTimeline(session, turns).lastOrNull;
+    if (outgoing == null || outgoing.turnId != null) return null;
+
+    final linked = draft._accepted.values.lastOrNull;
+    if (linked?.echoTurnId != null &&
+        linked!.request.id != outgoing.id &&
+        (outgoing.createdAt == null ||
+            linked.request.createdAt?.isAfter(outgoing.createdAt!) == true)) {
+      return null;
+    }
+    final request = draft._pending?.id == outgoing.id
+        ? draft._pending
+        : draft._accepted[outgoing.id]?.request ??
+            draft._failed[outgoing.id]?.request ??
+            draft._recoverable;
+    final latestTurn = turns.lastOrNull;
+    final previousTurn =
+        turns.where((turn) => turn.id == request?.previousTurnId).firstOrNull;
+    if (latestTurn != null &&
+        previousTurn != null &&
+        latestTurn.order > previousTurn.order) return null;
+    final latestServerUpdate = previousTurn == null
+        ? latestTurn?.updatedAt ?? session.updatedAt
+        : null;
+    final createdAt = outgoing.createdAt;
+    if (createdAt != null && latestServerUpdate?.isAfter(createdAt) == true) {
+      return null;
+    }
+    return outgoing;
+  }
+
+  bool _isLocalFollowupTurn(Session session, Turn turn) {
+    final draft = _followupDrafts[session.key];
+    return draft != null &&
+        _followupScope(session) &&
+        draft._accepted.values.any(
+          (receipt) => _followupEcho(session, receipt.request, [turn]) != null,
+        );
   }
 
   void _reconcileFollowupHistory(Session session, History history) {
     final draft = _followupDrafts[session.key];
     if (draft == null || !_followupScope(session)) return;
     final turns = history.turns;
-    final before = draft._accepted.length;
-    draft._accepted.removeWhere((id, _) => _followupEcho(session, id, turns) != null);
-    final pending = draft._pending;
-    final echo = pending == null ? null : _followupEcho(session, pending.id, turns);
-    if (echo != null) {
-      draft._pending = null;
-      draft._activeSend = null;
-      draft._sending = draft._awaitingAnswer = draft._checkingReceipt = false;
-      draft._acceptedTurnId = echo.id;
-      draft._notice = null;
+    var changed = false;
+    for (final entry in draft._accepted.entries) {
+      final receipt = entry.value;
+      final echo = _followupEcho(session, receipt.request, turns);
+      if (echo != null && echo.id != receipt.echoTurnId) {
+        draft._accepted[entry.key] = (
+          request: receipt.request,
+          turnId: receipt.turnId,
+          echoTurnId: echo.id
+        );
+        changed = true;
+      }
     }
-    if (echo != null || before != draft._accepted.length) {
+    final pending = draft._pending;
+    if (pending != null) {
+      final echo = _followupEcho(session, pending, turns);
+      if (echo != null) {
+        _acceptFollowup(draft, pending, echo.id, echoTurnId: echo.id);
+        draft._activeSend = null;
+        draft._sending = draft._awaitingAnswer = draft._checkingReceipt = false;
+        draft._notice = null;
+        changed = true;
+      }
+    }
+    if (changed) {
       unawaited(_saveFollowupDrafts().catchError((Object _) {}));
+    }
+  }
+
+  void _acceptFollowup(
+    FollowupDraft draft,
+    _FollowupRequest request,
+    String turnId, {
+    String? echoTurnId,
+  }) {
+    draft._pending = null;
+    draft._accepted[request.id] =
+        (request: request, turnId: turnId, echoTurnId: echoTurnId);
+    if (draft._accepted.length > 20) {
+      draft._accepted.remove(draft._accepted.keys.first);
     }
   }
 
@@ -231,12 +390,19 @@ extension MonitorFollowups on Monitor {
     if (online && _currentFollowupMetadata && !_canWrite) {
       return FollowupAvailability.pairingRequired;
     }
+    if (!online && device?.accessPolicy?.permission == DevicePermission.read) {
+      return FollowupAvailability.pairingRequired;
+    }
     if (tool?.supportsFollowup != true &&
         !_remoteFollowups &&
         (draft == null ||
-            !draft.hasDraft && draft._pending == null && draft._acceptedTurnId == null)) {
+            !draft.hasDraft &&
+                draft._pending == null &&
+                !draft._accepted.values
+                    .any((receipt) => receipt.echoTurnId == null))) {
       return FollowupAvailability.hidden;
     }
+    if (_followupStorageFailed) return FollowupAvailability.storageUnavailable;
     if (!online) return FollowupAvailability.offline;
     if (!_currentFollowupMetadata) return FollowupAvailability.checking;
     if (!_localFollowups && !_remoteFollowups) {
@@ -249,7 +415,6 @@ extension MonitorFollowups on Monitor {
           ? FollowupAvailability.offline
           : FollowupAvailability.hidden;
     }
-    if (_followupStorageFailed) return FollowupAvailability.storageUnavailable;
     if (!_followupDraftsLoaded || connection != Connection.online) {
       return FollowupAvailability.checking;
     }
@@ -266,17 +431,24 @@ extension MonitorFollowups on Monitor {
       return FollowupAvailability.checking;
     }
     final latest = page.turns.lastOrNull;
-    if (tool.usesCodexTasks && _running(latest?.status) && _running(live.status)) {
+    final status = sessionStatus(live);
+    if (tool.usesCodexTasks && _running(latest?.status) && _running(status)) {
       return FollowupAvailability.ready;
     }
-    if (_running(live.status) || _running(latest?.status)) {
+    if (_running(status) || _running(latest?.status)) {
       return FollowupAvailability.busy;
     }
-    final accepted = draft?._acceptedTurnId;
-    if (accepted != null && !_finished(page._turns[accepted]?.status)) {
-      return FollowupAvailability.awaitingTurn;
+    final accepted = draft?._accepted.values.lastOrNull;
+    if (accepted != null && accepted.turnId != null) {
+      final echo = _followupEcho(session, accepted.request, page.turns);
+      if (echo == null && accepted.echoTurnId == null) {
+        return FollowupAvailability.awaitingTurn;
+      }
+      if (echo?.id == latest?.id && !_finished(latest?.status)) {
+        return FollowupAvailability.awaitingTurn;
+      }
     }
-    return _finished(live.status) && _finished(latest?.status)
+    return _finished(status) && _finished(latest?.status)
         ? FollowupAvailability.ready
         : FollowupAvailability.checking;
   }
@@ -290,32 +462,65 @@ extension MonitorFollowups on Monitor {
       activePolicy?.permission != null &&
       activePolicy?.permission != DevicePermission.none;
 
+  bool canEditFollowupDraft(Session session) =>
+      _followupDraftsLoaded &&
+      switch (followupAvailability(session)) {
+        FollowupAvailability.hidden ||
+        FollowupAvailability.pairingRequired ||
+        FollowupAvailability.remote ||
+        FollowupAvailability.storageUnavailable =>
+          false,
+        _ => true,
+      };
+
   void editFollowupDraft(Session session, String text) {
     final draft = followupDraft(session);
-    if (draft._pending != null || draft.canRestoreText) return;
+    if (!canEditFollowupDraft(session) ||
+        draft._pending != null ||
+        draft.canRestoreText) return;
     draft._text = text;
     draft._notice = null;
-    if (_followupDraftsLoaded) {
-      unawaited(_saveFollowupDrafts().catchError((Object _) {}));
-    }
+    if (text.isEmpty) draft._restoredId = null;
+    _saveEditedFollowup(session, draft, text);
   }
 
-  void restoreFollowupText(Session session) {
+  void restoreFollowupText(Session session, {String? requestId}) {
     final draft = followupDraft(session);
-    if (!_followupScope(session) || draft._recoverableText == null) return;
-    draft._text = draft._recoverableText!;
-    draft._recoverableText = null;
-    draft._recoverableId = null;
-    unawaited(_saveFollowupDrafts().catchError((Object _) {}));
+    final request = draft._recoverable;
+    if (!canEditFollowupDraft(session) ||
+        request == null ||
+        requestId != null && requestId != request.id) {
+      return;
+    }
+    draft._text = request.text;
+    draft._recoverable = null;
+    draft._restoredId = request.id;
+    draft._notice = null;
+    _saveEditedFollowup(session, draft, request.text);
     _followupChanged();
   }
 
-  bool canHandleCodexInteractions(Session session) => _followupScope(session) &&
-      _currentFollowupMetadata && _canWrite && _followupTool?.allowsCodexInteraction == true;
+  void _saveEditedFollowup(Session session, FollowupDraft draft, String text) {
+    unawaited(_saveFollowupDrafts().catchError((Object _) {
+      if (_disposed ||
+          !identical(_followupDrafts[session.key], draft) ||
+          draft.text != text ||
+          draft._pending != null) return;
+      draft._notice = MobileCopy.draftSaveFailed.zh;
+      _followupChanged();
+    }));
+  }
+
+  bool canHandleCodexInteractions(Session session) =>
+      _followupScope(session) &&
+      _currentFollowupMetadata &&
+      _canWrite &&
+      _followupTool?.allowsCodexInteraction == true;
 
   Future<List<Json>> codexInteractions(Session session) async {
     final api = _api;
-    if (api == null || !_foreground || !canHandleCodexInteractions(session)) return const [];
+    if (api == null || !_foreground || !canHandleCodexInteractions(session))
+      return const [];
     final response = await api.fetch('${session.path}/interactions');
     return (response['pending'] as List).whereType<Json>().toList();
   }
@@ -325,7 +530,8 @@ extension MonitorFollowups on Monitor {
     if (api == null || !canHandleCodexInteractions(session)) {
       throw const ApiError(403, 'interaction_not_authorized');
     }
-    final result = await api.fetch('${session.path}/interactions', query: {'id': id});
+    final result =
+        await api.fetch('${session.path}/interactions', query: {'id': id});
     return result['status'] as String;
   }
 
@@ -343,28 +549,49 @@ extension MonitorFollowups on Monitor {
     }
   }
 
-  Future<void> submitFollowup(Session session, {bool selectedOnly = false}) async {
+  Future<void> submitFollowup(Session session) =>
+      _sendFollowup(session, checkOnly: false);
+
+  Future<void> checkFollowupStatus(Session session, {String? requestId}) =>
+      _sendFollowup(session, checkOnly: true, expectedId: requestId);
+
+  Future<void> _sendFollowup(
+    Session session, {
+    required bool checkOnly,
+    bool selectedOnly = false,
+    String? expectedId,
+  }) async {
     final api = _api;
     final draft = followupDraft(session);
-    final retry = draft._pending != null;
+    final pending = draft._pending;
     final route = api?.followupRoute;
     if (api == null ||
         draft.sending ||
         draft.discarding ||
-        (retry
-            ? !canRetryFollowup(session)
+        (checkOnly
+            ? pending == null ||
+                expectedId != null && pending.id != expectedId ||
+                !canRetryFollowup(session)
             : followupAvailability(session) != FollowupAvailability.ready ||
+                pending != null ||
+                draft.canRestoreText ||
                 !FollowupDraft.validText(draft.text))) {
       return;
     }
     final taskMode = _followupTool?.usesCodexTasks == true;
-    final automatic = !retry && _followupTool?.usesAutomaticFollowup == true;
-    final safeMode = !taskMode && (_remoteFollowups || _followupTool?.usesSafeFollowup == true);
-    final request = draft._pending ??
+    final automatic =
+        !checkOnly && _followupTool?.usesAutomaticFollowup == true;
+    final safeMode = !taskMode &&
+        (_remoteFollowups || _followupTool?.usesSafeFollowup == true);
+    final id = pending?.id ?? _newFollowupId();
+    final request = pending ??
         (
-          id: _newFollowupId(),
+          id: id,
           text: draft.text,
           queuedSubmissionId: null,
+          createdAt: DateTime.now(),
+          clientUserMessageId: _followupClientId(session, id),
+          previousTurnId: _histories[session.key]?.turns.lastOrNull?.id,
         );
     final attempt = Object();
     bool current() =>
@@ -373,50 +600,55 @@ extension MonitorFollowups on Monitor {
         !invalid &&
         identical(_followupDrafts[session.key], draft) &&
         identical(draft._activeSend, attempt);
-    final checkQueue = retry;
+    final restoredId = draft._restoredId;
+    final restoredFailure = draft._failed.remove(restoredId);
+    draft._restoredId = null;
     draft._activeSend = attempt;
     draft._pending = request;
     draft._text = '';
     draft._sending = true;
-    draft._awaitingAnswer = safeMode && !retry;
-    draft._checkingReceipt = checkQueue;
+    draft._awaitingAnswer = safeMode && !checkOnly;
+    draft._checkingReceipt = checkOnly;
     draft._notice = null;
     _followupChanged();
-    try {
-      // Persist before the first POST so a restart can only replay this ID.
-      await _saveFollowupDrafts();
-    } catch (_) {
-      if (!current()) return;
-      if (!retry) {
+    if (!checkOnly) {
+      try {
+        // Persist before the first POST so a restart can only check this ID.
+        await _saveFollowupDrafts();
+      } catch (_) {
+        if (!current()) return;
         draft._pending = null;
-        draft._recoverableText = request.text;
-        draft._recoverableId = request.id;
+        draft._recoverable = request;
+        if (restoredId != null && restoredFailure != null) {
+          draft._failed[restoredId] = restoredFailure;
+        }
+        draft._activeSend = null;
+        draft._sending = false;
+        draft._awaitingAnswer = false;
+        draft._checkingReceipt = false;
+        draft._notice = MobileCopy.draftSaveFailed.zh;
+        _followupChanged();
+        return;
       }
-      draft._activeSend = null;
-      draft._sending = false;
-      draft._awaitingAnswer = false;
-      draft._checkingReceipt = false;
-      draft._notice = MobileCopy.draftSaveFailed.zh;
-      _followupChanged();
-      return;
     }
 
     if (!current()) return;
     try {
-      final allowed = retry
+      final allowed = checkOnly
           ? canRetryFollowup(session)
           : followupAvailability(session) == FollowupAvailability.ready;
       api.refreshPath();
-      if (!allowed || !identical(route, api.followupRoute) ||
+      if (!allowed ||
+          !identical(route, api.followupRoute) ||
           selectedOnly && (!_foreground || _selected?.key != session.key)) {
         throw const ApiError(409, 'followup_state_changed');
       }
-      if (checkQueue) _deferQueueCheck(draft);
+      if (checkOnly) _deferQueueCheck(draft);
       final result = await api.sendFollowup(
         session.path,
         request.id,
         request.text,
-        checkQueue: checkQueue,
+        checkQueue: checkOnly,
         safeMode: safeMode,
         taskMode: taskMode,
         interactionMode: automatic ? 'auto' : null,
@@ -426,18 +658,15 @@ extension MonitorFollowups on Monitor {
         throw const FormatException('Mismatched followup receipt');
       }
       final clientId = result['clientUserMessageId'];
-      if (clientId != null && clientId != _followupClientId(session, request.id)) {
+      if (clientId != null && clientId != _expectedClientId(session, request)) {
         throw const FormatException('Mismatched followup message identity');
       }
       final turn = result['turnId'];
       final submission = result['queuedSubmissionId'];
       if (result['status'] == 'accepted' && turn is String && turn.isNotEmpty) {
-        draft._pending = null;
-        draft._acceptedTurnId = turn;
-        if (_followupEcho(session, request.id, _histories[session.key]?.turns ?? const []) == null) {
-          draft._accepted[request.id] = request.text;
-          if (draft._accepted.length > 20) draft._accepted.remove(draft._accepted.keys.first);
-        }
+        final echo = _followupEcho(
+            session, request, _histories[session.key]?.turns ?? const []);
+        _acceptFollowup(draft, request, turn, echoTurnId: echo?.id);
       } else if (result['status'] == 'queued' &&
           submission is String &&
           submission.isNotEmpty &&
@@ -447,6 +676,9 @@ extension MonitorFollowups on Monitor {
           id: request.id,
           text: request.text,
           queuedSubmissionId: submission,
+          createdAt: request.createdAt,
+          clientUserMessageId: request.clientUserMessageId,
+          previousTurnId: request.previousTurnId,
         );
         _deferQueueCheck(draft);
         if (request.queuedSubmissionId == null) {
@@ -462,28 +694,40 @@ extension MonitorFollowups on Monitor {
     } catch (error) {
       if (!current()) return;
       final code = error is ApiError ? error.code : null;
-      final matchingReceipt = error is ApiError && error.requestId == request.id;
+      final matchingReceipt =
+          error is ApiError && error.requestId == request.id;
       final notice = _followupRejection(error);
-      final canRestore = code != 'request_conflict' && code != 'access_revoked' &&
-          !(error is ApiError && error.status == 401) && notice != null &&
-          (matchingReceipt || (!retry && (error is! ApiError || error.requestId == null)));
-      final errorCode = code != null && RegExp(r'^[a-z0-9_]{1,64}$').hasMatch(code)
-          ? '（$code）' : '';
+      final canRestore = code != 'request_conflict' &&
+          code != 'access_revoked' &&
+          !(error is ApiError && error.status == 401) &&
+          notice != null &&
+          (matchingReceipt ||
+              (!checkOnly && error is ApiError && error.requestId == null));
+      final errorCode =
+          code != null && RegExp(r'^[a-z0-9_]{1,64}$').hasMatch(code)
+              ? '（$code）'
+              : '';
       if (canRestore) {
         draft._pending = null;
-        draft._recoverableText = request.text;
-        draft._recoverableId = request.id;
+        draft._recoverable = request;
         final detail = '$notice$errorCode';
-        draft._failed[request.id] = (text: request.text, detail: detail,
-            answerMissing: code == 'remote_text_only' || code == 'remote_provider_unavailable');
-        if (draft._failed.length > 20) draft._failed.remove(draft._failed.keys.first);
+        draft._failed[request.id] = (
+          request: request,
+          detail: detail,
+          answerMissing: code == 'remote_text_only' ||
+              code == 'remote_provider_unavailable'
+        );
+        if (draft._failed.length > 20)
+          draft._failed.remove(draft._failed.keys.first);
       }
-      draft._notice = canRestore ? null : draft.queued && code == 'invalid_followup'
-          ? MobileCopy.queueUnsupported.zh.replaceAll('{0}', errorCode)
-          : draft.queued
-              ? MobileCopy.queueUnconfirmed.zh.replaceAll('{0}', errorCode)
-          : '${notice == null ? MobileCopy.deliveryNotConfirmed.zh : '$notice。'}'
-            '${MobileCopy.checkOriginalOrStatus.zh.replaceAll('{0}', errorCode)}';
+      draft._notice = canRestore
+          ? null
+          : draft.queued && code == 'invalid_followup'
+              ? MobileCopy.queueUnsupported.zh.replaceAll('{0}', errorCode)
+              : draft.queued
+                  ? MobileCopy.queueUnconfirmed.zh.replaceAll('{0}', errorCode)
+                  : '${notice == null ? MobileCopy.deliveryNotConfirmed.zh : '$notice。'}'
+                      '${MobileCopy.checkOriginalOrStatus.zh.replaceAll('{0}', errorCode)}';
       if (!canRestore) {
         unawaited(_saveFollowupDrafts().catchError((Object _) {}));
       }
@@ -502,7 +746,7 @@ extension MonitorFollowups on Monitor {
             }
           }));
         }
-        if (!draft.queued || !retry) unawaited(sync(immediate: true));
+        if (!draft.queued || !checkOnly) unawaited(sync(immediate: true));
       }
     }
   }
@@ -522,7 +766,7 @@ extension MonitorFollowups on Monitor {
     if (next != null && DateTime.now().isBefore(next)) return;
     if (canRetryFollowup(session)) {
       _deferQueueCheck(draft);
-      unawaited(submitFollowup(session, selectedOnly: true));
+      unawaited(_sendFollowup(session, checkOnly: true, selectedOnly: true));
     }
   }
 
@@ -546,8 +790,10 @@ extension MonitorFollowups on Monitor {
 
   void _applyFollowupSecurityError(MonitorApi api, Object error) {
     if (_disposed || api != _api) return;
-    if (error is ApiError && (error.code == 'access_revoked' ||
-        error.code == 'followup_not_authorized' || error.code == 'followup_state_changed')) {
+    if (error is ApiError &&
+        (error.code == 'access_revoked' ||
+            error.code == 'followup_not_authorized' ||
+            error.code == 'followup_state_changed')) {
       _followupMetadataRoute = null;
       _followupChanged();
       unawaited(sync(immediate: true));
@@ -581,12 +827,19 @@ extension MonitorFollowups on Monitor {
       if (raw != null) {
         final saved = jsonDecode(raw) as Json;
         for (final item in saved.entries) {
-          final scope = jsonDecode(item.key);
+          final Object? scope;
+          try {
+            scope = jsonDecode(item.key);
+          } on FormatException {
+            continue;
+          }
           final value = item.value;
           if (scope is! List ||
               scope.length != 4 ||
               scope[0] != hostId ||
               scope[1] != 'codex' ||
+              scope[2] is! String ||
+              scope[3] is! String ||
               value is! Json) continue;
           final id = value['requestId'], message = value['text'];
           final draft =
@@ -595,51 +848,75 @@ extension MonitorFollowups on Monitor {
           if (failures is Json) {
             for (final failure in failures.entries.take(20)) {
               final row = failure.value;
-              if (!_followupId.hasMatch(failure.key) || row is! Json) continue;
-              final text = row['text'], detail = row['detail'];
-              if (text is String && FollowupDraft.validText(text) && detail is String && detail.length <= 512) {
-                draft._failed[failure.key] = (text: text, detail: detail, answerMissing: row['answerMissing'] == true);
+              if (row is! Json) continue;
+              final request = _readFollowupRequest(failure.key, row);
+              final detail = _savedFollowupString(row['detail']);
+              if (request != null && detail != null) {
+                draft._failed.putIfAbsent(
+                    failure.key,
+                    () => (
+                          request: request,
+                          detail: detail,
+                          answerMissing: row['answerMissing'] == true,
+                        ));
               }
             }
           }
           final accepted = value['accepted'];
           if (accepted is Json) {
-            draft._accepted.addEntries(accepted.entries
-                .where((entry) =>
-                    _followupId.hasMatch(entry.key) &&
-                    entry.value is String &&
-                    FollowupDraft.validText(entry.value as String))
-                .map((entry) => MapEntry(entry.key, entry.value as String)));
+            for (final entry in accepted.entries.take(20)) {
+              final row = entry.value is Json
+                  ? entry.value as Json
+                  : <String, dynamic>{'text': entry.value};
+              final request = _readFollowupRequest(entry.key, row);
+              if (request == null) continue;
+              draft._accepted.putIfAbsent(
+                  entry.key,
+                  () => (
+                        request: request,
+                        turnId: _savedFollowupString(row['turnId']),
+                        echoTurnId: _savedFollowupString(row['echoTurnId']),
+                      ));
+            }
           }
-          if (message is! String || !FollowupDraft.validText(message)) continue;
-          final submission = value['queuedSubmissionId'];
-          if (draft._pending != null) continue;
+          if (message is! String ||
+              message.isEmpty ||
+              draft._pending != null ||
+              draft.hasDraft) continue;
           if (id == null) {
-            if (draft.hasDraft) continue;
             if (value['recoverable'] == true) {
-              draft._recoverableText = message;
-              final id = value['recoverableId'];
-              if (id is String && _followupId.hasMatch(id)) {
-                draft._recoverableId = id;
-              }
+              final recoveryId = value['recoverableId'];
+              draft._recoverable = _readFollowupRequest(
+                recoveryId is String && _followupId.hasMatch(recoveryId)
+                    ? recoveryId
+                    : _newFollowupId(),
+                value,
+              );
             } else {
               draft._text = message;
+              final restored = value['restoredId'];
+              if (restored is String && _followupId.hasMatch(restored)) {
+                draft._restoredId = restored;
+              }
             }
             continue;
           }
-          if (id is! String || !_followupId.hasMatch(id)) continue;
-          draft._pending = (
-            id: id,
-            text: message,
-            queuedSubmissionId:
-                submission is String && submission.isNotEmpty ? submission : null,
-          );
-          draft._text = '';
-          final notice = value['pendingNotice'];
-          if (notice is String && notice.length <= 512) draft._notice = notice;
+          if (id is! String) continue;
+          final request = _readFollowupRequest(id, value);
+          if (request == null ||
+              draft._accepted.containsKey(id) ||
+              draft._failed.containsKey(id)) continue;
+          draft._pending = request;
+          draft._notice = _savedFollowupString(value['pendingNotice']);
         }
       }
       _followupDraftsLoaded = true;
+      for (final session in sessions) {
+        final history = _histories[session.key];
+        if (history != null && history._activityCurrent) {
+          _reconcileFollowupHistory(session, history);
+        }
+      }
     } catch (_) {
       if (!current()) return;
       _followupStorageFailed = true;
@@ -657,23 +934,33 @@ extension MonitorFollowups on Monitor {
         if (draft._failed.isNotEmpty)
           'failed': {
             for (final failure in draft._failed.entries)
-              failure.key: {'text': failure.value.text, 'detail': failure.value.detail,
-                'answerMissing': failure.value.answerMissing},
+              failure.key: {
+                ..._writeFollowupRequest(failure.value.request),
+                'detail': failure.value.detail,
+                'answerMissing': failure.value.answerMissing
+              },
           },
         if (draft._accepted.isNotEmpty)
-          'accepted': Map<String, String>.of(draft._accepted),
+          'accepted': {
+            for (final entry in draft._accepted.entries)
+              entry.key: {
+                ..._writeFollowupRequest(entry.value.request),
+                if (entry.value.turnId case final turn?) 'turnId': turn,
+                if (entry.value.echoTurnId case final echo?) 'echoTurnId': echo,
+              },
+          },
         if (request != null) ...{
           'requestId': request.id,
-          'text': request.text,
+          ..._writeFollowupRequest(request),
           if (draft._notice != null) 'pendingNotice': draft._notice,
-          if (request.queuedSubmissionId case final submission?)
-            'queuedSubmissionId': submission,
-        } else if (draft._recoverableText case final text?) ...{
-          'text': text,
+        } else if (draft._recoverable case final recoverable?) ...{
+          ..._writeFollowupRequest(recoverable),
           'recoverable': true,
-          if (draft._recoverableId case final id?) 'recoverableId': id,
-        } else if (FollowupDraft.validText(draft.text))
+          'recoverableId': recoverable.id,
+        } else if (draft.text.isNotEmpty) ...{
           'text': draft.text,
+          if (draft._restoredId case final restored?) 'restoredId': restored,
+        },
       };
       if (saved.isNotEmpty) entries[entry.key] = saved;
     }
@@ -690,19 +977,54 @@ extension MonitorFollowups on Monitor {
   }
 }
 
+String? _savedFollowupString(Object? value) =>
+    value is String && value.isNotEmpty && value.length <= 512 ? value : null;
+
+_FollowupRequest? _readFollowupRequest(String id, Json value) {
+  final text = value['text'];
+  if (!_followupId.hasMatch(id) ||
+      text is! String ||
+      !FollowupDraft.validText(text)) return null;
+  return (
+    id: id,
+    text: text,
+    queuedSubmissionId: _savedFollowupString(value['queuedSubmissionId']),
+    createdAt:
+        DateTime.tryParse(_savedFollowupString(value['createdAt']) ?? ''),
+    clientUserMessageId: _savedFollowupString(value['clientUserMessageId']),
+    previousTurnId: _savedFollowupString(value['previousTurnId']),
+  );
+}
+
+Json _writeFollowupRequest(_FollowupRequest request) => {
+      'text': request.text,
+      if (request.queuedSubmissionId case final id?) 'queuedSubmissionId': id,
+      if (request.createdAt case final time?)
+        'createdAt': time.toUtc().toIso8601String(),
+      if (request.clientUserMessageId case final id?) 'clientUserMessageId': id,
+      if (request.previousTurnId case final id?) 'previousTurnId': id,
+    };
+
 // Older installations store these app-authored messages alongside the draft.
 String _displayFollowupNotice(String stored) {
   final suffix = RegExp(r'（([a-z0-9_]{1,64})）$').firstMatch(stored);
   final text = suffix == null ? stored : stored.substring(0, suffix.start);
-  final code = suffix == null ? '' : MobileCopy.activeLocale.languageCode == 'en'
-      ? ' (${suffix[1]})' : suffix[0]!;
-  for (final message in const [MobileCopy.queueUnsupported, MobileCopy.queueUnconfirmed]) {
+  final code = suffix == null
+      ? ''
+      : MobileCopy.activeLocale.languageCode == 'en'
+          ? ' (${suffix[1]})'
+          : suffix[0]!;
+  for (final message in const [
+    MobileCopy.queueUnsupported,
+    MobileCopy.queueUnconfirmed
+  ]) {
     if (text == message.zh.replaceAll('{0}', '')) return message.format([code]);
   }
   final instruction = MobileCopy.checkOriginalOrStatus;
   final ending = instruction.zh.replaceAll('{0}', '');
   final combined = text.endsWith(ending);
-  final reason = combined ? text.substring(0, text.length - ending.length) : text;
+  final reason =
+      combined ? text.substring(0, text.length - ending.length) : text;
   for (final message in const [
     MobileCopy.draftSaveFailed,
     MobileCopy.queueStateSaveFailed,
@@ -742,29 +1064,41 @@ String _displayFollowupNotice(String stored) {
 String? _followupRejection(Object error) => switch (error) {
       ApiError(code: 'thread_busy') => MobileCopy.threadBusy.zh,
       ApiError(code: 'thread_desktop_owned') => MobileCopy.queueDesktopOwned.zh,
-      ApiError(code: 'interaction_desktop_owned') => MobileCopy.interactionDesktopOwned.zh,
-      ApiError(code: 'interaction_not_authorized') => MobileCopy.interactionNotAuthorized.zh,
-      ApiError(code: 'desktop_resume_required') => MobileCopy.resumeOnDesktop.zh,
-      ApiError(code: 'remote_session_unavailable' || 'remote_protocol_unavailable') =>
+      ApiError(code: 'interaction_desktop_owned') =>
+        MobileCopy.interactionDesktopOwned.zh,
+      ApiError(code: 'interaction_not_authorized') =>
+        MobileCopy.interactionNotAuthorized.zh,
+      ApiError(code: 'desktop_resume_required') =>
+        MobileCopy.resumeOnDesktop.zh,
+      ApiError(
+        code: 'remote_session_unavailable' || 'remote_protocol_unavailable'
+      ) =>
         MobileCopy.remoteSessionUnavailable.zh,
       ApiError(code: 'remote_provider_unavailable') =>
         MobileCopy.remoteProviderUnavailable.zh,
-      ApiError(code: 'remote_text_only') =>
-        MobileCopy.remoteTextOnly.zh,
-      ApiError(code: 'thread_state_unknown') => MobileCopy.sessionStateUnknown.zh,
-      ApiError(code: 'interaction_required') => MobileCopy.handleDesktopConfirmation.zh,
-      ApiError(code: 'cwd_unavailable') => MobileCopy.workingDirectoryUnavailable.zh,
+      ApiError(code: 'remote_text_only') => MobileCopy.remoteTextOnly.zh,
+      ApiError(code: 'thread_state_unknown') =>
+        MobileCopy.sessionStateUnknown.zh,
+      ApiError(code: 'interaction_required') =>
+        MobileCopy.handleDesktopConfirmation.zh,
+      ApiError(code: 'cwd_unavailable') =>
+        MobileCopy.workingDirectoryUnavailable.zh,
       ApiError(code: 'access_revoked') => MobileCopy.accessRevoked.zh,
-      ApiError(code: 'followup_not_authorized') => MobileCopy.followupNotAuthorized.zh,
+      ApiError(code: 'followup_not_authorized') =>
+        MobileCopy.followupNotAuthorized.zh,
       ApiError(
         code: 'codex_unavailable' || 'source_unavailable' || 'indexing'
       ) =>
         MobileCopy.followupUnavailable.zh,
-      ApiError(code: 'followup_state_changed') => MobileCopy.followupStateChanged.zh,
+      ApiError(code: 'followup_state_changed') =>
+        MobileCopy.followupStateChanged.zh,
       ApiError(code: 'request_conflict') => MobileCopy.followupConflict.zh,
       ApiError(code: 'invalid_followup') => MobileCopy.enterCharacters.zh,
-      ApiError(code: 'session_mismatch' || 'not_found') => MobileCopy.sessionNotShared.zh,
+      ApiError(code: 'session_mismatch' || 'not_found') =>
+        MobileCopy.sessionNotShared.zh,
       ApiError(code: 'iroh_read_only') => MobileCopy.followupRequiresLan.zh,
-      ApiError(status: 401) || PinnedIdentityMismatch() => MobileCopy.renewPairingOnDesktop.zh,
+      ApiError(status: 401) ||
+      PinnedIdentityMismatch() =>
+        MobileCopy.renewPairingOnDesktop.zh,
       _ => null,
     };

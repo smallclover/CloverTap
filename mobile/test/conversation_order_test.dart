@@ -1,4 +1,6 @@
 import 'chinese_test_app.dart';
+import 'dart:async';
+
 import 'package:agent_monitor/devices.dart';
 import 'package:agent_monitor/main.dart';
 import 'package:agent_monitor/monitor.dart';
@@ -7,7 +9,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'device_book_test.dart' show FakeApi, FakeHost, fixturePairingBody, a, invite;
+import 'device_book_test.dart'
+    show FakeApi, FakeHost, fixturePairingBody, a, invite;
 
 const _onlyReply = 'clover-local-a-123e4567-e89b-42d3-a456-426614174001';
 const _nativeReply = 'clover-remote-a-123e4567-e89b-42d3-a456-426614174002';
@@ -93,7 +96,96 @@ class _OrderApi extends FakeApi {
   }
 }
 
+class _DeferredHistoryApi extends FakeApi {
+  _DeferredHistoryApi(super.pairing, super.host, this.releaseHistory);
+
+  final Future<void> releaseHistory;
+
+  @override
+  Future<Json> fetch(
+    String path, {
+    Map<String, String>? query,
+    Json? body,
+    bool authorized = true,
+  }) async {
+    if (path.endsWith('/same-thread')) await releaseHistory;
+    return super.fetch(path, query: query, body: body, authorized: authorized);
+  }
+}
+
 void main() {
+  testWidgets(
+      'first history load is centered in the conversation area in both themes',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 780);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    FlutterSecureStorage.setMockInitialValues({});
+    final releaseHistory = Completer<void>();
+    final host = FakeHost('loading fixture');
+    final book = DeviceBook(
+      pairingBody: fixturePairingBody,
+      buildApi: (pair) =>
+          _DeferredHistoryApi(pair, host, releaseHistory.future),
+      cache: SessionCache(
+        directory: () async => throw StateError('Fixture has no disk cache'),
+      ),
+    )..foreground(false);
+    addTearDown(book.dispose);
+    await book.restore();
+    final monitor = await book.pair(invite(a, '192.168.240.17'));
+    await monitor.sync();
+
+    await tester.pumpWidget(ListenableBuilder(
+      listenable: book,
+      builder: (context, _) => ChineseTestApp(
+        home: MonitorHome(book: book),
+        theme: cloverThemeData(book.theme),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            textScaler: const TextScaler.linear(1.35),
+          ),
+          child: child!,
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('device-banner-$a')));
+    await tester.pumpAndSettle();
+    final enterTool = find.byKey(const ValueKey('wallet-open-tool'));
+    await tester.ensureVisible(enterTool);
+    await tester.tap(enterTool);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Saved conversation'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final loading = find.byKey(const ValueKey('session-first-read-loading'));
+    for (final theme in CloverTheme.values) {
+      await book.setTheme(theme);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('正在读取会话'), findsOneWidget);
+      expect(loading, findsOneWidget);
+      final content =
+          find.ancestor(of: loading, matching: find.byType(Expanded)).first;
+      final center = tester.getCenter(content);
+      expect((tester.getCenter(loading) - center).distance, lessThan(1));
+      final indicator = tester.widget<LinearProgressIndicator>(find.descendant(
+        of: loading,
+        matching: find.byType(LinearProgressIndicator),
+      ));
+      expect(indicator.color, cloverThemeData(theme).colorScheme.primary);
+      expect(tester.takeException(), isNull);
+    }
+
+    releaseHistory.complete();
+    await tester.pumpAndSettle();
+    expect(loading, findsNothing);
+    expect(find.text('Reply from loading fixture'), findsOneWidget);
+  });
+
   testWidgets('message order and individual progress groups stay in place',
       (tester) async {
     tester.view.devicePixelRatio = 1;
@@ -102,7 +194,8 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     FlutterSecureStorage.setMockInitialValues({});
     final host = _Host();
-    final book = DeviceBook(pairingBody: fixturePairingBody,
+    final book = DeviceBook(
+      pairingBody: fixturePairingBody,
       buildApi: (pair) => _OrderApi(pair, host),
       cache: SessionCache(
         directory: () async => throw StateError('Fixture has no disk cache'),
@@ -110,7 +203,7 @@ void main() {
     )..foreground(false);
     addTearDown(book.dispose);
     await book.restore();
-    final monitor = await book.pair(invite(a, '192.168.31.161'));
+    final monitor = await book.pair(invite(a, '192.168.240.17'));
     await monitor.sync();
     final session = monitor.sessions.single;
     monitor.select(session);

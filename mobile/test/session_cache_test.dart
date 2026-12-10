@@ -3,8 +3,10 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:agent_monitor/mobile_copy.dart';
 import 'package:agent_monitor/monitor.dart';
 import 'package:agent_monitor/session_cache.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const project = 'test-project', tool = 'codex';
@@ -214,8 +216,13 @@ void main() {
     addTearDown(monitor.dispose);
     await until(() => monitor.sessions.isNotEmpty);
     final selected = monitor.sessions.single;
+    final preview = await monitor.latestReadTurn(selected);
+    expect(preview?.messages.single.text, cachedRequest);
+    expect(api.details, isEmpty);
+    expect(monitor.history(selected).turns, isEmpty);
     monitor.select(selected);
     monitor.select(selected);
+    final polling = monitor.sync();
     expect(monitor.history(selected).loadingInitial, true);
     await until(() => api.details.isNotEmpty);
     final h = monitor.history(selected);
@@ -230,17 +237,135 @@ void main() {
     expect(api.details.single, (selected.path, 'epoch.7'));
     detail.complete(entry('new', 8));
     await until(() => h.turns.single.messages.single.text == 'new');
+    expect(
+        (await monitor.latestReadTurn(selected))?.messages.single.text, 'new');
     expect(h.fromCache, false);
+    expect(monitor.online, true);
+    expect(monitor.lastOnline, isNotNull);
+    expect(monitor.lastSync, isNull);
+    expect(monitor.activePolicy, isNull);
     expect(list.isCompleted, false);
     await cache.clear();
     list.complete(listing(['s']));
+    await polling;
     await until(() => !h.refreshing);
     expect(await cache.usageBytes(), 0);
     expect(monitor.sessions, isEmpty);
+    expect(await monitor.latestReadTurn(selected), isNull);
   });
 
-  test(
-      'a declined follow-up interaction survives caching with the real answer',
+  test('old Codex cache restores previews before reconnect and keeps identity',
+      () async {
+    const marker = '\uE200visualize\uE202';
+    const first = '$marker{"path":"/tmp/preview.html"}\uE201';
+    const second = '$marker{"path":"C:/Views/two.HTML","mode":"wide",'
+        '"title":"Tool cards"}\uE201';
+    const ordinary = 'visualize\n\n> $first\n$first\n\n'
+        '```text\n$first\n```\n\n`A code span\n$second\nends here`\n\n'
+        '    $first\n\nMention $first\n\n'
+        '$marker{"path":"relative.html"}\uE201';
+    const fallback = '请在电脑端查看此预览。';
+    const raw = '内容🍀\r\n\r\n$first  \r\n$second\r\n\r\n$fallback';
+    final snapshot = entry(first, 7)..['readerVersion'] = 2;
+    final turn = snapshot['turns'].single as Json;
+    turn['status'] = 'completed';
+    turn['messages'].addAll([
+      {
+        'id': 'example',
+        'role': 'assistant',
+        'phase': 'progress',
+        'text': ordinary
+      },
+      {
+        'id': 'final',
+        'role': 'assistant',
+        'phase': 'final',
+        'text': raw,
+        'content': [
+          {'type': 'text', 'text': raw},
+          {'type': 'image', 'id': 'still-here', 'available': true},
+          {'type': 'text', 'text': 'After image'},
+        ],
+      },
+    ]);
+    final stamp = cache.stamp(host);
+    await cache.saveList(host, stamp, [summary('s')]);
+    await cache.saveHistory(host, tool, project, 's', stamp, snapshot);
+    final api = _Api(), pending = Completer<Json>();
+    api.respond = (path, _) async => path == '/v2/sessions'
+        ? throw const SocketException('offline')
+        : pending.future;
+    final monitor = Monitor(cache: cache, buildApi: (_) => api)..attach(pair);
+    addTearDown(monitor.dispose);
+    await until(() => monitor.sessions.isNotEmpty);
+    final session = monitor.sessions.single;
+    final listPreview = (await monitor.latestReadTurn(session))!.finalReply!;
+    expect(api.details, isEmpty);
+    expect(listPreview.text,
+        '内容🍀\r\n\r\n$fallback  \r\n$fallback\r\n\r\n$fallback');
+    expect(listPreview.parts.first.text, listPreview.text);
+    expect(listPreview.parts[1].imageId, 'still-here');
+    expect(listPreview.parts[2].text, 'After image');
+    monitor.select(session);
+    final history = monitor.history(session);
+    await until(() => history.fromCache);
+    expect(history.cursor, 'epoch.7');
+    expect(history.turns.single.id, 'turn');
+    expect(history.turns.single.messages[0].text, first);
+    expect(history.turns.single.messages[1].text, ordinary);
+    expect(history.turns.single.finalReply?.id, 'final');
+    final savedAgain = history.snapshot();
+    final reply = savedAgain['turns'].single['messages'].last as Json;
+    expect(jsonEncode(reply), isNot(contains('/tmp/preview.html')));
+    expect(reply['desktopPreviewOffsets'], hasLength(2));
+    final previousLocale = MobileCopy.activeLocale;
+    addTearDown(() => MobileCopy.activeLocale = previousLocale);
+    final reread = History()
+      ..apply(savedAgain, historyPage: false, codex: true);
+    MobileCopy.activeLocale = const Locale('en');
+    const english = 'View this preview on your computer.';
+    expect(reread.turns.single.finalReply?.text,
+        '内容🍀\r\n\r\n$english  \r\n$english\r\n\r\n$fallback');
+    MobileCopy.activeLocale = const Locale('ja');
+    expect(reread.turns.single.finalReply?.parts.first.text,
+        contains('このプレビューはパソコンでご覧ください。'));
+    expect(Message.from({'id': 'm', 'role': 'assistant', 'text': first}).text,
+        first);
+    pending.completeError(const SocketException('offline'));
+  });
+
+  test('a late read from another session cannot confirm the selected device',
+      () async {
+    final first = Session.from(summary('first'), host: host);
+    final second =
+        Session.from({...summary('second'), 'status': 'running'}, host: host);
+    final old = Completer<Json>();
+    int secondReads = 0;
+    final api = _Api()
+      ..respond = (path, _) async {
+        if (path == first.path) return old.future;
+        if (secondReads++ == 0) throw TimeoutException('reader timed out');
+        return entry('current', 2);
+      };
+    final monitor = Monitor(cache: cache, buildApi: (_) => api)..attach(pair);
+    addTearDown(monitor.dispose);
+    monitor.select(first);
+    await until(() => api.details.isNotEmpty);
+    monitor.select(second);
+    final history = monitor.history(second);
+    await until(() => history.refreshFailed);
+    expect(monitor.connection, Connection.offline);
+    old.complete(entry('previous', 1));
+    await until(() => !monitor.history(first).refreshing);
+    expect(monitor.online, false);
+    await monitor.refreshSession(second, retry: true);
+    expect(monitor.online, true);
+    expect(monitor.sessionStatus(second), TaskStatus.lastRunning);
+    expect(history.refreshFailed, false);
+    expect(history.turns.single.messages.single.text, 'current');
+  });
+
+  test('a declined follow-up interaction survives caching with the real answer',
       () async {
     final data = entry('cached follow-up', 1);
     final turn = (data['turns'] as List).single as Json;
@@ -254,11 +379,17 @@ void main() {
     });
     final history = History()..apply(data, historyPage: false);
     await cache.saveHistory(
-      host, tool, project, 'follow-up', cache.stamp(host), history.snapshot(),
+      host,
+      tool,
+      project,
+      'follow-up',
+      cache.stamp(host),
+      history.snapshot(),
     );
     final stored = await cache.history(host, tool, project, 'follow-up');
     final cached = History()..apply(stored!, historyPage: false);
-    expect(cached.turns.single.followupIssue, FollowupIssue.interactionRequired);
+    expect(
+        cached.turns.single.followupIssue, FollowupIssue.interactionRequired);
     expect(cached.turns.single.status, TaskStatus.completed);
     expect(cached.turns.single.messages.last.text, 'The real answer');
   });
@@ -291,16 +422,25 @@ void main() {
     expect(monitor.sessions, isEmpty);
   });
 
-  test('project withdrawal is local to one tool, including cached and stale list entries', () async {
+  test(
+      'project withdrawal is local to one tool, including cached and stale list entries',
+      () async {
     const otherTool = 'deepseek-harness';
-    final other = {...summary('s'), 'source': otherTool,
-      'tool': {'id': otherTool, 'name': 'DeepSeek Harness'}};
+    final other = {
+      ...summary('s'),
+      'source': otherTool,
+      'tool': {'id': otherTool, 'name': 'DeepSeek Harness'}
+    };
     final revoked = summary('s');
     final list = listing(['s']);
     final metadata = list['device'] as Json;
     metadata['tools'] = [
       {'id': tool, 'name': 'Codex', 'projectIds': <String>[]},
-      {'id': otherTool, 'name': 'DeepSeek Harness', 'projectIds': [project]},
+      {
+        'id': otherTool,
+        'name': 'DeepSeek Harness',
+        'projectIds': [project]
+      },
     ];
     list['sessions'] = [revoked, other];
     final ticket = cache.stamp(host);
@@ -308,42 +448,74 @@ void main() {
         'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jJZkAAAAASUVORK5CYII=');
     await cache.saveList(host, ticket, [revoked, other]);
     for (final source in [tool, otherTool]) {
-      await cache.saveHistory(host, source, project, 's', ticket, entry(source, 1));
+      await cache.saveHistory(
+          host, source, project, 's', ticket, entry(source, 1));
       await cache.saveThumbnail(
           host, source, project, 's', 'photo', 'epoch.1', ticket, png);
     }
     final api = _Api()..respond = (p, q) async => list;
     final monitor = Monitor(cache: cache, buildApi: (_) => api)..attach(pair);
     addTearDown(monitor.dispose);
-    final revokedDetail = monitor.history(Session.from(revoked, host: host))..apply(entry(tool, 1), historyPage: false);
+    final revokedDetail = monitor.history(Session.from(revoked, host: host))
+      ..apply(entry(tool, 1), historyPage: false);
     await monitor.sync();
     expect(monitor.sessions.single.tool.id, otherTool);
+    expect(await monitor.latestReadTurn(Session.from(revoked, host: host)),
+        isNull);
+    expect(await monitor.latestReadTurn(monitor.sessions.single), isNotNull);
     expect(revokedDetail.turns, isEmpty);
     expect(await cache.history(host, tool, project, 's'), isNull);
     expect(await cache.history(host, otherTool, project, 's'), isNotNull);
-    expect(await cache.thumbnail(host, tool, project, 's', 'photo', 'epoch.1'), isNull);
-    expect(await cache.thumbnail(host, otherTool, project, 's', 'photo', 'epoch.1'), png);
+    expect(await cache.thumbnail(host, tool, project, 's', 'photo', 'epoch.1'),
+        isNull);
+    expect(
+        await cache.thumbnail(
+            host, otherTool, project, 's', 'photo', 'epoch.1'),
+        png);
     expect((await cache.list(host)).map((r) => r['tool']['id']), [otherTool]);
     final stored = DeviceInfo.from(monitor.device!.toJson());
-    final restored = Monitor(cache: cache, buildApi: (_) => _Api())..attach(pair, info: stored);
+    final restored = Monitor(cache: cache, buildApi: (_) => _Api())
+      ..attach(pair, info: stored);
     addTearDown(restored.dispose);
     expect(restored.shares(tool, project), isFalse);
     expect(restored.shares(otherTool, project), isTrue);
   });
 
   test('source identity and declared capabilities survive offline storage', () {
-    final json = {...summary('s'), 'source': 'deepseek-harness'}..remove('tool');
+    final json = {...summary('s'), 'source': 'deepseek-harness'}
+      ..remove('tool');
     expect(Session.from(json).path, '/v2/sessions/deepseek-harness/$project/s');
-    final limited = AgentTool.from({'id':'deepseek-harness', 'name':'DeepSeek Harness',
-      'capabilities': {'history':true,'images':false,'activity':false,'completion':false}});
+    final limited = AgentTool.from({
+      'id': 'deepseek-harness',
+      'name': 'DeepSeek Harness',
+      'capabilities': {
+        'history': true,
+        'images': false,
+        'activity': false,
+        'completion': false
+      }
+    });
     final saved = AgentTool.from(limited.toJson());
     expect(saved.supportsHistory, true);
-    expect(saved.supportsImages || saved.supportsActivity || saved.supportsCompletion, false);
+    expect(
+        saved.supportsImages ||
+            saved.supportsActivity ||
+            saved.supportsCompletion,
+        false);
     expect(AgentTool.forSource('codex-local').supportsCompletion, true);
-    final future = AgentTool.from({'id': 'antigravity', 'name': 'Future tool',
-      'capabilities': {'history':true,'images':false,'activity':true,'completion':false}});
+    final future = AgentTool.from({
+      'id': 'antigravity',
+      'name': 'Future tool',
+      'capabilities': {
+        'history': true,
+        'images': false,
+        'activity': true,
+        'completion': false
+      }
+    });
     expect(future.supportsActivity, true);
     expect(future.supportsCompletion, false);
-    expect(Session.from({...json, 'source': 'antigravity'}).tool.id, 'antigravity');
+    expect(Session.from({...json, 'source': 'antigravity'}).tool.id,
+        'antigravity');
   });
 }

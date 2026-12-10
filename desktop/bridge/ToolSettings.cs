@@ -35,16 +35,18 @@ namespace CloverTap {
                 if (row == null || !row.ContainsKey("id") || !row.ContainsKey("enabled") || !(row["enabled"] is bool))
                     throw new InvalidDataException("工具配置无效。");
                 string id = row["id"] as string;
-                bool directory=id=="codex" || id=="deepseek-harness";
+                bool directory=id=="codex" || id=="deepseek-harness" || id=="qoder" ||
+                    id=="workbuddy" || id=="antigravity";
                 if ((!directory && id!="opencode") || entries.Any(x => (string)x["id"] == id) ||
                     row.Keys.Any(k => k!="id" && k!="enabled" && k!="projectIds" && !(directory && k=="home") &&
-                        !(id=="deepseek-harness" && k=="projectMode") && !(id=="opencode" && k=="url")))
+                        k!="projectMode" && !(id=="opencode" && k=="url")))
                     throw new InvalidDataException("工具配置无效。");
                 var entry = new Dictionary<string,object> { {"id", id}, {"enabled", row["enabled"]} };
                 if(row.ContainsKey("projectMode")) {
-                    if(!object.Equals(row["projectMode"],"workspaces") || !row.ContainsKey("projectIds"))
+                    string mode=row["projectMode"] as string;
+                    if(mode!="discovered" && (mode!="workspaces" || id!="deepseek-harness"))
                         throw new InvalidDataException("工具的工作区授权无效。");
-                    entry["projectMode"]="workspaces";
+                    entry["projectMode"]=mode;
                 }
                 if (id == "opencode" && (row.ContainsKey("url") || (bool)row["enabled"]))
                     entry["url"] = Origin(row.ContainsKey("url") ? row["url"] as string : null);

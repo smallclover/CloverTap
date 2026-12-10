@@ -1,20 +1,30 @@
 import '../mobile_copy.dart';
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
-import 'package:flutter/gestures.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../model_families.dart';
+import '../design/clover_design.dart';
 export '../model_families.dart' show cloverToolModelFamily;
 
 part 'artwork.dart';
 part 'catalog.dart';
+part 'character_art.dart';
+part 'character_art_data.dart';
+part 'character_blink_data.dart';
 part 'gallery.dart';
+part 'gallery_hero.dart';
+part 'gallery_rail.dart';
+part 'gallery_framing.dart';
 part 'work_viewer.dart';
 part 'tool_artwork.dart';
+part 'tool_portrait_motion.dart';
 
 /// A model portrait for the 萌 theme. Pass the reported model ID as [family]
 /// when the server has no recognized family.

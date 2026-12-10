@@ -70,6 +70,167 @@ test('indexes distinct native client IDs without merging repeated text within on
   ]);
 });
 
+test('projects complete async question replies through native and legacy history without losing receipts or mirrors', async (t) => {
+  const home = await mkdtemp(path.join(tmpdir(), 'monitor-question-replies-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const dir = path.join(home, 'sessions');
+  const log = path.join(dir, 'rollout-question-replies.jsonl');
+  await mkdir(dir);
+  const reply = (call: string, index: number, question: string, answer: string) => ({
+    questionItemId: JSON.stringify(['request_user_input_async', call, index]), question, answer,
+  });
+  const open = '<send_user_message_question_reply>';
+  const close = '</send_user_message_question_reply>';
+  const envelope = (rows: object[]) => `${open}\n${JSON.stringify(rows)}\n${close}\n`;
+  const answer = '更新文档和展示页，将 0.4.56 标为开发预览';
+  const first = reply('call_6ba8ed138a6445839aa025d62a52b3d0', 0, '如何发布？', answer);
+  const raw = envelope([first]);
+  const other = envelope([reply('call_second', 0, '再次确认？', answer)]);
+  const clientId = followupClientMessageId('c'.repeat(64));
+  const textPart = (text: string) => ({ type: 'text', text });
+  const user = (turn: string, id: string, content: object[], client_id?: string) =>
+    event('item_completed', turn, { item: { type: 'UserMessage', id, content, client_id } });
+  const freeText = '  自定义答案\n\n```json\n{"status":"preview"}\n```\n';
+  const multi = envelope([
+    reply('call_multi', 1, '版本？', freeText), reply('call_multi', 0, '渠道？', '文档与展示页'),
+  ]).replaceAll('\n', '\r\n');
+  const unchanged = [
+    '这是一条普通消息', answer, `引用回执：\n${raw}`, `\`\`\`xml\n${raw}\`\`\``, `${raw}末尾备注`,
+    `${open}\n[{\n${close}`, envelope([]), envelope([{ ...first, answer: 7 }]), envelope([{ ...first, answer: '' }]),
+    envelope([{ ...first, questionItemId: 'bad id' }]), envelope([{ ...first, unknown: true }]),
+    envelope([first, { ...first, answer: '重复题号' }]), envelope([first, { ...first, questionItemId: other }]),
+    envelope([{ ...first, questionItemId: JSON.stringify(['other_tool', 'call_example', 0]) }]),
+    envelope([first, reply('call_other', 1, '渠道？', '两处')]),
+  ];
+  await writeFile(log, record('session_meta', { id: 'question-replies', cwd: home, source: 'vscode' }) +
+    event('task_started', 'native') + event('item_completed', 'native', { item: {
+      type: 'AgentMessage', id: 'call_6ba8ed138a6445839aa025d62a52b3d0', phase: 'commentary', delivery: 'async',
+      content: [{ type: 'Text', text: first.question }], questions: [{ question: first.question }],
+    } }) + record('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: raw }] }) +
+    event('user_message', 'native', { message: raw, client_id: clientId }) +
+    user('native', 'reply-native', [textPart(raw)], clientId) +
+    event('user_message', 'native', { message: other }) + user('native', 'reply-other', [textPart(other)]) +
+    event('user_message', 'legacy', { message: raw }) +
+    user('multi', 'reply-multi', [textPart(multi), { type: 'local_image', path: path.join(home, 'example.png') }, textPart('附件说明')]) +
+    unchanged.map((body, index) => user('plain', `unchanged-${index}`, [textPart(body)])).join(''));
+
+  const sessions = new LocalSessions(home, [home]);
+  await sessions.refresh();
+  const [native, legacy, multiple, plain] = sessions.detail('question-replies')!.turns;
+  assert.deepEqual(native.messages.map(m => [m.id, m.role, m.text, m.clientUserMessageId]), [
+    ['call_6ba8ed138a6445839aa025d62a52b3d0', 'assistant', first.question, undefined],
+    ['reply-native', 'user', answer, clientId], ['reply-other', 'user', answer, undefined],
+  ]);
+  assert.deepEqual(native.messages[1].content, [textPart(answer)]);
+  assert.deepEqual(legacy.messages.map(m => m.text), [answer]);
+  assert.deepEqual(legacy.messages[0].content, [textPart(answer)]);
+  const pairs = `版本？\n${freeText}\n\n渠道？\n文档与展示页`;
+  assert.equal(multiple.messages[0].text, `${pairs}\n\n附件说明`);
+  assert.deepEqual(multiple.messages[0].content?.map(part => part.type === 'text' ? part.text : part.type),
+    [pairs, 'image', '附件说明']);
+  assert.deepEqual(plain.messages.map(m => m.text), unchanged);
+  const session = sessions.session(sessions.projects[0].id, 'question-replies')!;
+  assert.equal(session.followupTurn(clientId, createHash('sha256').update(raw).digest('hex')), 'native');
+});
+
+test('projects desktop assistant cards through Codex history while matching mirrors by their original text', async (t) => {
+  const home = await mkdtemp(path.join(tmpdir(), 'monitor-assistant-cards-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const dir = path.join(home, 'sessions');
+  const log = path.join(dir, 'rollout-assistant-cards.jsonl');
+  const created = '::created-thread{threadId="01a25b3e-0f12-7051-8d1a-218f91bfbd07"}';
+  const client = '::created-thread{clientThreadId="client-thread-1"}';
+  const title = '已检查 "发布页"';
+  const browser = `::browser-complete{title=${JSON.stringify(title)}}`;
+  const first = '## 发布说明\r\n\r\n[正式 APK](https://example.com/app.apk)  ';
+  const last = '- 已同步\r\n- 已验证';
+  const raw = `${first}\r\n\r\n${created}\r\n${client}\r\n${last}\r\n\r\n${created}`;
+  const legacy = (turn: string, body: string, phase = 'final_answer') =>
+    event('agent_message', turn, { message: body, phase });
+  const protectedExamples = [
+    `提到 ${created} 作为示例`, `${created} 后面的正文`, `\`${browser}\``,
+    `> ${created}\n${browser}`, `    ${created}\n\t${browser}`, `  ${created}`,
+    `   \`\`\`text\n${created}\n\`\`\``, `~~~~\n${browser}\n~~~\n${created}\n~~~~`,
+    `跨行 \`\`示例\n${created}\n内嵌 \` 字符\n结束\`\``,
+    `::unknown{title="示例"}`, `::created-thread{threadId=""}`, `${client.slice(0, -1)}`,
+    '::created-thread{threadId="id" other="value"}', '::browser-complete{title="\\q"}',
+    '::browser-complete{title="line\\nbreak"}', '::browser-complete{headline="示例"}',
+  ].join('\n\n');
+  await mkdir(dir);
+  await writeFile(log, record('session_meta', { id: 'assistant-cards', cwd: home }) +
+    event('task_started', 'native') + legacy('native', raw) + message('native', 'native-final', raw) +
+    record('response_item', { type: 'message', role: 'assistant', phase: 'final_answer',
+      content: [{ type: 'output_text', text: raw }] }) + legacy('native', raw) +
+    message('native', 'native-browser', browser, 'commentary') + legacy('native', browser, 'commentary') +
+    event('item_completed', 'native', { item: { id: 'user-example', type: 'UserMessage',
+      content: [{ type: 'text', text: `${created}\n${browser}` }] } }) +
+    message('examples', 'examples-final', protectedExamples) +
+    message('examples', 'open-fence', `\`\`\`\n${created}`) +
+    legacy('legacy-only', `${created}\n${client}`) +
+    legacy('legacy-only', browser, 'commentary') +
+    legacy('legacy-only', `进度\n${browser}\n已结束`, 'commentary') +
+    message('distinct', 'create-a', created) + legacy('distinct', client) +
+    message('unmatched-tick', 'unmatched', `一个未配对的 \`\n${created}`));
+
+  const sessions = new LocalSessions(home, [home]);
+  await sessions.refresh();
+  const [native, examples, legacyOnly, distinct, unmatchedTick] = sessions.detail('assistant-cards')!.turns;
+  assert.deepEqual(native.messages.map(({ id, role, phase, text }) => [id, role, phase, text]), [
+    ['native-final', 'assistant', 'final', `${first}\r\n\r\n${last}\r\n\r\n`],
+    ['native-browser', 'assistant', 'progress', title],
+    ['user-example', 'user', 'request', `${created}\n${browser}`],
+  ]);
+  assert.deepEqual(examples.messages.map(m => m.text), [protectedExamples, `\`\`\`\n${created}`]);
+  assert.deepEqual(legacyOnly.messages.map(({ phase, text }) => [phase, text]), [
+    ['final', '已创建新聊天。'], ['progress', title], ['progress', `进度\n${title}\n已结束`],
+  ]);
+  assert.deepEqual(distinct.messages.map(m => m.text), ['已创建新聊天。', '已创建新聊天。']);
+  assert.equal(unmatchedTick.messages[0].text, '一个未配对的 `\n');
+});
+
+test('projects standalone visualization references in Codex history and notification lookups', async (t) => {
+  const home = await mkdtemp(path.join(tmpdir(), 'monitor-desktop-previews-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const dir = path.join(home, 'sessions');
+  const log = path.join(dir, 'rollout-desktop-previews.jsonl');
+  const reference = (payload: object) => `\uE200visualize\uE202${JSON.stringify(payload)}\uE201`;
+  const first = reference({ path: 'C:\\Preview Folder\\example.html' });
+  const second = reference({ title: 'Diagram "A"', mode: 'wide', path: '/tmp/other.HTML' });
+  const hint = '请在电脑端查看此预览。';
+  const legacy = (turn: string, body: string) => event('agent_message', turn, { message: body, phase: 'final_answer' });
+  const body = `内容🍀\r\n\r\n${first}  \r\n${second}\r\n\r\n${hint}`;
+  const display = `内容🍀\r\n\r\n${hint}  \r\n${hint}\r\n\r\n${hint}`;
+  const ordinary = [
+    `解释 ${first}`, `\`${first}\``, `> ${first}\n${first}`, `    ${first}\n\t${first}`,
+    `~~~md\n${first}\n~~~`, `说明 \`\`内容\n${second}\n结尾\`\``, 'visualize',
+    reference({ path: 'relative.html' }), reference({ path: '/tmp/example.png' }),
+    reference({ path: '/tmp/example.html', mode: 123 }), reference({ path: '/tmp/example.html', extra: true }),
+    first.slice(0, -1),
+  ].join('\n\n');
+  await mkdir(dir);
+  await writeFile(log, record('session_meta', { id: 'previews', cwd: home }) +
+    event('task_started', 'one') + event('user_message', 'one', { message: first }) +
+    legacy('one', body) + message('one', 'native', body) +
+    record('response_item', { type: 'message', role: 'assistant', phase: 'final_answer',
+      content: [{ type: 'output_text', text: body }] }) + event('task_complete', 'one') +
+    event('task_started', 'only') + legacy('only', first) + legacy('only', second) + event('task_complete', 'only') +
+    event('task_started', 'ordinary') + message('ordinary', 'ordinary', ordinary));
+
+  const sessions = new LocalSessions(home, [home]);
+  await sessions.refresh();
+  const [one, only, examples] = sessions.detail('previews')!.turns;
+  assert.equal(one.messages[0].text, first);
+  assert.deepEqual(one.messages[1], {
+    id: 'native', role: 'assistant', phase: 'final', text: display,
+    desktopPreviewOffsets: [display.indexOf(hint), display.indexOf(hint) + hint.length + 4],
+  });
+  assert.deepEqual(only.messages.map(m => [m.text, m.desktopPreviewOffsets]), [[hint, [0]], [hint, [0]]]);
+  assert.equal(examples.messages[0].text, ordinary);
+  const session = sessions.session(sessions.projects[0].id, 'previews')!;
+  assert.deepEqual(session.detail(undefined, undefined, 'one')!.turns.at(-1)?.messages, one.messages);
+  assert.deepEqual(session.detail(undefined, undefined, 'only')!.turns.at(-1)?.messages, only.messages);
+});
+
 test('reloads a desktop-held exchange once, restores its receipt and hides archived sample sources', async (t) => {
   const home = await mkdtemp(path.join(tmpdir(), 'clover-held-history-'));
   const dir = path.join(home, 'sessions');

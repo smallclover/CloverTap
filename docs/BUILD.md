@@ -1,6 +1,6 @@
 # 从源码构建
 
-以下步骤构建当前检出的公开软件源码 **0.4.30（41）**，适用于 Windows 管理端、Node 服务和 Android 源码构建。GitHub Releases 另提供从较新 Android 构建生成的 **0.4.56（67）** APK。[当前公开下载](https://github.com/smallclover/CloverTap/releases/latest)
+本分支包含 **Android 0.4.60（71）**、**Windows 管理端 0.4.40（51）** 和配套 Node 服务源码。GitHub Releases 当前提供 **Android 0.4.56（67）** APK。[当前公开下载](https://github.com/smallclover/CloverTap/releases/latest)
 
 以下 PowerShell 命令均从仓库根目录运行，代码块中的 `Push-Location` 会临时切换目录。建议使用只包含 ASCII 字符的检出路径。首次依赖解析需要访问 npm、pub.dev、crates.io、Gradle 和 Android Maven 仓库，后续可利用各自的本机缓存。
 
@@ -48,24 +48,36 @@ Copy-Item transport/iroh/target/release/clover-iroh.exe dist/
 sdkmanager --licenses
 sdkmanager 'platform-tools' 'platforms;android-34' 'platforms;android-35' 'platforms;android-36' 'ndk;27.0.12077973' 'cmake;3.22.1'
 flutter doctor -v
-rustup target add aarch64-linux-android x86_64-linux-android
+rustup target add aarch64-linux-android
 $ndk = Join-Path $env:ANDROID_HOME 'ndk/27.0.12077973'
 .\transport\iroh\build-android.ps1 -Ndk $ndk -Abi arm64-v8a
-.\transport\iroh\build-android.ps1 -Ndk $ndk -Abi x86_64
 ```
 
-脚本以 API 24 为 JNI 目标，分别把两份库放入 `mobile/android/app/src/main/jniLibs/` 对应 ABI 目录。然后构建或测试安卓：
+脚本以 API 24 为 JNI 目标，把 JNI 库放入 `mobile/android/app/src/main/jniLibs/arm64-v8a/`。从仓库根目录运行以下命令验证源码并构建 ARM64 release APK：
 
 ```powershell
 Push-Location mobile
 flutter pub get --enforce-lockfile
-flutter analyze
-flutter test
-flutter build apk --debug --target-platform=android-arm64,android-x64
+flutter analyze --no-pub
+flutter test --no-pub
+flutter build apk --release --target-platform=android-arm64
 Pop-Location
 ```
 
-Flutter 测试中的 TLS 夹具需要 OpenSSL 3，可通过 `CLOVERTAP_OPENSSL` 指定。调试 APK 位于 `mobile/build/app/outputs/flutter-apk/app-debug.apk`，可用 `adb install` 安装到授权测试设备。公开源码的 release 构建留有签名配置入口。自行分发时，在本地的 `mobile/android/app/build.gradle.kts` 设置自己的 release 签名，再使用 `flutter build apk --release --target-platform=android-arm64,android-x64`。覆盖升级要求签名与已安装的版本一致。
+Flutter 测试中的 TLS 夹具需要 OpenSSL 3，可通过 `CLOVERTAP_OPENSSL` 指定。release APK 输出到 `mobile/build/app/outputs/flutter-apk/`。默认仅含 `arm64-v8a`。需生成可安装的 release APK 时，将 [签名模板](../mobile/android/key.properties.example) 复制为本地的 `mobile/android/key.properties`，填入自己的签名参数后重新构建。未填写签名文件时生成未签名的 APK。覆盖升级要求签名与已安装版本一致。
+
+如需 Intel/AMD 模拟器测试，单独构建 x86_64 APK。下面的调试包使用本机的调试签名。
+
+```powershell
+rustup target add x86_64-linux-android
+$ndk = Join-Path $env:ANDROID_HOME 'ndk/27.0.12077973'
+.\transport\iroh\build-android.ps1 -Ndk $ndk -Abi x86_64
+Push-Location mobile
+flutter build apk --debug --target-platform=android-x64
+Pop-Location
+```
+
+在 `adb devices -l` 中确认测试设备后，使用 `adb -s <序列号> install -r <APK路径>` 安装对应架构的测试包。
 
 分发 APK 时随附 Rust 依赖的许可归档，并遵守随包美术的署名、非商业、相同方式共享等适用的上游条款。[素材与许可](../THIRD_PARTY_NOTICES.md)
 

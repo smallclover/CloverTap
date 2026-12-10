@@ -10,15 +10,25 @@ import 'session_cache.dart';
 
 enum CloverTheme { moe, minimal }
 
+enum CloverAppearance { light, dark }
+
 typedef DeviceRoute = ({String host, String? tool});
 
 class SavedDevice {
   const SavedDevice(this.pairing,
-      {this.name, this.lastSync, this.lastConnection, this.info});
+      {this.name,
+      this.lastSync,
+      this.lastOnline,
+      this.lastConnection,
+      this.info,
+      this.bannerTool});
   factory SavedDevice.from(Json json) => SavedDevice(
         Pairing.parse(jsonEncode(json['pairing']), saved: true),
         name: json['name'] as String?,
         lastSync: DateTime.tryParse(json['lastSync'] as String? ?? ''),
+        lastOnline: DateTime.tryParse(json['lastOnline'] as String? ?? ''),
+        bannerTool:
+            json['bannerTool'] is String ? json['bannerTool'] as String : null,
         lastConnection: switch (json['lastConnection']) {
           'online' => Connection.online,
           'offline' => Connection.offline,
@@ -28,13 +38,14 @@ class SavedDevice {
           _ => null,
         },
         info: json['device'] is Json
-            ? DeviceInfo.from(json['device'] as Json)
+            ? DeviceInfo.fromSaved(json['device'] as Json)
             : null,
       );
 
   final Pairing pairing;
   final String? name;
-  final DateTime? lastSync;
+  final String? bannerTool;
+  final DateTime? lastSync, lastOnline;
   final Connection? lastConnection;
   final DeviceInfo? info;
 
@@ -42,6 +53,8 @@ class SavedDevice {
         'pairing': jsonDecode(pairing.save()),
         'name': name,
         'lastSync': lastSync?.toIso8601String(),
+        if (lastOnline != null) 'lastOnline': lastOnline!.toIso8601String(),
+        if (bannerTool != null) 'bannerTool': bannerTool,
         if (lastConnection != null) 'lastConnection': lastConnection!.name,
         if (info != null) 'device': info!.toJson(),
       };
@@ -63,6 +76,9 @@ class DeviceBook extends ChangeNotifier {
   static const legacyNameKey = 'clovertap_device_name_v2';
   final FlutterSecureStorage _storage;
   final SessionCache _cache;
+
+  Future<int> sessionCacheUsage() => _cache.usageBytes();
+  Future<void> clearSessionCache() => _cache.clear();
   final MonitorApi Function(Pairing) _buildApi;
   final Future<Json> Function(Pairing) _pairingBody;
   ({String pin, String code, Json body, DateTime until})? _pendingPairProof;
@@ -73,6 +89,16 @@ class DeviceBook extends ChangeNotifier {
   String _language = 'system';
   String get language => _language;
   CloverTheme _theme = CloverTheme.moe;
+  CloverAppearance _appearance = CloverAppearance.light;
+  CloverAppearance get appearance => _appearance;
+  static const portraitMotionOptions = [0, 3, 5, 10, 20, 30];
+  static const defaultPortraitMotionSeconds = 3;
+  int _portraitMotionSeconds = defaultPortraitMotionSeconds;
+  int get portraitMotionSeconds => _portraitMotionSeconds;
+  bool _portraitMotionOnTap = true;
+  bool get portraitMotionOnTap => _portraitMotionOnTap;
+  ({int seconds, bool onTap}) get portraitMotion =>
+      (seconds: _portraitMotionSeconds, onTap: _portraitMotionOnTap);
   bool _active = true, _cellularOnly = false;
   bool _disposed = false;
   bool _restoring = false;
@@ -111,11 +137,23 @@ class DeviceBook extends ChangeNotifier {
         );
         _saved = {for (final item in saved) item.pairing.pin: item};
         _language = switch (data['language']) {
-          'en' => 'en', 'ja' => 'ja', 'zh' => 'zh', _ => 'system',
+          'en' => 'en',
+          'ja' => 'ja',
+          'zh' => 'zh',
+          _ => 'system',
         };
         _theme = data['theme'] == CloverTheme.minimal.name
             ? CloverTheme.minimal
             : CloverTheme.moe;
+        _appearance = data['appearance'] == CloverAppearance.dark.name
+            ? CloverAppearance.dark
+            : CloverAppearance.light;
+        final motion = data['portraitMotionSeconds'];
+        _portraitMotionSeconds =
+            motion is int && portraitMotionOptions.contains(motion)
+                ? motion
+                : defaultPortraitMotionSeconds;
+        _portraitMotionOnTap = data['portraitMotionOnTap'] != false;
       }
       if (!_disposed) {
         for (final saved in _saved.values) {
@@ -176,15 +214,25 @@ class DeviceBook extends ChangeNotifier {
     Map<String, SavedDevice> devices,
     CloverTheme theme, {
     String? language,
-  }) =>
-      _storage.write(
-        key: storageKey,
-        value: jsonEncode({
-          'devices': devices.values.map((item) => item.toJson()).toList(),
-          'theme': theme.name,
-          'language': language ?? _language,
-        }),
-      );
+    CloverAppearance? appearance,
+    int? portraitMotionSeconds,
+    bool? portraitMotionOnTap,
+  }) {
+    final seconds = portraitMotionSeconds ?? _portraitMotionSeconds;
+    final onTap = portraitMotionOnTap ?? _portraitMotionOnTap;
+    return _storage.write(
+      key: storageKey,
+      value: jsonEncode({
+        'devices': devices.values.map((item) => item.toJson()).toList(),
+        'theme': theme.name,
+        'appearance': (appearance ?? _appearance).name,
+        'language': language ?? _language,
+        if (seconds != defaultPortraitMotionSeconds)
+          'portraitMotionSeconds': seconds,
+        if (!onTap) 'portraitMotionOnTap': false,
+      }),
+    );
+  }
 
   void _attach(
     SavedDevice saved, {
@@ -201,25 +249,33 @@ class DeviceBook extends ChangeNotifier {
       saved.pairing,
       name: saved.name,
       synced: saved.lastSync,
+      seenOnline: saved.lastOnline,
       lastConnection: saved.lastConnection,
       info: info ?? saved.info,
+      bannerTool: saved.bannerTool,
       connectedApi: connectedApi,
       cellularOnly: _cellularOnly,
     );
+    if (_active && connectedApi == null) unawaited(monitor.refreshDevice());
     monitor.foreground(_active);
   }
 
   Future<Json> _proofFor(Pairing invite) async {
     if (_pendingPairProof case final pending?
-        when pending.pin == invite.pin && pending.code == invite.key &&
+        when pending.pin == invite.pin &&
+            pending.code == invite.key &&
             DateTime.now().isBefore(pending.until)) {
       return pending.body;
     }
     _pendingPairProof = null;
     final body = await _pairingBody(invite);
     if (invite.unifiedInvitation) {
-      _pendingPairProof = (pin: invite.pin, code: invite.key, body: body,
-          until: DateTime.now().add(const Duration(minutes: 5)));
+      _pendingPairProof = (
+        pin: invite.pin,
+        code: invite.key,
+        body: body,
+        until: DateTime.now().add(const Duration(minutes: 5))
+      );
     }
     return body;
   }
@@ -240,15 +296,20 @@ class DeviceBook extends ChangeNotifier {
           final policy = info?.accessPolicy;
           if (policy == null ||
               policy.channel != channel ||
-              policy.deviceId != sha256.convert(base64Url.decode(
-                base64Url.normalize(body['pairPublicKey'] as String),
-              )).toString()) {
+              policy.deviceId !=
+                  sha256
+                      .convert(base64Url.decode(
+                        base64Url.normalize(body['pairPublicKey'] as String),
+                      ))
+                      .toString()) {
             throw const FormatException('Invalid paired device identity');
           }
           final previous = _saved[invite.pin];
-          var pairing = invite.credential(answer['token'] as String)
+          var pairing = invite
+              .credential(answer['token'] as String)
               .withIroh(info?.iroh ?? invite.iroh ?? previous?.pairing.iroh);
-          if (info?.lanUrls case final urls? when urls.isNotEmpty || pairing.iroh != null) {
+          if (info?.lanUrls case final urls?
+              when urls.isNotEmpty || pairing.iroh != null) {
             pairing = pairing.withLanUrls(urls);
           }
           pairing = Pairing.parse(pairing.save(), saved: true);
@@ -257,12 +318,13 @@ class DeviceBook extends ChangeNotifier {
             pairing,
             name: info?.name ?? previous?.name,
             lastSync: previous?.lastSync,
+            lastOnline: previous?.lastOnline,
             lastConnection: switch (previous?.lastConnection) {
               Connection.online => Connection.online,
               Connection.offline => Connection.offline,
               _ => null,
             },
-            info: info ?? previous?.info,
+            info: info,
           );
           final next = {..._saved, pairing.pin: entry};
           await _write(next, _theme);
@@ -310,6 +372,31 @@ class DeviceBook extends ChangeNotifier {
         if (!_disposed) notifyListeners();
       });
 
+  Future<void> setAppearance(CloverAppearance appearance) =>
+      _serialize(() async {
+        if (_appearance == appearance) return;
+        await _write(_saved, _theme, appearance: appearance);
+        _appearance = appearance;
+        if (!_disposed) notifyListeners();
+      });
+
+  Future<void> setPortraitMotionSeconds(int seconds) => _serialize(() async {
+        if (!portraitMotionOptions.contains(seconds)) {
+          throw ArgumentError.value(seconds, 'seconds');
+        }
+        if (seconds == _portraitMotionSeconds) return;
+        await _write(_saved, _theme, portraitMotionSeconds: seconds);
+        _portraitMotionSeconds = seconds;
+        if (!_disposed) notifyListeners();
+      });
+
+  Future<void> setPortraitMotionOnTap(bool enabled) => _serialize(() async {
+        if (enabled == _portraitMotionOnTap) return;
+        await _write(_saved, _theme, portraitMotionOnTap: enabled);
+        _portraitMotionOnTap = enabled;
+        if (!_disposed) notifyListeners();
+      });
+
   void _monitorChanged() {
     if (_disposed || loading) return;
     for (final host in _devices.keys) {
@@ -326,21 +413,22 @@ class DeviceBook extends ChangeNotifier {
         current == null ||
         pairing == null ||
         _checkpointing.contains(host)) return;
-    final synced = monitor.lastSync;
-    final old = current.lastSync;
+    final seen = monitor.lastOnline;
+    final old = current.lastOnline ?? current.lastSync;
     final name = monitor.device?.name ?? current.name;
-    final infoChanged = monitor.device != null &&
-        jsonEncode(monitor.device!.toJson()) !=
-            jsonEncode(current.info?.toJson());
+    final infoChanged = jsonEncode(monitor.device?.toJson()) !=
+        jsonEncode(current.info?.toJson());
     if (name == current.name &&
         !infoChanged &&
+        monitor.bannerTool == current.bannerTool &&
         pairing.save() == current.pairing.save() &&
         monitor.lastConfirmedConnection == current.lastConnection &&
-        (synced == null ||
-            synced == old ||
+        (monitor.lastSync == null || current.lastSync != null) &&
+        (seen == null ||
+            seen == old ||
             (!force &&
                 old != null &&
-                synced.difference(old) < const Duration(seconds: 30)))) return;
+                seen.difference(old) < const Duration(seconds: 30)))) return;
     _checkpointing.add(host);
     var written = false;
     unawaited(
@@ -354,8 +442,10 @@ class DeviceBook extends ChangeNotifier {
             livePairing,
             name: monitor.device?.name ?? latest.name,
             lastSync: monitor.lastSync ?? latest.lastSync,
+            lastOnline: monitor.lastOnline ?? latest.lastOnline,
             lastConnection: monitor.lastConfirmedConnection,
-            info: monitor.device ?? latest.info,
+            info: monitor.device,
+            bannerTool: monitor.bannerTool,
           ),
         };
         await _write(next, _theme);

@@ -59,6 +59,7 @@ test('shares chosen projects, keeps v1 authorization, and scopes ordered images 
   const image = { type: 'image', image_url: encoded };
   const mixed = user('t-48', 'mixed', [{ type: 'text', text: '之前' }, image, { type: 'text', text: '中间' },
     { type: 'local_image', path: local }, { type: 'text', text: '之后' }]);
+  const preview = '先读说明\n\n\uE200visualize\uE202{"path":"C:/Desktop/preview.html"}\uE201';
   const meta = (cwd: string, id = 'same') => row('session_meta', { id, cwd, source: 'vscode' });
   let turns = '';
   for (let i = 0; i < 50; i++) {
@@ -69,6 +70,8 @@ test('shares chosen projects, keeps v1 authorization, and scopes ordered images 
     else if (i === 49) turns += user(id, 'image-only', [image, { type: 'local_image', path: outside },
       { type: 'local_image', path: path.join(a, 'missing.png') }, { type: 'local_image', path: huge }]);
     else turns += user(id, `u-${i}`, [{ type: 'text', text: `Question ${i}` }]);
+    if (i === 49) turns += event('item_completed', id, { item: { id: 'preview', type: 'AgentMessage',
+      phase: 'final_answer', content: [{ type: 'Text', text: preview }] } });
     turns += event('task_complete', id);
   }
   await Promise.all([
@@ -161,6 +164,13 @@ test('shares chosen projects, keeps v1 authorization, and scopes ordered images 
   const pure = detail.turns.at(-1).messages[0];
   assert.equal(pure.text, '');
   assert.equal(pure.content.length, 4);
+  assert.deepEqual(detail.turns.at(-1).messages[1], {
+    id: 'preview', role: 'assistant', phase: 'final', text: '先读说明\n\n请在电脑端查看此预览。', desktopPreviewOffsets: [6],
+  });
+  const notification = await call(`${route}?around=t-49`, token);
+  assert.equal(notification.status, 200);
+  assert.deepEqual(notification.json().turns.at(-1), detail.turns.at(-1));
+  assert.doesNotMatch(notification.bytes.toString(), /visualize|preview\.html/);
   const mixedItems = detail.turns.at(-2).messages;
   assert.equal(mixedItems.length, 1);
   assert.deepEqual(mixedItems[0].content.map((part: any) => part.type === 'text' ? part.text : part.type), ['之前', 'image', '中间', 'image', '之后']);
@@ -236,7 +246,7 @@ test('applies tool and project changes with the original pairing and scopes desk
   const pixels = await sharp({ create: { width: 720, height: 480, channels: 3, background: '#358674' } }).png().toBuffer();
   await Promise.all([writeFile(sharedImage, pixels), writeFile(privateImage, pixels)]);
   await writeFile(path.join(journal, 'rollout-shared.jsonl'), row('session_meta', { id: 'MixedCase', cwd: shared, source: 'vscode' }) +
-    event('task_started', 'Turn-A') + user('Turn-A', 'question', [{ type: 'text', text: 'Shared desktop text' },
+    event('task_started', 'Turn-A') + row('turn_context', { turn_id: 'Turn-A', model: 'gpt-5' }) + user('Turn-A', 'question', [{ type: 'text', text: 'Shared desktop text' },
       { type: 'local_image', path: sharedImage }, { type: 'local_image', path: privateImage }]) + event('task_complete', 'Turn-A'));
   await writeFile(path.join(state, 'projects.json'), JSON.stringify({ roots: [shared] }));
 
@@ -319,6 +329,7 @@ test('applies tool and project changes with the original pairing and scopes desk
   const list = await waitForSource(initial, 'codex', 'ready');
   assert.deepEqual(list.device.tools.map(({ id }: any) => id), ['codex']);
   assert.deepEqual(list.sessions.map(({ id }: any) => id), ['MixedCase']);
+  assert.equal((await initial.https('/v2/device')).data.device.toolModels.codex.modelId, 'gpt-5');
   assert.equal(openCodeCalls, 0);
   const desktopDetail = await initial.desktop(codexRoute);
   assert.equal(desktopDetail.type, 'desktop-read');
@@ -379,6 +390,7 @@ test('applies tool and project changes with the original pairing and scopes desk
   assert.ok(byToolList.device.projects.some(({ id }: any) => id === projectId));
   assert.deepEqual(byToolList.device.tools.find(({ id }: any) => id === 'codex').projectIds, []);
   assert.deepEqual(byToolList.sessions.map(({ id }: any) => id), ['ses_Tool']);
+  assert.equal((await byTool.https('/v2/device')).data.device.toolModels.codex, undefined);
   for (const route of [codexRoute, codexRoute + '/activity', codexRoute + '/directory', thumbnailRoute]) {
     assert.equal((await byTool.https(route)).status, 404);
     assert.equal((await byTool.desktop(route)).status, 404);
@@ -393,9 +405,84 @@ test('applies tool and project changes with the original pairing and scopes desk
   assert.deepEqual(empty.device.projects.map(({ id }: any) => id), [otherId]);
   assert.deepEqual(empty.device.tools.map(({ id }: any) => id), ['opencode']);
   assert.deepEqual(empty.sessions, []);
+  assert.equal((await scoped.desktop('/v2/tool-status')).data.device.sourceStatus.opencode, 'empty');
   assert.equal((await scoped.https(`${openCodeRoute}/activity`)).status, 404);
   assert.equal((await scoped.desktop(openCodeRoute)).status, 404);
   assert.equal((await scoped.desktop(openCodeThumbnailRoute)).status, 404);
+  const sources = ['qoder', 'workbuddy', 'antigravity'];
+  const fixtures = sources.map(id => ({ id, enabled: true, home: path.join(temp, id),
+    projectMode: 'discovered', projectIds: [projectId] }));
+  for (const { id, home } of fixtures) {
+    for (const [tag, cwd] of [['shared', shared], ['private', unshared]]) {
+      const sessionId = 'session-' + tag;
+      const file = id === 'antigravity' ? path.join(home, 'brain', sessionId, '.system_generated', 'logs', 'transcript.jsonl') :
+        path.join(home, 'projects', tag, sessionId + '.jsonl');
+      const model = tag === 'shared' ? 'gemini-3' : 'unshared-model';
+      const question = 'synthetic request ' + tag;
+      const answer = 'synthetic answer ' + tag;
+      const records = id === 'antigravity' ? [
+        { type: 'SESSION_METADATA', workspacePaths: [cwd] },
+        { type: 'USER_INPUT', source: 'USER_EXPLICIT', created_at: at, content: question, step_index: 0 },
+        { type: 'PLANNER_RESPONSE', source: 'MODEL', created_at: at, content: answer, model, status: 'DONE', step_index: 1 },
+      ] : (id === 'qoder' ? [
+        { type: 'runtime-config', model: tag === 'shared' ? 'auto' : model },
+        { type: 'user', uuid: 'question', businessModelKey: tag === 'shared' ? 'auto' : model,
+          message: { role: 'user', content: question } },
+        { type: 'assistant', uuid: 'actual-answer', parentUuid: 'question',
+          message: { role: 'assistant', content: answer, model, stop_reason: 'end_turn' } },
+        ...(tag === 'shared' ? [
+          { type: 'assistant', uuid: 'router-answer', parentUuid: 'actual-answer',
+            message: { role: 'assistant', content: 'Router-only answer', model: 'Auto', stop_reason: 'end_turn' } },
+          { type: 'user', uuid: 'next-question', businessModelKey: 'auto',
+            message: { role: 'user', content: 'New question' } },
+          { type: 'assistant', uuid: 'late-answer', parentUuid: 'actual-answer',
+            message: { role: 'assistant', content: 'Late reply to earlier question', model: 'claude-sonnet', stop_reason: 'end_turn' } },
+          { type: 'assistant', uuid: 'error-answer', parentUuid: 'next-question', isApiErrorMessage: true,
+            message: { role: 'assistant', content: 'Synthetic error payload', model: '<synthetic>', stop_reason: 'stop_sequence' } },
+        ] : []),
+      ] : [
+        { type: 'message', role: 'user', content: question },
+        { type: 'message', role: 'assistant', content: answer, providerData: { requestModelId: 'Auto', model }, status: 'completed' },
+      ]).map(record => ({ ...record, cwd, sessionId, timestamp: at }));
+      await mkdir(path.dirname(file), { recursive: true });
+      await writeFile(file, records.map(record => JSON.stringify(record)).join('\n') + '\n');
+    }
+  }
+  const readers = await start(fixtures);
+  for (const id of sources) await waitForSource(readers, id, 'ready');
+  const snapshot = (await readers.https('/v2/sessions')).data;
+  assert.equal(snapshot.sessions.length, 3);
+  assert.deepEqual(snapshot.device.projects.map((p: any) => p.id), [projectId]);
+  assert.doesNotMatch(JSON.stringify(snapshot), /unshared-model|synthetic request private/);
+  for (const session of snapshot.sessions) {
+    const id = session.tool.id;
+    const base = '/v2/sessions/' + id + '/';
+    const route = base + projectId + '/' + session.id;
+    assert.equal(snapshot.device.tools.find((t: any) => t.id === id).capabilities.followup, undefined);
+    assert.equal(snapshot.device.toolModels[id].modelId, id === 'workbuddy' ? 'Auto' : id === 'qoder' ? 'auto' : 'gemini-3');
+    if (id === 'workbuddy') assert.equal(snapshot.device.toolModels[id].actualModelId, 'gemini-3');
+    if (id === 'qoder') assert.equal(snapshot.device.toolModels[id].actualModelId, undefined);
+    for (const reader of [readers.https, readers.desktop]) {
+      const result = await reader(route);
+      assert.equal(result.status, 200);
+      const messages = result.data.turns[0].messages;
+      assert.deepEqual(messages.map((m: any) => m.text), [
+        'synthetic request shared', 'synthetic answer shared',
+        ...(id === 'qoder' ? ['Router-only answer', 'Late reply to earlier question'] : []),
+      ]);
+      assert.equal(messages[0].actualModelId, undefined);
+      assert.equal(messages[1].actualModelId, 'gemini-3');
+      assert.equal(messages[1].actualModelFamily, 'gemini');
+      if (id === 'qoder') {
+        assert.equal(messages[2].actualModelId, undefined);
+        assert.equal(messages[3].actualModelId, 'claude-sonnet');
+        assert.equal(result.data.turns[1].actualModelId, undefined);
+        assert.equal(result.data.turns[1].status, 'failed');
+        assert.doesNotMatch(JSON.stringify(result.data), /Synthetic error payload|<synthetic>/);
+      }
+      assert.equal((await reader(base + otherId + '/' + session.id)).status, 404);
+    }
+  }
   const off = await start([]);
   assert.deepEqual((await off.https('/v2/device')).data.device.tools, []);
   assert.deepEqual((await off.https('/v2/sessions')).data.sessions, []);

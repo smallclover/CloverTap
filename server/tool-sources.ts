@@ -6,16 +6,20 @@ import { DeepSeekHarnessSessions, deepSeekTool, discoverDeepSeekGroups } from '.
 import { OpenCodeSessions, openCodeOrigin, openCodeTool } from './opencode.ts';
 import type { Project } from './projects.ts';
 import { within } from './projects.ts';
+import { LocalTranscriptSessions, TranscriptIndex, transcriptHome, transcriptTools } from './local-transcripts.ts';
+import { discoverToolProjects } from './tool-project-discovery.ts';
+import { configuredModel, toolModel } from './tool-model.ts';
 
 const capabilities = { history: true, images: true, activity: true, completion: true };
 export const toolCatalog = new Map([
   [codexTool.id, { ...codexTool, kind: 'directory', capabilities }],
   [openCodeTool.id, { ...openCodeTool, kind: 'api', capabilities }],
   [deepSeekTool.id, { ...deepSeekTool, kind: 'directory', capabilities: deepSeekTool.capabilities }],
+  ...transcriptTools.map(tool => [tool.id, { ...tool, kind: 'directory' }] as const),
 ]);
 
 export type ToolConfig = { id: string; enabled: boolean; home?: string; url?: string; projectIds?: string[];
-  projectMode?: 'workspaces' };
+  projectMode?: 'workspaces' | 'discovered' };
 export const codexHome = () => process.env.CODEX_HOME || path.join(homedir(), '.codex');
 export const harnessHome = () => process.env.DSH_HOME || path.join(homedir(), '.dsh');
 
@@ -38,8 +42,8 @@ export async function configuredTools(state: string, legacyOpenCode?: string): P
       seen.add(entry.id);
       const setting = descriptor.kind === 'api' ? 'url' : 'home';
       if (Object.keys(entry).some((key) => !['id', 'enabled', 'projectIds', 'projectMode', setting].includes(key))) throw new Error();
-      if (entry.projectMode !== undefined && (entry.id !== deepSeekTool.id ||
-          entry.projectMode !== 'workspaces' || !Array.isArray(entry.projectIds))) throw new Error();
+      if (entry.projectMode !== undefined && entry.projectMode !== 'discovered' &&
+          !(entry.id === deepSeekTool.id && entry.projectMode === 'workspaces')) throw new Error();
       if (entry.projectIds !== undefined && (!Array.isArray(entry.projectIds) ||
           !entry.projectIds.every((id) => typeof id === 'string' && /^[a-f0-9]{24}$/.test(id)))) throw new Error();
       if (setting === 'url' && (entry.enabled || entry.url !== undefined)) {
@@ -53,12 +57,19 @@ export async function configuredTools(state: string, legacyOpenCode?: string): P
 }
 
 export class CodexSource {
-  readonly logs: LocalSessions;
-  readonly excludedRoots: string[];
+  logs: LocalSessions;
+  excludedRoots: string[];
   status: 'indexing' | 'ready' | 'unavailable' = 'indexing';
   constructor(home: string, projects: Project[], selected?: string[]) {
     this.logs = new LocalSessions(home, projects.map(({ root }) => root));
     this.excludedRoots = projects.filter(({ id }) => selected && !selected.includes(id)).map(({ root }) => root);
+  }
+  replaceIndex(next: CodexSource) {
+    next.logs.remoteHistory = this.logs.remoteHistory;
+    next.logs.followupIssues = this.logs.followupIssues;
+    this.status = 'indexing';
+    this.logs = next.logs;
+    this.excludedRoots = next.excludedRoots;
   }
   async refresh() {
     try { await this.logs.refresh(); this.status = 'ready'; }
@@ -77,13 +88,15 @@ export class CodexSource {
   }
 }
 
-export function createSource(config: ToolConfig, projects: Project[]) {
+export function createSource(config: ToolConfig, projects: Project[], index?: TranscriptIndex) {
   switch (config.id) {
     case 'codex': return new CodexSource(config.home || codexHome(), projects, config.projectIds);
     case 'opencode': return new OpenCodeSessions(config.url!, projects, process.env.CLOVERTAP_OPENCODE_USERNAME || 'opencode',
       process.env.CLOVERTAP_OPENCODE_PASSWORD);
     case 'deepseek-harness': return new DeepSeekHarnessSessions(config.home || harnessHome(), projects,
       { registryGroups: config.projectMode === 'workspaces' });
+    case 'qoder': case 'workbuddy': case 'antigravity':
+      return new LocalTranscriptSessions(config.id, config.home || transcriptHome(config.id), projects, index, config.projectIds);
     default: throw new Error('尚未支持这个工具。');
   }
 }
@@ -91,38 +104,71 @@ export function createSource(config: ToolConfig, projects: Project[]) {
 export async function configureSource(config: ToolConfig, projects: Project[]) {
   // Resolve ownership against *all* global roots before filtering so a disabled nested
   // project can never be reassigned to a selected parent.
-  const registered = config.projectMode === 'workspaces';
+  let registered = config.projectMode === 'workspaces';
+  const dynamic = !!config.projectMode;
   const home = config.home || harnessHome();
   const selected = (options: Project[]) => options.filter(({ id }) => !config.projectIds || config.projectIds.includes(id));
-  let scope = registered ? [] : selected(projects);
+  let scope = dynamic ? [] : selected(projects);
   let allowed = new Set(scope.map(({ id }) => id));
-  let source = createSource(config, registered ? scope : projects);
+  const index = transcriptTools.some(t => t.id === config.id) ?
+    new TranscriptIndex(config.id, config.home || transcriptHome(config.id)) : undefined;
+  let source = createSource(config, dynamic ? [] : projects, index);
   let lastStamp: string | undefined;
+  let ownershipKey: string | undefined;
+  let scopeVersion = 0;
+  let nextDiscovery = 0;
+  let defaultModel: Awaited<ReturnType<typeof configuredModel>>;
+  let nextModelCheck = 0;
   async function updateScope() {
-    if (!registered) return;
-    const registry = path.join(home, 'storages', 'workspace.json');
-    const stamp = await stat(registry, { bigint: true }).then(s => [s.ino, s.mtimeNs, s.size].join(':'), () => '');
-    if (stamp === lastStamp) return;
-    // An editor may replace its registry while it is being read. Keep the last
-    // scope metadata and let the adapter reject reads until the registry is valid.
-    if (!stamp) return;
-    const groups = await discoverDeepSeekGroups(home).catch(() => undefined);
-    if (!groups) return;
-    const next = selected(groups.filter(g => g.kind !== 'directory'));
-    if (JSON.stringify(next) !== JSON.stringify(scope)) {
-      scope = next;
-      allowed = new Set(scope.map(({ id }) => id));
-      source = createSource(config, scope);
+    let options: Project[];
+    let stamp: string | undefined;
+    if (config.id === deepSeekTool.id && (registered || !config.projectIds)) {
+      const registry = path.join(home, 'storages', 'workspace.json');
+      stamp = await stat(registry, { bigint: true }).then(s => [s.ino, s.mtimeNs, s.size].join(':'), () => undefined);
+      if (stamp) registered = true;
     }
+    if (registered) {
+      if (stamp && stamp === lastStamp) return;
+      const groups = stamp ? await discoverDeepSeekGroups(home) : [];
+      options = groups.filter(group => group.kind !== 'directory');
+    } else options = await discoverToolProjects(config, projects, undefined, index);
+    const owners = registered ? options : [...new Map([...projects, ...options].map(p => [p.id, p])).values()]
+      .sort((a, b) => b.root.length - a.root.length || a.id.localeCompare(b.id));
+    const selectedOptions = selected(options);
+    const ids = selectedOptions.map(p => p.id).sort();
+    const key = JSON.stringify([registered, owners, ids]);
+    if (key !== ownershipKey) {
+      scopeVersion++;
+      const next = createSource({ ...config, projectIds: ids, projectMode: registered ? 'workspaces' : 'discovered' }, owners, index);
+      if (source instanceof CodexSource && next instanceof CodexSource) source.replaceIndex(next);
+      else source = next;
+      ownershipKey = key;
+    }
+    scope = selectedOptions;
+    allowed = new Set(ids);
     lastStamp = stamp;
   }
-  await updateScope();
   let pending: Promise<void> | undefined;
-  const refresh = () => pending ??= updateScope().then(() => source.refresh()).finally(() => { pending = undefined; });
+  const refresh = (scheduled = false) => pending ??= (async () => {
+    if (dynamic && (!scheduled || Date.now() >= nextDiscovery)) {
+      try { await updateScope(); }
+      catch { scopeVersion++; scope = []; allowed.clear(); lastStamp = undefined; source.status = 'unavailable'; return; }
+      nextDiscovery = Date.now() + 5000;
+    }
+    if (!scheduled || Date.now() >= nextModelCheck) {
+      const home = config.home || (config.id === 'codex' ? codexHome() : config.id === 'qoder' ? transcriptHome('qoder') : undefined);
+      const next = await configuredModel(config.id, home);
+      // An unrelated edit must not move an unchanged default ahead of an idle session.
+      if (next?.modelId !== defaultModel?.modelId) defaultModel = next;
+      nextModelCheck = Date.now() + 5000;
+    }
+    await source.refresh();
+  })().finally(() => { pending = undefined; });
   const list = () => source.status === 'ready' ? source.list().filter((item) => item.projectId && allowed.has(item.projectId)) : [];
   const { kind, ...tool } = toolCatalog.get(config.id)!;
-  return { get source() { return source; }, get allowed() { return allowed; }, list, refresh,
-    get tool() { return config.projectIds ? { ...tool, projectIds: [...allowed] } : tool; },
-    get localProjects() { return registered ? scope : []; },
+  return { get source() { return source; }, get allowed() { return allowed; }, get scopeVersion() { return scopeVersion; }, list, refresh,
+    get model() { return toolModel(list(), allowed.size || (dynamic && !config.projectIds) ? defaultModel : undefined); },
+    get tool() { return dynamic || config.projectIds ? { ...tool, projectIds: [...allowed] } : tool; },
+    get localProjects() { return dynamic ? scope : []; },
     interval: config.id === 'codex' ? 500 : 2000 };
 }

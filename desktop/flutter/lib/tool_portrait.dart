@@ -15,22 +15,30 @@ class DesktopToolMark extends StatelessWidget {
     super.key,
     required this.toolId,
     required this.minimal,
+    this.fallbackIcon,
   });
 
   final String toolId;
   final bool minimal;
+  final IconData? fallbackIcon;
 
   @override
   Widget build(BuildContext context) {
-    final symbol = Icon(toolSymbol(toolId), size: 21);
     final brand = cloverToolBrand(toolId);
-    Widget mark = minimal || brand == null
+    final bundled = cloverBundledToolMarks.contains(brand);
+    final symbol = Icon(
+      fallbackIcon ?? toolSymbol(toolId),
+      key: brand == null || bundled ? null : ValueKey('tool-brand-$brand'),
+      size: 21,
+    );
+    Widget mark = minimal || !bundled
         ? symbol
         : Image.asset(
             'assets/tools/$brand.png',
+            key: ValueKey('tool-brand-$brand'),
             fit: BoxFit.contain,
-            errorBuilder: (_, _, _) =>
-                Icon(toolSymbol(toolId), color: Colors.white, size: 17),
+            filterQuality: FilterQuality.medium,
+            errorBuilder: (_, _, _) => symbol,
           );
     if (!minimal && brand == 'codex') {
       mark = DecoratedBox(
@@ -48,14 +56,8 @@ class DesktopToolMark extends StatelessWidget {
 typedef _Portrait = ({String asset, bool avatar});
 
 class DesktopToolPortrait extends StatelessWidget {
-  const DesktopToolPortrait({
-    super.key,
-    required this.toolId,
-    this.modelId,
-    this.modelFamily,
-  });
+  const DesktopToolPortrait({super.key, this.modelId, this.modelFamily});
 
-  final String toolId;
   final String? modelId, modelFamily;
 
   static Future<Map<String, _Portrait>> _parse(String json) async {
@@ -76,7 +78,14 @@ class DesktopToolPortrait extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fallback = Center(child: Icon(toolSymbol(toolId), size: 32));
+    final fallback = Image.asset(
+      'assets/models/terminal-device-portrait.webp',
+      key: const ValueKey('neutral-tool-portrait'),
+      fit: BoxFit.contain,
+      alignment: Alignment.bottomCenter,
+      filterQuality: FilterQuality.medium,
+      excludeFromSemantics: true,
+    );
     Widget image(_Portrait portrait) {
       final artwork = Image.asset(
         'assets/models/${portrait.asset}',
@@ -107,13 +116,10 @@ class DesktopToolPortrait extends StatelessWidget {
       );
     }
 
-    final reported = modelId != null || modelFamily != null;
-    if (!reported && isOpenCodeTool(toolId)) {
-      return image((asset: cloverOpenCodePortrait, avatar: false));
-    }
-    final family = reported
-        ? cloverReportedModelFamily(modelId: modelId, modelFamily: modelFamily)
-        : cloverToolModelFamily(toolId);
+    final family = cloverReportedModelFamily(
+      modelId: modelId,
+      modelFamily: modelFamily,
+    );
     if (family == null) return fallback;
     return FutureBuilder<Map<String, _Portrait>>(
       future: DefaultAssetBundle.of(

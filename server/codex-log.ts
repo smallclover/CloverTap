@@ -5,14 +5,14 @@ import { digest, imageReference, renderImage } from './images.ts';
 import type { ImageSource, RowLocation } from './images.ts';
 import { journalFiles, project, within } from './projects.ts';
 import type { Project } from './projects.ts';
-import { reportedModel } from './models.ts';
+import { assignModel, sessionModel } from './models.ts';
 import type { ReportedModel } from './models.ts';
 import { reportedStatus, sessionTitle, turnActivity, turnDirectory, turnUpdate } from './turns.ts';
 import type { Content, FollowupIssue, Message, Status, Update, VersionedTurn } from './turns.ts';
 import { historyScope } from './remote-history.ts';
 import type { RemoteHistory, SavedExchange } from './remote-history.ts';
 
-type RolloutTurn = VersionedTurn & { origins: Map<string, string>; signatures: Map<string, string> };
+type RolloutTurn = VersionedTurn & { origins: Map<string, string>; signatures: Map<string, { text: string; key: string }> };
 type Row = { type: string; timestamp?: string; payload?: Record<string, unknown> };
 
 const contextEnvelope = /^\s*<(?:environment_context|user_instructions|system-reminder|codex_delegation|developer_instructions|app-context|skills_instructions|permissions instructions|collaboration_mode)(?:\s|>)/i;
@@ -43,6 +43,155 @@ function textParts(parts: unknown, allowed: string[]): string {
     const text = string(part?.text);
     return text && allowed.includes(part?.type) && !contextEnvelope.test(text) ? [text] : [];
   }).join('\n\n') : '';
+}
+
+function questionReplyText(text: string): string | undefined {
+  const envelope = /^<send_user_message_question_reply>\r?\n([\s\S]+)\r?\n<\/send_user_message_question_reply>(?:\r?\n)?$/;
+  const match = envelope.exec(text);
+  if (!match || match[0] !== text) return;
+
+  try {
+    const replies = JSON.parse(match[1]);
+    if (!Array.isArray(replies) || !replies.length) return;
+    const pairs: string[] = [];
+    const indexes = new Set<number>();
+    let callId: string | undefined;
+    for (const reply of replies) {
+      if (!reply || Object.keys(reply).length !== 3 || typeof reply.questionItemId !== 'string' ||
+          typeof reply.question !== 'string' || !reply.question.trim() ||
+          typeof reply.answer !== 'string' || !reply.answer.trim()) return;
+      const id = JSON.parse(reply.questionItemId);
+      if (!Array.isArray(id) || id.length !== 3 || id[0] !== 'request_user_input_async' ||
+          typeof id[1] !== 'string' || !/^call_[a-zA-Z0-9_-]+$/.test(id[1]) ||
+          (callId !== undefined && callId !== id[1]) ||
+          !Number.isSafeInteger(id[2]) || id[2] < 0 || indexes.has(id[2])) return;
+      callId = id[1];
+      indexes.add(id[2]);
+      pairs.push(replies.length === 1 ? reply.answer : `${reply.question}\n${reply.answer}`);
+    }
+    return pairs.join('\n\n');
+  } catch {
+    return undefined;
+  }
+}
+
+const createdThreadCard = /^::created-thread\{(?:threadId|clientThreadId)="[\w-]{1,128}"\}[ \t]*$/;
+const browserCompleteCard = /^::browser-complete\{title=("(?:[^"\\\x00-\x1f]|\\.)*")\}[ \t]*$/;
+const fenceLine = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+const visualizeMarker = '\uE200visualize\uE202';
+const visualizeLine = /^\uE200visualize\uE202([^\uE200-\uE202]+)\uE201[ \t]*$/;
+const desktopPreview = '请在电脑端查看此预览。';
+
+function isDesktopPreview(line: string): boolean {
+  const json = visualizeLine.exec(line)?.[1];
+  if (!json) return false;
+  try {
+    const data = JSON.parse(json);
+    return data && typeof data.path === 'string' &&
+      /^(?:[a-z]:[\\/]|\\\\|\/)[^\x00-\x1f\x7f]*\.html$/i.test(data.path) &&
+      Object.keys(data).every((key) => ['path', 'mode', 'title'].includes(key)) &&
+      (!Object.hasOwn(data, 'mode') || data.mode === 'wide') &&
+      (!Object.hasOwn(data, 'title') || typeof data.title === 'string');
+  } catch {
+    return false;
+  }
+}
+
+function inlineCodeLines(lines: string[], start: number, end: number): Set<number> {
+  const ticks: { line: number; length: number; escaped: boolean; close?: number }[] = [];
+  for (let line = start; line < end; line += 2) {
+    for (const [, slashes, run] of lines[line].matchAll(/(\\*)(`+)/g)) {
+      ticks.push({ line, length: run.length, escaped: slashes.length % 2 !== 0 });
+    }
+  }
+  const nextRun = new Map<number, number>();
+  for (let index = ticks.length - 1; index >= 0; index--) {
+    const tick = ticks[index];
+    const openingLength = tick.length - Number(tick.escaped);
+    if (openingLength) tick.close = nextRun.get(openingLength);
+    nextRun.set(tick.length, index);
+  }
+  const protectedLines = new Set<number>();
+  for (let index = 0; index < ticks.length; index++) {
+    const { line, close } = ticks[index];
+    if (close === undefined) continue;
+    for (let inner = line + 2; inner < ticks[close].line; inner += 2) protectedLines.add(inner);
+    index = close;
+  }
+  return protectedLines;
+}
+
+function assistantBody(text: string): Pick<Message, 'text' | 'desktopPreviewOffsets'> {
+  if (!text.includes(visualizeMarker) && !/(?:^|[\r\n])::(?:created-thread|browser-complete)\{/.test(text)) return { text };
+  const lines = text.split(/(\r\n|\r|\n)/);
+  const removed = new Set<number>();
+  const previews = new Set<number>();
+  let proseStart = 0;
+  let fence: string | undefined;
+  let quoted = false;
+  const projectProse = (end: number) => {
+    const code = inlineCodeLines(lines, proseStart, end);
+    for (let line = proseStart; line < end; line += 2) {
+      if (code.has(line)) continue;
+      if (createdThreadCard.test(lines[line])) {
+        removed.add(line);
+        continue;
+      }
+      if (isDesktopPreview(lines[line])) {
+        lines[line] = desktopPreview + lines[line].match(/[ \t]*$/)![0];
+        previews.add(line);
+        continue;
+      }
+      const title = browserCompleteCard.exec(lines[line])?.[1];
+      if (!title) continue;
+      try {
+        const decoded: string = JSON.parse(title);
+        if (decoded.trim() && !/[\x00-\x1f\x7f]/.test(decoded)) lines[line] = decoded;
+      } catch {
+        // A malformed attribute is ordinary message text.
+      }
+    }
+  };
+
+  for (let line = 0; line < lines.length; line += 2) {
+    const body = lines[line];
+    const marker = fenceLine.exec(body);
+    if (fence) {
+      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) {
+        fence = undefined;
+        proseStart = line + 2;
+      }
+      continue;
+    }
+    const opensFence = marker && (marker[1][0] === '~' || !marker[2].includes('`'));
+    const blank = !body.trim();
+    const quote = /^ {0,3}>/.test(body);
+    const heading = /^ {0,3}#{1,6}(?:[ \t]|$)/.test(body);
+    if (blank || opensFence || quote || heading) {
+      projectProse(line);
+      proseStart = line + 2;
+      quoted = quote;
+      if (opensFence) fence = marker[1];
+    } else if (quoted) {
+      // An unprefixed continuation can still belong to the preceding quote.
+      proseStart = line + 2;
+    }
+  }
+  if (!fence) projectProse(lines.length);
+
+  const body: string[] = [];
+  const desktopPreviewOffsets: number[] = [];
+  let offset = 0;
+  for (let line = 0; line < lines.length; line += 2) {
+    if (removed.has(line)) continue;
+    if (previews.has(line)) desktopPreviewOffsets.push(offset);
+    const chunk = lines[line] + (lines[line + 1] ?? '');
+    body.push(chunk);
+    offset += chunk.length;
+  }
+  const result = body.join('');
+  return { text: removed.size && !result.trim() ? '已创建新聊天。' : result,
+    ...(desktopPreviewOffsets.length ? { desktopPreviewOffsets } : {}) };
 }
 
 class Rollout {
@@ -114,10 +263,11 @@ class Rollout {
     if (native && at > this.nativeUpdatedAt) this.nativeUpdatedAt = at;
   }
 
-  message(turn: RolloutTurn, message: Message, format: string, at: string, media = new Map<string, ImageSource>()): void {
+  message(turn: RolloutTurn, message: Message, format: string, at: string, media = new Map<string, ImageSource>(),
+    originalText = message.text): void {
     const images = message.content?.filter((part) => part.type === 'image') ?? [];
     if (!message.text.trim() && !images.length) return;
-    const signature = JSON.stringify([message.role, message.phase, message.text, images.map((part) => {
+    const signature = JSON.stringify([message.role, message.phase, originalText, images.map((part) => {
       const source = media.get(part.id);
       return source && ('local' in source ? source.local : source.digest);
     })]);
@@ -129,15 +279,15 @@ class Rollout {
     if (position < 0 && format !== 'sample') {
       position = turn.messages.findIndex((existing) => turn.origins.get(existing.id) !== 'sample' && turn.origins.get(existing.id) !== format &&
         !(message.clientUserMessageId && existing.clientUserMessageId) &&
-        (turn.signatures.get(existing.id) === signature || (message.role === 'user' && existing.role === 'user' &&
-          Boolean(message.text) && existing.text === message.text &&
+        (turn.signatures.get(existing.id)?.key === signature || (message.role === 'user' && existing.role === 'user' &&
+          Boolean(originalText) && turn.signatures.get(existing.id)?.text === originalText &&
           (!images.length || !existing.content?.some((part) => part.type === 'image')))));
     }
     if (position >= 0) {
       const existing = turn.messages[position];
       const clientId = existing.clientUserMessageId ?? message.clientUserMessageId;
       if ((format !== 'item' && turn.origins.get(existing.id) === 'item') ||
-          (existing.id === message.id && turn.signatures.get(existing.id) === signature &&
+          (existing.id === message.id && turn.signatures.get(existing.id)?.key === signature &&
             JSON.stringify(existing.content) === JSON.stringify(message.content))) {
         if (clientId && !existing.clientUserMessageId) {
           existing.clientUserMessageId = clientId;
@@ -154,7 +304,7 @@ class Rollout {
       turn.messages[position] = message;
     } else turn.messages.push(message);
     turn.origins.set(message.id, format);
-    turn.signatures.set(message.id, signature);
+    turn.signatures.set(message.id, { text: originalText, key: signature });
     for (const [id, source] of media) this.images.set(id, source);
     this.changed(turn, at);
   }
@@ -162,9 +312,12 @@ class Rollout {
   request(turn: RolloutTurn, id: string, parts: unknown[], location: RowLocation, at: string, legacyText?: string,
     nativeClientId?: unknown) {
     const content: Content[] = [];
+    const originalText: string[] = [];
     const appendText = (text: string) => {
       const body = text.replace(desktopAttachmentEnvelope, '');
-      if (body) content.push({ type: 'text', text: body });
+      if (!body) return;
+      originalText.push(body);
+      content.push({ type: 'text', text: questionReplyText(text) ?? body });
     };
     if (legacyText) appendText(legacyText);
     const media = new Map<string, ImageSource>();
@@ -182,8 +335,10 @@ class Rollout {
     });
     const text = content.flatMap((part) => part.type === 'text' ? [part.text] : []).join('\n\n');
     const clientUserMessageId = typeof nativeClientId === 'string' && followupClientId.test(nativeClientId) ? nativeClientId : undefined;
+    // Keep mirror matching tied to the journal body, even when two replies display the same answer.
     this.message(turn, { id, text, content, role: 'user', phase: 'request',
-      ...(clientUserMessageId ? { clientUserMessageId } : {}) }, legacyText === undefined ? 'item' : 'event', at, media);
+      ...(clientUserMessageId ? { clientUserMessageId } : {}) }, legacyText === undefined ? 'item' : 'event', at, media,
+    originalText.join('\n\n'));
   }
 
   row(row: Row, project: Project | undefined, location: RowLocation): void {
@@ -203,19 +358,18 @@ class Rollout {
       this.project = project;
       this.updatedAt = time(data.timestamp) ?? at;
       this.nativeUpdatedAt = this.updatedAt;
-      this.sessionModel = reportedModel(data.model);
+      this.sessionModel = sessionModel(data.model);
       return;
     }
     if (!this.id) return;
     const turnId = string(data.turn_id);
     if (row.type === 'turn_context') {
-      const model = reportedModel(data.model);
+      const model = sessionModel(data.model);
       if (!model.modelId) return;
       // Old contexts can omit turn_id. A started turn gives them a boundary.
       const turn = turnId ? this.turn(turnId, at) : this.current?.status === 'lastRunning' ? this.current : undefined;
       if (turn && turn.modelId !== model.modelId) {
-        turn.modelId = model.modelId;
-        turn.modelFamily = model.modelFamily;
+        assignModel(turn, model);
         this.changed(turn, at);
       }
       return;
@@ -263,8 +417,8 @@ class Rollout {
     } else if (data.type === 'item_completed' && item?.type === 'AgentMessage' &&
         (item.phase == null || item.phase === 'commentary' || item.phase === 'final_answer')) {
       const text = textParts(item.content, ['Text', 'text']);
-      if (text) this.message(this.turn(turnId, at), { id, text, role: 'assistant',
-        phase: item.phase === 'commentary' ? 'progress' : 'final' }, 'item', at);
+      if (text) this.message(this.turn(turnId, at), { id, ...assistantBody(text), role: 'assistant',
+        phase: item.phase === 'commentary' ? 'progress' : 'final' }, 'item', at, undefined, text);
     } else if (data.type === 'user_message') {
       const text = string(data.message) ?? '';
       this.#recordFollowup(data.client_id, turnId ?? (this.current?.status === 'lastRunning' ? this.current.id : undefined), text);
@@ -277,14 +431,14 @@ class Rollout {
       // Older journals have public message events instead of item_completed.
       const text = string(data.message);
       if (!text || contextEnvelope.test(text)) return;
-      this.message(this.turn(turnId, at), { id, text, role: 'assistant',
-        phase: data.phase === 'commentary' ? 'progress' : 'final' }, 'event', at);
+      this.message(this.turn(turnId, at), { id, ...assistantBody(text), role: 'assistant',
+        phase: data.phase === 'commentary' ? 'progress' : 'final' }, 'event', at, undefined, text);
     }
   }
 
   summary(title: string | undefined) {
     const recent = this.turns.findLast((turn) => turn.modelId !== undefined);
-    const model = recent ? { modelId: recent.modelId, modelFamily: recent.modelFamily } : this.sessionModel;
+    const model = recent ? sessionModel(recent.modelId) : this.sessionModel;
     const latest = this.turns.at(-1);
     return { id: this.id, source: 'codex-local', tool, project: this.project?.name, projectId: this.project?.id, ...sessionTitle(title),
       updatedAt: this.updatedAt, status: latest ? reportedStatus(latest) : 'unknown', ...model };

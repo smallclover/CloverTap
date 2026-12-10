@@ -13,4 +13,11 @@
     <string name="watch_sync_sessions">Syncing %1$d followed sessions</string>
     <string name="watch_sync">Syncing sessions and waiting for turn results</string>
     <string name="watch_view">Tap to view the turn</string>
+    <string name="watch_untitled">Untitled session</string>
+    <string name="watch_completion_turn">Turn %1$d completed</string>
+    <string name="watch_completion_batch">%1$d turns completed · Latest: Turn %2$d</string>
+    <plurals name="watch_completion_count">
+        <item quantity="one">%d turn completed</item>
+        <item quantity="other">%d turns completed</item>
+    </plurals>
 </resources>

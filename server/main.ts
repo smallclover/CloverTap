@@ -144,24 +144,26 @@ export async function main(startSidecar: LaunchIroh = launchIroh, startFollowup:
     ? new LanListeners(port, (address, allowed) => listen(address, port, 'lan', allowed), { address: values.lan })
     : undefined;
   const lanUrls = () => lan?.urls ?? [];
-  const device = (accessPolicy?: ReturnType<Identity['access']>, desktop = false) => {
-    const visible = new Map(projects.map(p => [p.id, p]));
+  const device = (accessPolicy?: ReturnType<Identity['access']>) => {
+    const granted = new Set(Array.from(sources.values()).flatMap(entry => [...entry.allowed]));
+    const visible = new Map(projects.filter(p => granted.has(p.id)).map(p => [p.id, p]));
     for (const entry of sources.values()) {
       for (const { id, name, parent } of entry.localProjects) {
         if (!visible.has(id)) visible.set(id, { id, name, parent });
       }
     }
     const tools = Array.from(sources, ([id, entry]) => {
-      const tool = visible.size > projects.length ? { ...entry.tool, projectIds: [...entry.allowed] } : entry.tool;
+      const tool = entry.allowed.size !== visible.size ? { ...entry.tool, projectIds: [...entry.allowed] } : entry.tool;
       if (!accessPolicy || id !== 'codex' || !entry.allowed.size || accessPolicy.permission !== 'readWrite') return tool;
       return { ...tool, capabilities: {
         ...tool.capabilities, followup: true, codexTaskFollowup: true, codexInteractive: true, codexAutomaticFollowup: true,
       } };
     });
     const sourceStatus = Object.fromEntries(Array.from(sources, ([id, entry]) => [id,
-      !desktop && entry.source.status === 'ready' && !entry.list().length ? 'empty' : entry.source.status]));
+      entry.source.status === 'ready' && !entry.list().length ? 'empty' : entry.source.status]));
     const addresses = lanUrls();
-    return { name, projects: [...visible.values()], tools, sourceStatus,
+    const toolModels = Object.fromEntries(Array.from(sources, ([id, entry]) => [id, entry.model]).filter(([, model]) => model));
+    return { name, projects: [...visible.values()], tools, sourceStatus, toolModels,
       lanUrls: addresses, lanUrl: addresses[0], iroh: availableIroh(), accessPolicy };
   };
   const unavailable = (status: string) => json(503, { error: status === 'indexing' ? 'indexing' : 'source_unavailable' });
@@ -181,7 +183,10 @@ export async function main(startSidecar: LaunchIroh = launchIroh, startFollowup:
     const interactive = req.headers['x-clovertap-codex-interaction'];
     const automatic = interactive === 'auto';
     const readOnly = grant.permission === 'read';
-    if (toolId !== 'codex' || !codexSource || !codex?.allowed.has(projectId)) return json(404, { error: 'not_found' });
+    if (toolId !== 'codex' || !codexSource || !codex) return json(404, { error: 'not_found' });
+    if (codexSource.status === 'indexing') await codex.refresh();
+    if (!authorizedDevice() || stopping) return json(401, { error: 'unauthorized' });
+    if (!codex.allowed.has(projectId)) return json(404, { error: 'not_found' });
     const body = await followupBody(req, 32 * 1024);
     if (readOnly && body?.checkOnly !== true) return json(403, { error: 'access_revoked' });
     if (!authorizedDevice()) return json(401, { error: 'unauthorized' });
@@ -327,7 +332,7 @@ export async function main(startSidecar: LaunchIroh = launchIroh, startFollowup:
     if (url.pathname === '/v1/sessions') {
       if (!codex) return json(200, { sessions: [] });
       if (codex.source.status !== 'ready') return unavailable(codex.source.status);
-      const list = codex.list().map(({ modelId, modelFamily, ...summary }) => summary);
+      const list = codex.list().map(({ modelId, modelFamily, modelSource, actualModelId, actualModelFamily, ...summary }) => summary);
       return json(200, { sessions: list });
     }
     const v2 = v2Session.exec(url.pathname);
@@ -335,11 +340,13 @@ export async function main(startSidecar: LaunchIroh = launchIroh, startFollowup:
       const [, toolId, project, session, subroute, attachment] = v2;
       const entry = sources.get(toolId);
       if (!entry?.allowed.has(project)) return json(404, { error: 'not_found' });
-      const { source } = entry;
+      const { source, scopeVersion } = entry;
       if (source.status !== 'ready') return unavailable(source.status);
+      const scopeCurrent = () => entry.allowed.has(project) && entry.scopeVersion === scopeVersion;
       if (subroute === 'activity') {
         const activity = await source.activity(project, session);
         if (!accepts()) return json(401, { error: 'unauthorized' });
+        if (!scopeCurrent()) return json(404, { error: 'not_found' });
         return activity ? json(200, activity) : json(404, { error: 'not_found' });
       }
       if (subroute === 'directory') {
@@ -348,6 +355,7 @@ export async function main(startSidecar: LaunchIroh = launchIroh, startFollowup:
         const cursor = before === null ? undefined : Number(before);
         const directory = await source.directory(project, session, cursor);
         if (!accepts()) return json(401, { error: 'unauthorized' });
+        if (!scopeCurrent()) return json(404, { error: 'not_found' });
         return directory ? json(200, directory) : json(404, { error: 'not_found' });
       }
       if (attachment) {
@@ -356,6 +364,7 @@ export async function main(startSidecar: LaunchIroh = launchIroh, startFollowup:
         try {
           const image = await source.attachment(project, session, attachment, url.searchParams.get('size') === 'original');
           if (!accepts()) return json(401, { error: 'unauthorized' });
+          if (!scopeCurrent()) return json(404, { error: 'not_found' });
           if (!image) return json(404, { error: 'image_unavailable' });
           return { status: 200, image };
         } finally { imageRequests--; }
@@ -366,6 +375,7 @@ export async function main(startSidecar: LaunchIroh = launchIroh, startFollowup:
       if ([after, before, around].filter(Boolean).length > 1) return json(400, { error: 'invalid_cursor' });
       const detail = await source.detail(project, session, { after, before, around });
       if (!accepts()) return json(401, { error: 'unauthorized' });
+      if (!scopeCurrent()) return json(404, { error: 'not_found' });
       return detail ? json(200, detail) : json(404, { error: 'not_found' });
     }
     const route = v1Session.exec(url.pathname);
@@ -379,7 +389,9 @@ export async function main(startSidecar: LaunchIroh = launchIroh, startFollowup:
       if (!owner) return json(404, { error: 'not_found' });
       const detail = await codex.source.detail(owner, route[1], { after, before });
       if (detail) {
-        const turns = detail.turns.map(({ modelId, modelFamily, ...turn }) => turn);
+        const turns = detail.turns.map(({ modelId, modelFamily, modelSource, actualModelId, actualModelFamily, messages, ...turn }) => ({
+          ...turn, messages: messages.map(({ modelId, modelFamily, modelSource, actualModelId, actualModelFamily, ...message }) => message),
+        }));
         return json(200, { ...detail, turns });
       }
     }
@@ -511,7 +523,7 @@ export async function main(startSidecar: LaunchIroh = launchIroh, startFollowup:
   const interactionTimer = setInterval(() => interactions.retireRevoked(), 1_000).unref();
   const timers = Array.from(sources.values(), ({ refresh, interval }) => {
     void refresh();
-    return setInterval(() => void refresh(), interval);
+    return setInterval(() => void refresh(true), interval);
   });
   const sourceNames = device().tools.map(({ name }) => name).join('、') || '无';
   const listeners = lanUrls();
@@ -536,6 +548,7 @@ export async function main(startSidecar: LaunchIroh = launchIroh, startFollowup:
     if (stopping) return;
     try {
       pairWindow = openPairWindow({
+        stateDirectory: state,
         language: desktopLanguage,
         issue,
         update: (code) => identity.describeInvite(code, lanUrls(), availableIroh()),
@@ -599,7 +612,7 @@ export async function main(startSidecar: LaunchIroh = launchIroh, startFollowup:
     };
     if (typeof target !== 'string' || target.length > 2048 || /[\x00-\x1f\x7f#]/.test(target) ||
         Object.keys(input).some((key) => key !== 'id' && key !== 'path')) return reply(json(400, { error: 'invalid_request' }));
-    if (target === '/v2/tool-status') return reply(json(200, { device: device(undefined, true) }));
+    if (target === '/v2/tool-status') return reply(json(200, { device: device() }));
     const route = target.split('?', 1)[0];
     const session = v2Session.exec(route);
     if (!desktopReads.has(route) && !session) return reply(json(404, { error: 'not_found' }));

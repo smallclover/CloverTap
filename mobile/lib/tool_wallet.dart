@@ -1,17 +1,22 @@
 part of 'main.dart';
 
 class _ToolBrand extends StatelessWidget {
-  const _ToolBrand(this.toolId, {this.size = 24});
+  const _ToolBrand(this.tool, {this.size = 24, this.walletTile = false});
 
-  final String toolId;
+  final AgentTool tool;
   final double size;
+  final bool walletTile;
 
   @override
   Widget build(BuildContext context) {
-    final brand = cloverToolBrand(toolId);
-    final terminal =
-        Icon(Icons.terminal_rounded, size: 22, color: _colors(context).muted);
-    Widget mark = brand == null
+    final brand = cloverToolBrand(tool.id, displayName: tool.name);
+    final terminal = Icon(
+      Icons.terminal_rounded,
+      key: brand == null ? null : ValueKey('tool-brand-$brand'),
+      size: 22,
+      color: _colors(context).muted,
+    );
+    Widget mark = !cloverBundledToolMarks.contains(brand)
         ? terminal
         : Image.asset(
             'assets/tools/$brand.png',
@@ -20,111 +25,197 @@ class _ToolBrand extends StatelessWidget {
             filterQuality: FilterQuality.medium,
             errorBuilder: (context, error, stack) => terminal,
           );
-    if (brand == 'codex') {
+    if (brand == 'codex' || walletTile && brand != null) {
       mark = DecoratedBox(
         decoration: BoxDecoration(
-          color: _colors(context).hero,
-          borderRadius: BorderRadius.circular(5),
+          color: walletTile
+              ? (brand == 'codex' ? const Color(0xff282b32) : Colors.white)
+              : _colors(context).selected,
+          borderRadius: BorderRadius.circular(walletTile ? 6 : 5),
         ),
         child: Padding(padding: const EdgeInsets.all(3), child: mark),
       );
     }
-    return ExcludeSemantics(
-        child: SizedBox.square(dimension: size, child: mark));
+    return Semantics(
+      image: true,
+      label: switch (brand) {
+        'qoder' => 'Qoder',
+        'antigravity' => 'Google Antigravity IDE',
+        _ => tool.name,
+      },
+      child: ExcludeSemantics(
+          child: SizedBox.square(dimension: size, child: mark)),
+    );
   }
 }
 
-class _ToolWallet extends StatelessWidget {
+class _ToolWallet extends StatefulWidget {
   const _ToolWallet({
     required this.monitor,
     required this.tools,
-    required this.front,
     required this.sessions,
+    required this.portraitMotion,
     required this.moe,
-    required this.onSelect,
+    required this.stacked,
     required this.onOpen,
   });
 
   final Monitor monitor;
   final List<AgentTool> tools;
-  final AgentTool front;
   final List<Session> sessions;
-  final bool moe;
-  final ValueChanged<AgentTool> onSelect, onOpen;
+  final ({int seconds, bool onTap}) portraitMotion;
+  final bool moe, stacked;
+  final ValueChanged<AgentTool> onOpen;
+
+  @override
+  State<_ToolWallet> createState() => _ToolWalletState();
+}
+
+class _ToolWalletState extends State<_ToolWallet> with WidgetsBindingObserver {
+  static const _layerOffset = 34.0;
+  static const _gap = 14.0;
+  static const _moveCurve = Cubic(.2, .85, .28, 1.055);
+  final _portraitPulse = ValueNotifier<String?>(null);
+  final _portraitBounds = <String, GlobalKey>{};
+  Timer? _portraitTimer;
+  String? _lastPortrait;
+  bool _foreground = true;
+
+  @override
+  void initState() {
+    super.initState();
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    _foreground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _schedulePortrait();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ToolWallet oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final toolIds = widget.tools.map((tool) => tool.id).toSet();
+    _portraitBounds.removeWhere((id, _) => !toolIds.contains(id));
+    if (oldWidget.portraitMotion.seconds != widget.portraitMotion.seconds ||
+        oldWidget.moe != widget.moe) {
+      _schedulePortrait();
+    }
+  }
+
+  void _schedulePortrait() {
+    _portraitTimer?.cancel();
+    final seconds = widget.portraitMotion.seconds;
+    if (!widget.moe ||
+        seconds == 0 ||
+        !_foreground ||
+        MediaQuery.disableAnimationsOf(context) ||
+        !TickerMode.of(context) ||
+        !(ModalRoute.isCurrentOf(context) ?? true)) {
+      return;
+    }
+    _portraitTimer = Timer.periodic(
+        Duration(seconds: seconds), (_) => _playVisiblePortrait());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    _schedulePortrait();
+  }
+
+  void _playVisiblePortrait() {
+    final tools = widget.tools;
+    final last = tools.indexWhere((tool) => tool.id == _lastPortrait);
+    final count = widget.stacked ? math.min(1, tools.length) : tools.length;
+    for (var offset = 0; offset < count; offset++) {
+      final index = widget.stacked ? 0 : (last + 1 + offset) % tools.length;
+      final tool = tools[index];
+      final box = _portraitBounds[tool.id]?.currentContext?.findRenderObject();
+      if (box is! RenderBox || !box.hasSize) continue;
+      final viewport = RenderAbstractViewport.maybeOf(box);
+      final face = box.localToGlobal(Offset(box.size.width * .53, 74),
+          ancestor: viewport);
+      if (viewport != null && !viewport.paintBounds.contains(face)) continue;
+      _lastPortrait = tool.id;
+      _portraitPulse.value = tool.id;
+      _portraitPulse.value = null;
+      return;
+    }
+  }
+
+  @override
+  void dispose() {
+    _portraitTimer?.cancel();
+    _portraitPulse.dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final reducedMotion = !moe || MediaQuery.disableAnimationsOf(context);
-    final scale = MediaQuery.textScalerOf(context);
-    final lip = math.max(48.0, scale.scale(16) * 1.25 + 16);
-    final order = [...tools.where((tool) => tool.id != front.id), front];
-    final latestReports = <String, Session>{};
+    final _ToolWallet(
+      :monitor,
+      :tools,
+      :sessions,
+      :portraitMotion,
+      :moe,
+      :stacked,
+      :onOpen,
+    ) = widget;
+    final duration = !moe || MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 260);
+    final reports = monitor.cardModels(sessions);
+    final counts = <String, int>{};
     for (final session in sessions) {
-      if (session.reportedModel != null) {
-        latestReports.putIfAbsent(session.tool.id, () => session);
-      }
+      if (!monitor.shares(session.tool.id, session.projectId)) continue;
+      counts.update(session.tool.id, (count) => count + 1, ifAbsent: () => 1);
     }
     return Semantics(
       container: true,
-      label: MobileCopy.selectToolCard.of(context),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final width = math.min(constraints.maxWidth, 460.0);
-          final height = math.max(
-            width / 1.64,
-            lip + 83 + scale.scale(11) * 1.3 + scale.scale(21) * 2.3,
-          );
-          final deck = SizedBox(
-            width: width,
-            height: height + lip * (order.length - 1),
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                for (final (index, tool) in order.indexed)
-                  AnimatedPositioned(
-                    key: ValueKey(tool.id),
-                    duration: reducedMotion
-                        ? Duration.zero
-                        : const Duration(milliseconds: 360),
-                    curve: Curves.easeOutCubic,
-                    top: index * lip,
-                    left:
-                        math.min(10, (order.length - 1 - index) * 5).toDouble(),
-                    right:
-                        math.min(10, (order.length - 1 - index) * 5).toDouble(),
-                    height: height,
-                    child: _WalletCard(
-                      key: ValueKey('wallet-card-${tool.id}'),
-                      monitor: monitor,
-                      tool: tool,
-                      latest: latestReports[tool.id],
-                      moe: moe,
-                      selected: tool.id == front.id,
-                      lip: lip,
-                      onSelect: () => onSelect(tool),
-                      onOpen: () => onOpen(tool),
-                    ),
-                  ),
-              ],
-            ),
-          );
-          return Align(
-            alignment: Alignment.centerLeft,
-            child: GestureDetector(
-              onHorizontalDragEnd: tools.length < 2
-                  ? null
-                  : (details) {
-                      final speed = details.primaryVelocity ?? 0;
-                      if (speed.abs() < 70) return;
-                      final index =
-                          tools.indexWhere((tool) => tool.id == front.id);
-                      onSelect(
-                          tools[(index + (speed < 0 ? 1 : -1)) % tools.length]);
-                    },
-              child: deck,
-            ),
-          );
-        },
+      label: MobileCopy.toolCardsLabel.of(context),
+      child: AnimatedContainer(
+        duration: duration,
+        // Keep the scroll extent monotonic while the cards overshoot.
+        curve: const Cubic(.2, .85, .28, 1),
+        height: _WalletCard.height +
+            (tools.length - 1) *
+                (stacked ? _layerOffset : _WalletCard.height + _gap),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            for (final (index, tool) in tools.indexed.toList().reversed)
+              AnimatedPositioned(
+                key: ValueKey(tool.id),
+                duration: duration,
+                curve: _moveCurve,
+                top: stacked
+                    ? (tools.length - 1 - index) * _layerOffset
+                    : index * (_WalletCard.height + _gap),
+                left: 0,
+                right: 0,
+                height: _WalletCard.height,
+                child: _WalletCard(
+                  key: ValueKey('wallet-card-${tool.id}'),
+                  monitor: monitor,
+                  tool: tool,
+                  report: reports[tool.id],
+                  sessionCount: counts[tool.id] ?? 0,
+                  portraitMotion: portraitMotion,
+                  portraitPulse: _portraitPulse,
+                  portraitBounds:
+                      _portraitBounds.putIfAbsent(tool.id, GlobalKey.new),
+                  moe: moe,
+                  stacked: stacked,
+                  onOpen: stacked && index > 0 ? null : () => onOpen(tool),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -135,298 +226,415 @@ class _WalletCard extends StatelessWidget {
     super.key,
     required this.monitor,
     required this.tool,
-    required this.latest,
-    required this.selected,
+    required this.report,
+    required this.sessionCount,
+    required this.portraitMotion,
+    required this.portraitPulse,
+    required this.portraitBounds,
     required this.moe,
-    required this.lip,
-    required this.onSelect,
+    required this.stacked,
     required this.onOpen,
   });
 
+  static const height = 187.0;
+  static const _headerHeight = 48.0;
+
   final Monitor monitor;
   final AgentTool tool;
-  final Session? latest;
-  final double lip;
-  final bool selected, moe;
-  final VoidCallback onSelect, onOpen;
+  final ToolCardModel? report;
+  final int sessionCount;
+  final ({int seconds, bool onTap}) portraitMotion;
+  final ValueListenable<String?> portraitPulse;
+  final GlobalKey portraitBounds;
+  final bool moe, stacked;
+  final VoidCallback? onOpen;
+
+  MobileCopy? get _headerStatus {
+    if (monitor.connection == Connection.offline)
+      return MobileCopy.offlineCache;
+    if (monitor.liveDeviceMetadata) {
+      switch (tool.status) {
+        case ToolSourceStatus.indexing:
+          return MobileCopy.indexing;
+        case ToolSourceStatus.unavailable:
+          return MobileCopy.sourceUnavailable;
+        case ToolSourceStatus.empty:
+          return MobileCopy.noSharedSessionsYet;
+        case ToolSourceStatus.unknown:
+        case ToolSourceStatus.ready:
+          break;
+      }
+    }
+    if (monitor.online && monitor.sessionListCurrent) {
+      return sessionCount == 0 ? MobileCopy.noSharedSessionsYet : null;
+    }
+    return switch (monitor.connection) {
+      Connection.checkingSource => MobileCopy.indexing,
+      Connection.sourceUnavailable => MobileCopy.sourceUnavailable,
+      _ => sessionCount > 0 || !monitor.liveDeviceMetadata
+          ? MobileCopy.cached
+          : MobileCopy.checking,
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
-    final artwork =
-        _DeviceArtwork.forSession(monitor, latest, fallbackTool: tool);
-    final palette = _DevicePalette.forModel(artwork.family, artwork.effect);
+    final model = _modelFromCard(report);
+    final family = _toolModelVisualFamily(model, toolId: tool.id);
+    final brand = cloverToolBrand(tool.id, displayName: tool.name) ?? tool.id;
+    final character =
+        family ?? (!model.reported && brand == 'opencode' ? 'opencode' : '');
+    final palette = _DevicePalette.forModel(family, _ToolModelEffect.of(model));
     final colors = _colors(context);
-    final ink = colors.ink;
-    final muted = colors.muted;
-    final follows = selected ? _FollowScope.of(context) : null;
-    final model = artwork.reportedName == null ? MobileCopy.modelNotReported.of(context) : artwork.name;
-    final headerStatus = monitor.online
-        ? switch (tool.status) {
-            ToolSourceStatus.ready || ToolSourceStatus.empty => MobileCopy.available.of(context),
-            ToolSourceStatus.unknown => MobileCopy.sharedLabel.of(context),
-            ToolSourceStatus.indexing => MobileCopy.indexing.of(context),
-            ToolSourceStatus.unavailable => MobileCopy.sourceUnavailable.of(context),
-          }
-        : MobileCopy.cached.of(context);
-    final statusInk =
-        moe && monitor.online && tool.status == ToolSourceStatus.unavailable
-            ? _moeError.ink
-            : muted;
-    final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(15),
-      side: BorderSide(
-        color: moe
-            ? const Color(0xffd7d0df)
-            : selected
-                ? colors.muted
-                : colors.line,
-      ),
-    );
-    void selectCard() {
-      if (!selected) onSelect();
-    }
+    final bodyActive = onOpen != null;
+    final follows = !moe && bodyActive ? SessionFollowsScope.of(context) : null;
+    final canWatch =
+        follows != null && (tool.supportsActivity || tool.supportsCompletion);
+    final awaitingModel = report == null && monitor.modelEvidencePending;
+    final source = _cardModelSource(context, report,
+        cached: !monitor.cardModelCurrent(report), forWallet: true);
+    final name = model.reported
+        ? _toolSessionModelName(model, toolId: tool.id)
+        : (awaitingModel
+                ? MobileCopy.statusUnconfirmed
+                : MobileCopy.modelNotReported)
+            .of(context);
+    final reply = model.isSelection ? model.actualReply : null;
+    final detail = reply != null && reply.id != model.id
+        ? '${MobileCopy.actualReplyModel.of(context)} · ${_toolSessionModelName(reply, toolId: tool.id)}'
+        : _unknownAutoReply(context, model,
+            label: MobileCopy.walletReplyModelNotReported);
+    final headerStatus = _headerStatus;
+    final countLabel = MobileCopy.sessionCount.of(context, [sessionCount]);
+    final statusLabel = headerStatus?.of(context) ?? countLabel;
+    final openLabel = headerStatus != null && sessionCount > 0
+        ? MobileCopy.viewSessionsCount.of(context, [sessionCount])
+        : MobileCopy.viewSessions.of(context);
+    final openToolLabel = MobileCopy.viewToolSessions.of(context, [tool.name]);
+    final countKnown = headerStatus == null ||
+        sessionCount > 0 ||
+        headerStatus == MobileCopy.noSharedSessionsYet;
+    final openSemantics =
+        countKnown ? '$openToolLabel · $countLabel' : openToolLabel;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final tint = !moe
+        ? colors.surface
+        : switch (brand) {
+            'codex' => Color(dark ? 0xff554a62 : 0xffe9e0f1),
+            'claude-code' || 'claude' => Color(dark ? 0xff5e4c3e : 0xfff3dfd1),
+            'opencode' => Color(dark ? 0xff515d70 : 0xffd9e1f1),
+            _ =>
+              Color.lerp(colors.surface, Color(palette.end), dark ? .28 : .65)!,
+          };
+    final ink = !moe ? colors.ink : Color(dark ? 0xfffbf8fa : 0xff302b34);
+    final rim = moe ? Color.lerp(tint, ink, .14)! : colors.line;
+    final secondary = moe ? Color.lerp(ink, tint, .17)! : colors.muted;
+    final statusInk = headerStatus == MobileCopy.sourceUnavailable
+        ? _errorColors(context).ink
+        : moe &&
+                headerStatus != null &&
+                headerStatus != MobileCopy.noSharedSessionsYet
+            ? Color(dark ? 0xffefdbba : 0xff6b4c28)
+            : secondary;
+    final largeText = MediaQuery.textScalerOf(context).scale(16) > 20;
+    final modelSize =
+        moe && MediaQuery.sizeOf(context).width <= 370 ? 18.0 : 19.0;
 
-    return Material(
-      color: colors.surface,
-      shape: shape,
-      elevation: moe ? (selected ? 3 : 1) : 0,
-      shadowColor: const Color(0x40211b36),
-      clipBehavior: Clip.antiAlias,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          if (moe) _ModelPrint(palette, texture: selected),
-          if (moe && selected)
-            _WalletPortraitLayer(portrait: artwork.portrait ?? '', animate: true),
-          Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: selectCard,
-              excludeFromSemantics: true,
-              canRequestFocus: false,
-              splashFactory: moe ? null : NoSplash.splashFactory,
-            ),
-          ),
-          Align(
-            alignment: Alignment.topCenter,
-            child: Semantics(
-              button: true,
-              selected: selected,
-              child: Material(
-                color: moe ? const Color(0x40ffffff) : colors.tint,
-                child: InkWell(
-                  key: ValueKey('wallet-header-${tool.id}'),
-                  onTap: selectCard,
-                  splashFactory: moe ? null : NoSplash.splashFactory,
-                  child: SizedBox(
-                    height: lip,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 13),
-                      child: Row(
-                        children: [
-                          _ToolBrand(tool.id),
-                          const SizedBox(width: 7),
-                          Expanded(
-                            child: Text(
-                              tool.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: ink,
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
+    // Claim the visible surface while other cards move underneath it.
+    return Listener(
+      behavior: HitTestBehavior.opaque,
+      child: Material(
+        color: tint,
+        elevation: moe ? (stacked ? 3 : 1) : 0,
+        shadowColor: colors.ink.withValues(alpha: .18),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(moe ? 22 : 19),
+          side: BorderSide(color: rim),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.all(1),
+          child: Stack(
+            children: [
+              Positioned.fill(
+                top: _headerHeight,
+                child: ExcludeSemantics(
+                  excluding: !bodyActive,
+                  child: IgnorePointer(
+                    ignoring: !bodyActive,
+                    child: Stack(
+                      children: [
+                        if (moe && !awaitingModel) ...[
+                          Positioned.fill(child: _WalletOrbit(ink: ink)),
+                          Positioned.fill(
+                            child: FractionallySizedBox(
+                              key: ValueKey('wallet-portrait-${tool.id}'),
+                              alignment: Alignment.centerRight,
+                              widthFactor: .52,
+                              child: SizedBox.expand(
+                                key: portraitBounds,
+                                child: CloverToolBackdrop(
+                                  toolId: character,
+                                  walletCard: true,
+                                  portraitMotion: portraitMotion,
+                                  portraitPulse: portraitPulse,
+                                  portraitPulseKey: tool.id,
+                                  suspendPortraitMotion: !bodyActive,
+                                ),
                               ),
                             ),
                           ),
-                          const SizedBox(width: 6),
-                          Text(headerStatus,
-                              style: TextStyle(color: statusInk, fontSize: 11)),
+                          Positioned.fill(
+                            child: IgnorePointer(
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    colors: [tint, tint.withValues(alpha: 0)],
+                                    stops: [.28, largeText ? .92 : .80],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
                         ],
+                        Align(
+                          alignment: Alignment.topLeft,
+                          child: FractionallySizedBox(
+                            alignment: Alignment.topLeft,
+                            widthFactor: largeText ? .80 : .65,
+                            child: Padding(
+                              key: ValueKey('wallet-evidence-${tool.id}'),
+                              padding: const EdgeInsets.only(left: 16, top: 11),
+                              child: _WalletModelEvidence(
+                                name: name,
+                                source: source,
+                                detail: detail,
+                                modelSize: modelSize,
+                                ink: ink,
+                                secondary: secondary,
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (bodyActive)
+                          Positioned(
+                            left: 16,
+                            right: canWatch ? 60 : 16,
+                            bottom: 8,
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton.icon(
+                                key: const ValueKey('wallet-open-tool'),
+                                onPressed: onOpen,
+                                style: TextButton.styleFrom(
+                                  minimumSize: const Size(0, 48),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10),
+                                  foregroundColor: colors.accent,
+                                  backgroundColor: moe ? colors.surface : null,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(18),
+                                  ),
+                                  textStyle: Theme.of(context)
+                                      .textTheme
+                                      .labelLarge
+                                      ?.copyWith(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600),
+                                ),
+                                iconAlignment: IconAlignment.end,
+                                icon: const Icon(Icons.chevron_right, size: 16),
+                                label: Semantics(
+                                  label: openSemantics,
+                                  excludeSemantics: true,
+                                  child: Text(openLabel,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis),
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (canWatch)
+                          Positioned(
+                            right: 8,
+                            bottom: 8,
+                            child: ToolWatchButton(
+                              key: ValueKey((monitor.hostId, tool.id)),
+                              follows: follows,
+                              monitor: monitor,
+                              tool: tool,
+                              backgroundOpacity: .88,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              Semantics(
+                key: ValueKey('wallet-header-${tool.id}'),
+                container: true,
+                label: '${tool.name} · $statusLabel',
+                excludeSemantics: true,
+                child: SizedBox(
+                  height: _headerHeight,
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                        16, 0, 16, stacked && largeText ? 7 : 0),
+                    child: MediaQuery.withClampedTextScaling(
+                      maxScaleFactor: 1.6,
+                      child: LayoutBuilder(
+                        builder: (context, constraints) => Row(
+                          children: [
+                            _ToolBrand(tool, size: 23, walletTile: moe),
+                            const SizedBox(width: 7),
+                            Expanded(
+                              child: Text(
+                                tool.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    fontSize: 16,
+                                    height: 1.25,
+                                    fontWeight: FontWeight.w600,
+                                    color: ink),
+                              ),
+                            ),
+                            const SizedBox(width: 7),
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                  maxWidth: constraints.maxWidth * .53),
+                              child: Text(
+                                statusLabel,
+                                maxLines: stacked ? 1 : 2,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.end,
+                                style: TextStyle(
+                                  color: statusInk,
+                                  fontSize: 12,
+                                  fontWeight: headerStatus == null
+                                      ? FontWeight.normal
+                                      : FontWeight.w600,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures()
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
+            ],
           ),
-          if (selected)
-            Positioned(
-              left: 15,
-              bottom: 7,
-              right: 12,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Expanded(
-                    flex: 6,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (moe) ...[
-                          const _WalletChip(),
-                          const SizedBox(height: 9),
-                        ],
-                        if (artwork.reportedName != null)
-                          Text(MobileCopy.lastUsedModel.of(context),
-                              style: TextStyle(color: muted, fontSize: 11)),
-                        Tooltip(
-                          message: artwork.reportedName ?? model,
-                          child: Text(
-                            model,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: ink,
-                              fontSize: 21,
-                              height: 1.13,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        OutlinedButton.icon(
-                          key: const ValueKey('wallet-open-tool'),
-                          onPressed: onOpen,
-                          style: OutlinedButton.styleFrom(
-                            minimumSize: const Size(0, 36),
-                            tapTargetSize: MaterialTapTargetSize.padded,
-                            padding:
-                                const EdgeInsets.symmetric(horizontal: 12),
-                            backgroundColor: moe
-                                ? colors.selected.withValues(alpha: .12)
-                                : null,
-                            foregroundColor: moe ? const Color(0xff59427e) : ink,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(9),
-                            ),
-                          ).copyWith(
-                            side: moe
-                                ? const WidgetStatePropertyAll(BorderSide.none)
-                                : WidgetStateProperty.resolveWith((states) =>
-                                    BorderSide(
-                                      color: colors.accent,
-                                      width: states.contains(WidgetState.focused) ? 2 : 1.5,
-                                    )),
-                            overlayColor: WidgetStateProperty.resolveWith(
-                                (states) => states
-                                        .contains(WidgetState.pressed)
-                                    ? colors.accent.withValues(alpha: .12)
-                                    : states.contains(WidgetState.focused) ||
-                                            states
-                                                .contains(WidgetState.hovered)
-                                        ? colors.accent.withValues(alpha: .07)
-                                        : Colors.transparent),
-                          ),
-                          iconAlignment: IconAlignment.end,
-                          icon: const Icon(Icons.chevron_right, size: 16),
-                          label: Text(MobileCopy.openTool.of(context)),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Spacer(flex: 3),
-                  if (follows != null &&
-                      (tool.supportsActivity || tool.supportsCompletion))
-                    Material(
-                      color: (moe ? colors.surface : colors.tint)
-                          .withValues(alpha: .12),
-                      borderRadius: BorderRadius.circular(10),
-                      child: ToolWatchButton(
-                        key: ValueKey((monitor.hostId, tool.id)),
-                        follows: follows,
-                        monitor: monitor,
-                        tool: tool,
-                        backgroundOpacity: .12,
-                      ),
-                    ),
-                ],
-              ),
-            ),
+        ),
+      ),
+    );
+  }
+}
+
+class _WalletModelEvidence extends StatelessWidget {
+  const _WalletModelEvidence({
+    required this.name,
+    required this.source,
+    required this.detail,
+    required this.modelSize,
+    required this.ink,
+    required this.secondary,
+  });
+
+  final String name;
+  final String? source, detail;
+  final double modelSize;
+  final Color ink, secondary;
+
+  @override
+  Widget build(BuildContext context) {
+    final scale = MediaQuery.textScalerOf(context);
+    final supporting = TextStyle(color: secondary, fontSize: 12, height: 1.25);
+
+    Widget line(String text, TextStyle style, {int maxLines = 1}) => Tooltip(
+          message: text,
+          excludeFromSemantics: true,
+          child: Text(text,
+              style: style,
+              maxLines: maxLines,
+              overflow: TextOverflow.ellipsis),
+        );
+
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: detail == null ? 1.6 : 1.3,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          line(
+            name,
+            TextStyle(
+                color: ink,
+                fontSize: modelSize,
+                height: 1.16,
+                fontWeight: FontWeight.w600,
+                letterSpacing: -.42),
+            maxLines:
+                detail == null && (source == null || scale.scale(12) <= 13.2)
+                    ? 2
+                    : 1,
+          ),
+          if (source case final label?) ...[
+            const SizedBox(height: 2),
+            line(label, supporting),
+          ],
+          if (detail case final label?)
+            line(label, supporting, maxLines: scale.scale(12) <= 13.2 ? 2 : 1),
         ],
       ),
     );
   }
 }
 
-class _WalletChip extends StatelessWidget {
-  const _WalletChip();
+class _WalletOrbit extends StatelessWidget {
+  const _WalletOrbit({required this.ink});
+
+  final Color ink;
 
   @override
-  Widget build(BuildContext context) => const SizedBox(
-        key: ValueKey('wallet-contact-chip'),
-        width: 33,
-        height: 24,
-        child: CustomPaint(painter: _WalletChipPainter()),
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, constraints) {
+          final diameter = constraints.maxWidth * .48;
+          return Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned(
+                top: -9,
+                right: -constraints.maxWidth * .02 - 9,
+                width: diameter + 18,
+                height: diameter + 18,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border:
+                        Border.all(color: ink.withValues(alpha: .05), width: 9),
+                  ),
+                ),
+              ),
+              Positioned(
+                top: 0,
+                right: -constraints.maxWidth * .02,
+                width: diameter,
+                height: diameter,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: ink.withValues(alpha: .17)),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
       );
-}
-
-class _WalletChipPainter extends CustomPainter {
-  const _WalletChipPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final face = (Offset.zero & size).deflate(.5);
-    final plate = RRect.fromRectAndRadius(face, const Radius.circular(5.5));
-    const metal = LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [
-        Color(0xffad9463),
-        Color(0xfff0deab),
-        Color(0xffad9561),
-        Color(0xffcfbd8f)
-      ],
-      stops: [0, .44, .76, 1],
-    );
-    final rim = Paint()
-      ..color = const Color(0xffb6a172)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = .85;
-    canvas.drawRRect(plate, Paint()..shader = metal.createShader(face));
-    canvas.save();
-    canvas.clipRRect(plate);
-    final glint = Path()
-      ..moveTo(7, 0)
-      ..lineTo(13, 0)
-      ..lineTo(28, 24)
-      ..lineTo(22, 24)
-      ..close();
-    canvas.drawPath(glint, Paint()..color = const Color(0x28fff8d7));
-
-    final divisions = Path()
-      ..moveTo(8, 1)
-      ..lineTo(8, 6.5)
-      ..lineTo(13, 10)
-      ..moveTo(8, 23)
-      ..lineTo(8, 17.5)
-      ..lineTo(13, 14)
-      ..moveTo(25, 1)
-      ..lineTo(25, 6.5)
-      ..lineTo(20, 10)
-      ..moveTo(25, 23)
-      ..lineTo(25, 17.5)
-      ..lineTo(20, 14)
-      ..moveTo(1, 12)
-      ..lineTo(12, 12)
-      ..moveTo(21, 12)
-      ..lineTo(32, 12);
-    final engraving = Paint()
-      ..color = const Color(0xff78694c)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = .70
-      ..strokeJoin = StrokeJoin.round;
-    canvas.drawPath(divisions.shift(const Offset(.25, .45)),
-        engraving..color = const Color(0xaafff2c4));
-    canvas.drawPath(divisions, engraving..color = const Color(0xff78694c));
-
-    const contact = Rect.fromLTRB(11.5, 6, 21.5, 18);
-    final pad = RRect.fromRectAndRadius(contact, const Radius.circular(2.7));
-    canvas.drawRRect(pad, Paint()..shader = metal.createShader(contact));
-    canvas.drawRRect(pad, engraving);
-    canvas.restore();
-    canvas.drawRRect(plate, rim);
-  }
-
-  @override
-  bool shouldRepaint(_WalletChipPainter oldDelegate) => false;
 }

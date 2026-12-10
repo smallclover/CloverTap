@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:clover_tap/bridge.dart';
 import 'package:clover_tap/main.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
@@ -12,11 +15,16 @@ class FixtureBridge extends DesktopBridge {
   final phones = <Json>[];
   final readPaths = <String>[];
   bool minimal = false;
+  bool running = true;
+  bool failPhoneRead = false;
+  bool failPermission = false;
+  Completer<Json>? nextPhoneRead;
+  final phoneActions = <(String, Json)>[];
   Json? pairingRequest;
   String relayUrl = '';
   Json get state => {
     'host': '示例电脑',
-    'running': true,
+    'running': running,
     'started': true,
     'iroh': true,
     'lanUrls': ['https://192.168.1.20:39999'],
@@ -62,7 +70,7 @@ class FixtureBridge extends DesktopBridge {
               'id': 'opencode',
               'kind': 'api',
               'name': 'OpenCode',
-              'status': 'manual',
+              'status': 'found',
             },
             {
               'id': 'deepseek-harness',
@@ -99,8 +107,14 @@ class FixtureBridge extends DesktopBridge {
         entries.add(values['tool']);
         return state;
       case 'listPhones':
+        final pending = nextPhoneRead;
+        nextPhoneRead = null;
+        if (pending != null) return pending.future;
+        if (failPhoneRead) throw StateError('synthetic list failure');
         return {'phones': phones};
       case 'setPhonePermission':
+        phoneActions.add((op, values));
+        if (failPermission) throw StateError('synthetic permission failure');
         final phone = phones.firstWhere((p) => p['id'] == values['phoneId']);
         (phone['permissions'] as Json)[values['channel'] as String] =
             values['permission'];
@@ -109,15 +123,23 @@ class FixtureBridge extends DesktopBridge {
         phones.firstWhere((p) => p['id'] == values['phoneId'])['name'] =
             values['name'];
         return {'phones': phones};
+      case 'revokePhone':
+        phoneActions.add((op, values));
+        phones.firstWhere((p) => p['id'] == values['phoneId'])['permissions'] =
+            {'lan': 'none', 'remote': 'none'};
+        return {'phones': phones};
       case 'removePhone':
+        phoneActions.add((op, values));
         phones.removeWhere((p) => p['id'] == values['phoneId']);
         return {'phones': phones};
       case 'revokePhones':
+        phoneActions.add((op, values));
         for (final phone in phones) {
           phone['permissions'] = {'lan': 'none', 'remote': 'none'};
         }
         return {'phones': phones};
       case 'unbindPhones':
+        phoneActions.add((op, values));
         phones.clear();
         return {'phones': phones};
       case 'theme':
@@ -191,6 +213,90 @@ class WorkspaceBridge extends FixtureBridge {
   }
 }
 
+class QuickBindBridge extends FixtureBridge {
+  bool fail = false, pending = false;
+  final attempts = <Json>[];
+
+  @override
+  Future<dynamic> call(String op, [Json values = const {}]) async {
+    if (op == 'discover') {
+      return {
+        'tools': [
+          {
+            'id': pending ? 'opencode' : 'workbuddy',
+            'name': pending ? 'OpenCode' : 'WorkBuddy',
+            'kind': pending ? 'api' : 'directory',
+            'status': 'found',
+          },
+        ],
+      };
+    }
+    if (op == 'configureTool') {
+      attempts.add(values);
+      if (fail) throw StateError('synthetic binding failure');
+      return <String, dynamic>{
+        'bindingPending': pending,
+        'tools': [values['tool']],
+      };
+    }
+    return super.call(op, values);
+  }
+}
+
+class QoderScopeBridge extends FixtureBridge {
+  final writes = <Json>[];
+  final sharedOnly = List.generate(
+    6,
+    (index) => {
+      'id': 'shared-$index',
+      'name': 'Other tool $index',
+      'root': r'C:\other' + '$index',
+    },
+  );
+  final choices = List.generate(
+    9,
+    (index) => {
+      'id': 'qoder-$index',
+      'name': 'Qoder project $index',
+      'root': r'C:\qoder' + '$index',
+    },
+  );
+  Json? retained;
+
+  @override
+  Future<dynamic> call(String op, [Json values = const {}]) async {
+    if (op == 'discover')
+      return {
+        'tools': [
+          {
+            'id': 'qoder',
+            'name': 'Qoder',
+            'kind': 'directory',
+            'status': 'found',
+          },
+        ],
+      };
+    if (op == 'preview') {
+      return {
+        'status': 'ready',
+        'previewToken': 'qoder-preview',
+        'projects': choices,
+        'sharedProjects': sharedOnly,
+        'scopeMode': 'discovered',
+        'scopeProjects': [...choices, if (retained != null) retained!],
+        'sessionCount': 9,
+      };
+    }
+    if (op == 'configureTool') {
+      writes.add(values);
+      return {
+        'tools': [values['tool']],
+      };
+    }
+    return super.call(op, values);
+  }
+}
+
 void main() {
   final dispatcher =
       TestWidgetsFlutterBinding.ensureInitialized().platformDispatcher;
@@ -209,6 +315,170 @@ void main() {
         });
   });
   tearDown(dispatcher.clearLocalesTestValue);
+
+  testWidgets(
+    'Qoder all-to-one submits only the chosen source project and retains explicit old grants',
+    (tester) async {
+      tester.view.physicalSize = const Size(1180, 860);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final bridge = QoderScopeBridge();
+      Json saved = {
+        'id': 'qoder',
+        'enabled': true,
+        'projectMode': 'discovered',
+      };
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('zh', 'CN'),
+          supportedLocales: const [Locale('zh', 'CN')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showDialog<Json>(
+                  context: context,
+                  builder: (_) => ToolSetup(
+                    bridge: bridge,
+                    configured: [saved],
+                    original: saved,
+                    revision: 'first',
+                  ),
+                ),
+                child: const Text('打开来源管理'),
+              ),
+            ),
+          ),
+        ),
+      );
+      Future<void> enter() async {
+        await tester.tap(find.text('打开来源管理'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('选择共享项目'));
+        await tester.pumpAndSettle();
+      }
+
+      await enter();
+      expect(find.text('Other tool 0'), findsNothing);
+      await tester.tap(find.text('Qoder project 0'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(bridge.writes.single['tool']['projectIds'], ['qoder-0']);
+      expect(bridge.writes.single['previewToken'], 'qoder-preview');
+      bridge.retained = {'id': 'earlier-project', 'unavailable': true};
+      saved = {
+        ...saved,
+        'projectIds': ['earlier-project', 'qoder-0'],
+      };
+      await enter();
+      await tester.scrollUntilVisible(
+        find.text('此前共享的项目'),
+        220,
+        scrollable: find.byType(Scrollable).last,
+      );
+      final tile = tester.widget<CheckboxListTile>(
+        find.widgetWithText(CheckboxListTile, '此前共享的项目'),
+      );
+      expect(tile.value, true);
+      await tester.tap(find.text('此前共享的项目'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(bridge.writes.last['tool']['projectIds'], ['qoder-0']);
+    },
+  );
+
+  testWidgets(
+    'catalog binds a zero-session tool with one tap and can retry a failed request',
+    (tester) async {
+      final bridge = QuickBindBridge();
+      Json? binding;
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('zh', 'CN'),
+          supportedLocales: const [Locale('zh', 'CN')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () async {
+                  binding = await showDialog<Json>(
+                    context: context,
+                    builder: (_) => ToolSetup(
+                      bridge: bridge,
+                      configured: const [],
+                      revision: 'first',
+                    ),
+                  );
+                },
+                child: const Text('打开绑定'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('打开绑定'));
+      await tester.pumpAndSettle();
+      expect(find.text('与有权限的配对手机共享当前和未来项目的会话。'), findsOneWidget);
+      bridge.fail = true;
+      await tester.tap(find.text('绑定并共享全部'));
+      await tester.pumpAndSettle();
+      expect(binding, isNull);
+      expect(bridge.attempts, hasLength(1));
+      expect(find.textContaining('synthetic binding failure'), findsOneWidget);
+      bridge.fail = false;
+      await tester.tap(find.text('绑定并共享全部'));
+      await tester.pumpAndSettle();
+      expect(bridge.attempts, hasLength(2));
+      expect(bridge.attempts.last, {
+        'tool': {
+          'id': 'workbuddy',
+          'enabled': true,
+          'projectMode': 'discovered',
+        },
+        'revision': 'first',
+        'autoPreview': true,
+      });
+      expect(binding?['tools'], isNotEmpty);
+    },
+  );
+
+  testWidgets(
+    'catalog binds OpenCode once and explains how to recover an unavailable service',
+    (tester) async {
+      final bridge = QuickBindBridge()..pending = true;
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('zh', 'CN'),
+          supportedLocales: const [Locale('zh', 'CN')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showDialog<Json>(
+                  context: context,
+                  builder: (_) => ToolSetup(
+                    bridge: bridge,
+                    configured: const [],
+                    revision: 'first',
+                  ),
+                ),
+                child: const Text('打开绑定'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('打开绑定'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('绑定并共享全部'));
+      await tester.pumpAndSettle();
+      expect(bridge.attempts, hasLength(1));
+      expect(find.textContaining('已绑定 OpenCode'), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'language preference survives restart and follows ordered system changes',
@@ -323,20 +593,26 @@ void main() {
         ]);
       await tester.pumpWidget(DesktopApp(const [], serviceBridge: bridge));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Settings').last);
+      await tester.tap(find.byTooltip('Paired phones'));
       await tester.pumpAndSettle();
       expect(find.text('Phone · 002B'), findsOneWidget);
-      await tester.tap(find.byTooltip('Manage $userName'));
+      final lan = find.byKey(const ValueKey(('0000002a', 'lan')));
+      final remote = find.byKey(const ValueKey(('0000002a', 'remote')));
+      expect(tester.getTopLeft(lan).dy, lessThan(tester.getTopLeft(remote).dy));
+      await tester.tap(remote);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Remote permissions…'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Read and write'));
+      await tester.tap(
+        find.widgetWithText(PopupMenuItem<String>, 'Read and write'),
+      );
       await tester.pumpAndSettle();
       expect(find.text('Allow reading and writing'), findsOneWidget);
       language = 'ja';
       dispatcher.localesTestValue = const [Locale('ja')];
       await tester.pumpAndSettle();
-      expect(find.text('${userName}にリモート経由の読み書きを許可しますか？'), findsOneWidget);
+      expect(
+        find.text('$userName · ID 002Aにリモート経由の読み書きを許可しますか？'),
+        findsOneWidget,
+      );
       await tester.tap(find.text('読み書きを許可'));
       await tester.pumpAndSettle();
       expect(bridge.phones.first['name'], userName);
@@ -409,7 +685,7 @@ void main() {
   testWidgets(
     'narrow desktop shows the icon preference, manages two phones and polls tool status only',
     (tester) async {
-      tester.view.physicalSize = const Size(580, 800);
+      tester.view.physicalSize = const Size(531.25, 1050);
       tester.view.devicePixelRatio = 1.25;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
@@ -446,21 +722,23 @@ void main() {
       await tester.pumpWidget(DesktopApp(const [], serviceBridge: bridge));
       await tester.pumpAndSettle();
       expect(find.text('CloverTap'), findsNothing);
-      expect(find.text('已配对 2 台'), findsOneWidget);
+      expect(find.text('2'), findsOneWidget);
       expect(find.text('配对手机'), findsOneWidget);
       await tester.tap(find.text('配对手机'));
       await tester.pumpAndSettle();
       expect(bridge.pairingRequest, isEmpty);
       expect(find.text('局域网扫码'), findsNothing);
       expect(find.text('远程扫码'), findsNothing);
-      await tester.tap(find.text('已配对手机'));
+      await tester.tap(find.byTooltip('已配对手机'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('管理 甲手机'));
+      expect(find.text('管理所有设备'), findsOneWidget);
+      await tester.tap(
+        find.byKey(
+          const ValueKey(('00000000000000000000000000000001', 'remote')),
+        ),
+      );
       await tester.pumpAndSettle();
-
-      await tester.tap(find.text('远程权限…'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('读写'));
+      await tester.tap(find.widgetWithText(PopupMenuItem<String>, '读写'));
       await tester.pumpAndSettle();
       expect((bridge.phones.first['permissions'] as Json)['remote'], 'read');
       await tester.tap(find.text('允许读写'));
@@ -473,7 +751,7 @@ void main() {
         'lan': 'readWrite',
         'remote': 'read',
       });
-      await tester.tap(find.byTooltip('管理 乙手机'));
+      await tester.tap(find.byTooltip('管理 乙手机 · 编号 0002'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('解除配对…'));
       await tester.pumpAndSettle();
@@ -481,6 +759,8 @@ void main() {
       await tester.tap(find.text('解除配对'));
       await tester.pumpAndSettle();
       expect(bridge.phones.single['name'], '甲手机');
+      await tester.tap(find.text('管理所有设备'));
+      await tester.pumpAndSettle();
       final revoke = find.text('撤销全部手机授权');
       await tester.scrollUntilVisible(
         revoke,
@@ -506,6 +786,20 @@ void main() {
       await tester.tap(find.text('解除配对'));
       await tester.pumpAndSettle();
       expect(bridge.phones, isEmpty);
+      expect(bridge.phoneActions.map((request) => request.$1), [
+        'setPhonePermission',
+        'removePhone',
+        'revokePhones',
+        'unbindPhones',
+      ]);
+      expect(bridge.phoneActions.first.$2, {
+        'phoneId': '00000000000000000000000000000001',
+        'channel': 'remote',
+        'permission': 'readWrite',
+      });
+      await tester.tap(find.byTooltip('设置'));
+      await tester.pumpAndSettle();
+      expect(find.text('管理所有设备'), findsNothing);
       final icon = find.text('应用图标');
       await tester.scrollUntilVisible(
         icon,
@@ -528,7 +822,7 @@ void main() {
       await tester.tap(minimal);
       await tester.pumpAndSettle();
       expect(bridge.minimal, isTrue);
-      await tester.tap(find.text('概览').last);
+      await tester.tap(find.byTooltip('概览'));
       await tester.pumpAndSettle();
       expect(
         find.byWidgetPredicate(
@@ -540,6 +834,207 @@ void main() {
         findsOneWidget,
       );
       expect(bridge.readPaths.toSet(), {'/v2/tool-status'});
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'phone permissions survive cancellation, failure and an older poll',
+    (tester) async {
+      tester.view.physicalSize = const Size(1100, 840);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        channel,
+        (call) async => call.method == 'getLanguages'
+            ? {
+                'preference': 'en',
+                'locales': ['en-US'],
+              }
+            : false,
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      const name =
+          'A long name shared by both synthetic phones on this computer';
+      final bridge = FixtureBridge()
+        ..phones.addAll([
+          {
+            'id': 'first',
+            'shortId': 'A101',
+            'name': name,
+            'lastConnection': {
+              'channel': 'remote',
+              'at': '2026-12-06T08:15:00Z',
+            },
+            'permissions': {'lan': 'readWrite', 'remote': 'read'},
+          },
+          {
+            'id': 'second',
+            'shortId': 'B202',
+            'name': name,
+            'permissions': {'lan': 'none', 'remote': 'futurePermission'},
+          },
+        ]);
+      final initialRead = Completer<Json>();
+      bridge.nextPhoneRead = initialRead;
+      await tester.pumpWidget(DesktopApp(const [], serviceBridge: bridge));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Paired phones'));
+      await tester.pumpAndSettle();
+      expect(find.text('Loading paired phones…'), findsOneWidget);
+      initialRead.complete({'phones': bridge.phones});
+      await tester.pumpAndSettle();
+      expect(find.text(name), findsNWidgets(2));
+      expect(find.text('ID A101'), findsOneWidget);
+      expect(find.text('ID B202'), findsOneWidget);
+      expect(find.textContaining('Last connected via Remote'), findsOneWidget);
+      expect(find.text('No successful connections yet'), findsOneWidget);
+
+      final lan = find.byKey(const ValueKey(('first', 'lan')));
+      final remote = find.byKey(const ValueKey(('first', 'remote')));
+      final secondRemote = find.byKey(const ValueKey(('second', 'remote')));
+      Finder valueIn(Finder menu, String value) =>
+          find.descendant(of: menu, matching: find.text(value));
+      expect(valueIn(lan, 'Read and write'), findsOneWidget);
+      expect(valueIn(remote, 'Read only'), findsOneWidget);
+      expect(valueIn(secondRemote, 'Unknown'), findsOneWidget);
+      expect(tester.getTopLeft(lan).dy, tester.getTopLeft(remote).dy);
+      final semantics = tester.ensureSemantics();
+      try {
+        expect(
+          find.bySemanticsLabel(
+            '$name · ID A101 · Remote permissions · Read only',
+          ),
+          findsOneWidget,
+        );
+      } finally {
+        semantics.dispose();
+      }
+
+      final remoteValue = tester.element(valueIn(remote, 'Read only'));
+      for (var i = 0; i < 18 && !Focus.of(remoteValue).hasPrimaryFocus; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+      }
+      expect(Focus.of(remoteValue).hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.text('Current · Read only'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(bridge.phoneActions, isEmpty);
+
+      Future<void> select(Finder menu, String text) async {
+        await tester.tap(menu);
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(PopupMenuItem<String>, text));
+        await tester.pumpAndSettle();
+      }
+
+      await select(remote, 'Read and write');
+      expect(
+        find.textContaining('ID A101 to read and write via Remote?'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(bridge.phoneActions, isEmpty);
+      expect(valueIn(remote, 'Read only'), findsOneWidget);
+
+      bridge.failPermission = true;
+      await select(remote, 'No access');
+      expect(find.text('synthetic permission failure'), findsOneWidget);
+      expect(valueIn(remote, 'Read only'), findsOneWidget);
+      bridge.failPermission = false;
+      final stale = Completer<Json>();
+      bridge.nextPhoneRead = stale;
+      await tester.pump(const Duration(seconds: 2));
+      await select(remote, 'No access');
+      expect(valueIn(remote, 'No access'), findsOneWidget);
+      stale.complete({
+        'phones': [
+          {
+            ...bridge.phones.first,
+            'permissions': {'lan': 'readWrite', 'remote': 'read'},
+          },
+          bridge.phones.last,
+        ],
+      });
+      await tester.pumpAndSettle();
+      expect(valueIn(remote, 'No access'), findsOneWidget);
+      expect(valueIn(lan, 'Read and write'), findsOneWidget);
+      expect(valueIn(secondRemote, 'Unknown'), findsOneWidget);
+      expect(find.textContaining('Last connected via Remote'), findsOneWidget);
+      expect(
+        bridge.phoneActions.every(
+          (request) =>
+              request.$2['phoneId'] == 'first' &&
+              request.$2['channel'] == 'remote',
+        ),
+        isTrue,
+      );
+
+      await tester.tap(find.byTooltip('Manage $name · ID B202'));
+      await tester.pumpAndSettle();
+      expect(
+        find.widgetWithText(PopupMenuItem<String>, 'Rename on this computer'),
+        findsOneWidget,
+      );
+      expect(find.byType(PopupMenuItem<String>), findsNWidgets(3));
+      await tester.tap(find.text('Revoke access…'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Revoke access'));
+      await tester.pumpAndSettle();
+      expect(bridge.phoneActions.last.$1, 'revokePhone');
+      expect(bridge.phoneActions.last.$2, {'phoneId': 'second'});
+      expect(bridge.phones, hasLength(2));
+      expect(valueIn(secondRemote, 'No access'), findsOneWidget);
+      expect(valueIn(lan, 'Read and write'), findsOneWidget);
+
+      bridge.failPhoneRead = true;
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(find.text('synthetic list failure'), findsOneWidget);
+      expect(remote, findsNothing);
+      bridge.failPhoneRead = false;
+      bridge.running = false;
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Start the service to manage paired phones'),
+        findsOneWidget,
+      );
+      expect(find.text('Manage all devices'), findsNothing);
+      expect(
+        tester
+            .widgetList<PopupMenuButton<String>>(
+              find.byType(PopupMenuButton<String>),
+            )
+            .where((menu) => menu.tooltip?.startsWith('Manage ') == true)
+            .every((menu) => !menu.enabled),
+        isTrue,
+      );
+      bridge.running = true;
+      bridge.phones.clear();
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(find.text('No paired phones yet'), findsOneWidget);
+      await tester.tap(find.text('Manage all devices'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Unpair all phones'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Pending QR codes will expire immediately'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Unpair'));
+      await tester.pumpAndSettle();
+      expect(bridge.phoneActions.last.$1, 'unbindPhones');
+      expect(bridge.phoneActions.last.$2, isEmpty);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     },
@@ -570,9 +1065,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('DeepSeek Harness'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('检测来源'));
-      await tester.pumpAndSettle();
       expect(find.text('笔记一'), findsNothing);
+      expect(find.text('绑定并共享全部'), findsOneWidget);
       await tester.tap(find.text('选择共享项目'));
       await tester.pumpAndSettle();
       expect(find.text('其他工具目录'), findsNothing);
@@ -604,10 +1098,14 @@ void main() {
     expect(find.text('DeepSeek Harness'), findsOneWidget);
     await tester.tap(find.text('OpenCode'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('更改来源'));
+    await tester.pumpAndSettle();
     await tester.enterText(
       find.byType(TextField).first,
       'https://example.test/',
     );
+    await tester.pump();
+    await tester.ensureVisible(find.text('检测来源'));
     await tester.tap(find.text('检测来源'));
     await tester.pumpAndSettle();
     expect(find.textContaining('请输入本机回环'), findsOneWidget);
@@ -615,6 +1113,8 @@ void main() {
       find.byType(TextField).first,
       'http://127.0.0.1:4096',
     );
+    await tester.pump();
+    await tester.ensureVisible(find.text('检测来源'));
     await tester.tap(find.text('检测来源'));
     await tester.pumpAndSettle();
     expect(find.text('来源预览'), findsNothing);
@@ -626,6 +1126,7 @@ void main() {
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(bridge.entries.any((e) => e['id'] == 'opencode'), isTrue);
+    expect(bridge.entries.last['projectMode'], 'discovered');
     expect(bridge.entries.last['projectIds'], ['aaaaaaaaaaaaaaaaaaaaaaaa']);
     await tester.pumpWidget(const SizedBox());
   });

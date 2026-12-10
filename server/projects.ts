@@ -67,18 +67,24 @@ export async function canonical(values: unknown[]): Promise<string[]> {
   return [...roots.values()];
 }
 
-export async function discoverProjects(home: string, previous: string[]): Promise<string[]> {
-  let desktop: unknown[] = [];
+export async function codexDesktopRoots(home: string): Promise<string[]> {
   try {
     const data = JSON.parse(await readFile(path.join(home, '.codex-global-state.json'), 'utf8'));
-    desktop = Object.values(data['local-projects'] ?? {}).flatMap((item) =>
+    const desktop = Object.values(data['local-projects'] ?? {}).flatMap((item) =>
       Array.isArray((item as { rootPaths?: unknown[] })?.rootPaths) ? (item as { rootPaths: unknown[] }).rootPaths : []);
-  } catch { /* local logs are the independent discovery source */ }
-  const known = await canonical([...previous, ...desktop]);
-  const files = await journalFiles(home);
-  const candidates: unknown[] = [];
-  for (let start = 0; start < files.length; start += 8) {
-    candidates.push(...(await Promise.all(files.slice(start, start + 8).map(journalHeader))).map((row) => row?.root));
+    return canonical(desktop);
+  } catch { return []; /* local logs are the independent discovery source */ }
+}
+
+export async function discoverProjects(home: string, previous: string[], journalRoots?: string[],
+  desktop = codexDesktopRoots(home)): Promise<string[]> {
+  const known = await canonical([...previous, ...await desktop]);
+  const candidates: unknown[] = journalRoots ?? [];
+  if (!journalRoots) {
+    const files = await journalFiles(home);
+    for (let start = 0; start < files.length; start += 8) {
+      candidates.push(...(await Promise.all(files.slice(start, start + 8).map(journalHeader))).map((row) => row?.root));
+    }
   }
   const historic = (await canonical(candidates)).filter((candidate) => !known.some((root) => within(root, candidate)));
   return [...known, ...historic].sort((a, b) => a.localeCompare(b, 'zh-CN'));

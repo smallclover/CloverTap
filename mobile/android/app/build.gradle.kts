@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -14,6 +16,13 @@ val targetAbis = providers.gradleProperty("target-platform").orNull
     ?.mapNotNull(flutterAbis::get)
     .orEmpty()
 val splitPerAbi = providers.gradleProperty("split-per-abi").orNull.toBoolean()
+val releaseAbi = if (targetAbis.singleOrNull() == "x86_64") "x86_64" else "arm64-v8a"
+val releaseKeyFile = rootProject.file("key.properties")
+val releaseKey = Properties()
+if (releaseKeyFile.isFile) {
+    releaseKeyFile.inputStream().use { releaseKey.load(it) }
+}
+
 android {
     namespace = "cn.agentmonitor.agent_monitor"
     compileSdk = 36
@@ -28,6 +37,16 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
+    signingConfigs {
+        if (releaseKeyFile.isFile) {
+            create("ownerRelease") {
+                storeFile = rootProject.file(releaseKey.getProperty("storeFile"))
+                storePassword = releaseKey.getProperty("storePassword")
+                keyAlias = releaseKey.getProperty("keyAlias")
+                keyPassword = releaseKey.getProperty("keyPassword")
+            }
+        }
+    }
     buildTypes {
         // Split builds use Flutter's ABI splits, which conflict with NDK filters.
         if (!splitPerAbi && targetAbis.isNotEmpty()) {
@@ -37,7 +56,11 @@ android {
             }
         }
         release {
-            // Supply an owner-controlled signing configuration when distributing release APKs.
+            if (!splitPerAbi) {
+                ndk.abiFilters.clear()
+                ndk.abiFilters.add(releaseAbi)
+            }
+            signingConfig = signingConfigs.findByName("ownerRelease")
         }
     }
 }

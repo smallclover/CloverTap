@@ -10,9 +10,15 @@
 .\start-windows.ps1
 ```
 
-升级时沿用原来启动命令的端口和状态目录。局域网地址自动发现，命令行可用 `-LanAddress` 指定诊断地址。默认端口是 `47831`，默认状态目录是 `%LOCALAPPDATA%\AgentMonitor`。同一个状态目录会复用设备证书和项目选择。0.4.30 沿用 0.4.27 起使用的签名绑定、凭据、两路权限和旧回执。发现未知绑定文件格式时会保留文件并停止启动。首次启动可用 `-ChooseProjects` 从 Codex 已发现的项目中选择，或用 `-ProjectRoot` 明确指定共享目录。显式指定会保存这份共享列表。只在 OpenCode 中使用的项目可用 `-ProjectRoot` 添加。
+升级时沿用原来启动命令的端口和状态目录。局域网地址自动发现，命令行可用 `-LanAddress` 指定诊断地址。默认端口是 `47831`，默认状态目录是 `%LOCALAPPDATA%\AgentMonitor`。同一个状态目录会复用设备证书和项目选择。当前源码沿用 0.4.27 起使用的签名绑定、凭据、两路权限和旧回执。发现未知绑定文件格式时会保留文件并停止启动。首次启动可用 `-ChooseProjects` 从 Codex 已发现的项目中选择，或用 `-ProjectRoot` 明确指定共享目录。显式指定会保存这份共享列表。只在 OpenCode 中使用的项目可用 `-ProjectRoot` 添加。
 
 发行包的启动脚本优先使用 `runtime/node.exe`，并通过 `AGENT_MONITOR_OPENSSL` 和 `OPENSSL_CONF` 指向 `runtime/openssl` 内的程序与配置。源码目录可使用系统 Node.js，并用 `AGENT_MONITOR_OPENSSL` 或 `CLOVERTAP_OPENSSL` 指定证书生成程序。已有证书直接从状态目录读取。
+
+## 工具与本机会话
+
+支持 Codex、OpenCode、DeepSeek Harness、Qoder、WorkBuddy 和 Google Antigravity。选择全部项目后，新项目也会被发现。选择部分项目时，共享范围按工具保存。Qoder、WorkBuddy 和 Antigravity 从本地记录提供只读会话和可确认的活动状态。
+
+Codex 会话服务保留提问及回执，投影公开的异步追问回复、桌面扩展卡片与预览引用。仅能在桌面打开的预览会在会话中显示提示。完成通知查询沿用配对及项目授权范围。
 
 ## 接入 OpenCode
 

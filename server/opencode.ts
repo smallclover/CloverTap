@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { digest, renderImageBuffer } from './images.ts';
-import { reportedModel } from './models.ts';
+import { assignModel, resolvedModel, sessionModel } from './models.ts';
 import type { ReportedModel } from './models.ts';
 import { within } from './projects.ts';
 import type { Project } from './projects.ts';
@@ -117,7 +117,8 @@ export async function openCodePreviewRows(endpoint: string, detectOnly = false) 
     { order: 'desc', limit: detectOnly ? '1' : '100', parentID: 'null' }, detectOnly ? 1 : undefined);
   if (!rows) throw new OpenCodeUnavailable();
   return rows.flatMap((item) => item?.location?.directory && typeof item.id === 'string' && idPattern.test(item.id) && !item.parentID
-    ? [{ root: item.location.directory, id: item.id, title: item.title, updatedAt: iso(item.time?.updated) || iso(item.time?.created) }] : []);
+    ? [{ root: item.location.directory, id: item.id, title: item.title,
+      updatedAt: iso(item.time?.updated) || iso(item.time?.created), ...sessionModel(item.model?.id) }] : []);
 }
 
 function activityMessage(row: SourceMessage): SourceMessage {
@@ -152,6 +153,7 @@ function publicTurns(rows: SourceMessage[], entry: SessionEntry, active: boolean
     if (row.type === 'assistant' && turn.status === 'unknown') turn.status = 'lastRunning';
     if (!includeMessages) continue;
     if (row.type === 'user') {
+      assignModel(turn, sessionModel(row.model?.id));
       const text = typeof row.text === 'string' ? row.text : '';
       const content: Content[] = text ? [{ type: 'text', text }] : [];
       if (Array.isArray(row.files)) row.files.forEach((file, index) => {
@@ -165,15 +167,12 @@ function publicTurns(rows: SourceMessage[], entry: SessionEntry, active: boolean
       if (content.length) turn.messages.push({ id: row.id, role: 'user', phase: 'request', text, content });
       continue;
     }
-    const model = reportedModel(row.model?.id);
-    if (model.modelId) {
-      turn.modelId = model.modelId;
-      turn.modelFamily = model.modelFamily;
-    }
+    const model = row.outcome === 'failed' ? {} : resolvedModel(row.model?.id);
+    assignModel(turn, sessionModel(turn.modelSource === 'selected' ? turn.modelId : undefined, model.actualModelId));
     const progress = row.finish === 'tool-calls' || (!row.finish && !row.time?.completed);
     const text = Array.isArray(row.content) ? row.content.flatMap((part) =>
       part?.type === 'text' && typeof part.text === 'string' ? [part.text] : []).join('\n\n') : '';
-    if (text.trim()) turn.messages.push({ id: row.id, role: 'assistant', phase: progress ? 'progress' : 'final', text });
+    if (text.trim()) turn.messages.push({ id: row.id, role: 'assistant', phase: progress ? 'progress' : 'final', text, ...model });
   }
   if (active && turn && (turn.status === 'unknown' || turn.status === 'lastRunning')) turn.status = 'running';
   return { turns, images };
@@ -216,13 +215,20 @@ export class OpenCodeSessions {
     const { session, project } = entry;
     const updatedAt = session.time?.updated;
     const cached = this.#models.get(session.id);
-    if (cached && cached.updatedAt === updatedAt && cached.projectId === project.id) return cached;
-    const latest = await this.#api.pages<SourceMessage>(`/api/session/${session.id}/message`,
-      { order: 'desc', limit: '1', type: 'assistant' }, 1);
-    const assistant = latest?.[0];
-    const actual = assistant?.type === 'assistant' ? reportedModel(assistant.model?.id) : undefined;
+    if (cached && updatedAt !== undefined && cached.updatedAt === updatedAt && cached.projectId === project.id) return cached;
+    const route = `/api/session/${session.id}/message`;
+    const [assistants, users] = await Promise.all([
+      this.#api.pages<SourceMessage>(route, { order: 'desc', limit: '1', type: 'assistant' }, 1),
+      this.#api.pages<SourceMessage>(route, { order: 'desc', limit: '1', type: 'user' }, 1).catch(() => undefined),
+    ]);
+    const assistant = assistants?.[0];
+    const user = users?.[0];
+    const selected = (user?.type === 'user' ? user.model?.id : undefined) ?? session.model?.id;
+    const actual = assistant?.type === 'assistant' && assistant.outcome !== 'failed' &&
+      (!user || (assistant.time?.created ?? 0) >= (user.time?.created ?? 0))
+      ? assistant.model?.id : undefined;
     if (!(await this.#owned(project.id, session.id))) return undefined;
-    const model = actual?.modelId ? actual : reportedModel(session.model?.id);
+    const model = sessionModel(selected, actual);
     return { updatedAt, projectId: project.id, model };
   }
 
@@ -252,7 +258,7 @@ export class OpenCodeSessions {
           if (!recent) return;
           models.set(session.id, recent);
           model = recent.model;
-        } catch { model = reportedModel(session.model?.id); }
+        } catch { model = sessionModel(session.model?.id); }
         summaries.push({ id: session.id, source: 'opencode-local', tool: openCodeTool, project: project.name,
           projectId: project.id, ...sessionTitle(typeof session.title === 'string' && session.title.trim() ? session.title : undefined),
           updatedAt: iso(session.time?.updated) || iso(session.time?.created),
