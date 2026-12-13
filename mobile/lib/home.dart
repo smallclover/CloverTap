@@ -15,10 +15,16 @@ class _MonitorHomeState extends State<MonitorHome> {
   _DeviceFilter _deviceFilter = _DeviceFilter.all;
   bool _settingsSelected = false;
 
-  void _go(DeviceRoute? view) => setState(() {
-        _view = view;
-        _settingsSelected = false;
-      });
+  void _go(DeviceRoute? view) {
+    final previous = _view?.host;
+    setState(() {
+      _view = view;
+      _settingsSelected = false;
+    });
+    if (previous == view?.host) return;
+    if (previous != null) widget.book.device(previous)?.viewDevice(false);
+    if (view != null) widget.book.device(view.host)?.viewDevice(true);
+  }
 
   void _home() => _go(null);
 
@@ -389,6 +395,112 @@ class _ToolWatchButtonState extends State<ToolWatchButton> {
       );
 }
 
+Future<void> _removeDevice(
+    BuildContext context, DeviceBook book, Monitor monitor) async {
+  final localOnly = !monitor.online || !monitor.canUnbindOnline;
+  final confirm = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(localOnly
+          ? MobileCopy.removeFromThisPhoneOnly.of(context)
+          : MobileCopy.unpair.of(context)),
+      content: Text(
+        localOnly
+            ? MobileCopy.removeLocalPairingHelp.of(context)
+            : MobileCopy.unpairHelp.of(context),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: Text(MobileCopy.cancel.of(context)),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, true),
+          child: Text(localOnly
+              ? MobileCopy.remove.of(context)
+              : MobileCopy.unpair.of(context)),
+        ),
+      ],
+    ),
+  );
+  if (confirm != true || !context.mounted) return;
+  await _showFailure(
+    context,
+    book.remove(monitor.hostId, localOnly: localOnly),
+    MobileCopy.unpairFailed.of(context),
+  );
+}
+
+Future<void> _manageDevice(
+    BuildContext context, DeviceBook book, Monitor monitor) async {
+  final remove = await showModalBottomSheet<bool>(
+    context: context,
+    showDragHandle: true,
+    builder: (context) => ListenableBuilder(
+      listenable: monitor,
+      builder: (context, _) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          children: [
+            Text(MobileCopy.sharingAndPairing.of(context),
+                style: Theme.of(context).textTheme.titleLarge),
+            ListTile(
+              title: Text(MobileCopy.pairingStatus.of(context)),
+              trailing: Text(monitor.invalid
+                  ? MobileCopy.pairingRequired.of(context)
+                  : MobileCopy.paired.of(context)),
+            ),
+            ListTile(
+              title: Text(MobileCopy.lastSync.of(context)),
+              trailing: Text(_clock(monitor.lastSync, includeDate: true)),
+            ),
+            if (monitor.lastOnline case final last?)
+              ListTile(
+                title: Text(MobileCopy.lastOnline
+                    .of(context, [_clock(last, includeDate: true)])),
+              ),
+            ListTile(
+              title: Text(MobileCopy.connection.of(context)),
+              trailing: Text(monitor.channelLabel),
+              subtitle: monitor.channelLabel == monitor.access.label
+                  ? null
+                  : Text(monitor.access.label),
+            ),
+            if (monitor.permissionLabel case final permission?)
+              ListTile(
+                title: Text(MobileCopy.currentPermissions.of(context)),
+                trailing: Text(permission),
+                subtitle: monitor.activePolicy?.permission ==
+                        DevicePermission.readWrite
+                    ? null
+                    : Text(MobileCopy.setDesktopPermissions.of(context)),
+              ),
+            for (final project in monitor.canViewShared
+                ? monitor.projects
+                : const <SharedProject>[])
+              ListTile(
+                dense: true,
+                leading: const Icon(Icons.folder_outlined),
+                title: Text(_projectLabel(monitor.projects, project)),
+              ),
+            OutlinedButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: Text(
+                monitor.online && monitor.canUnbindOnline
+                    ? MobileCopy.unpair.of(context)
+                    : MobileCopy.removeFromThisPhoneOnly.of(context),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+  if (context.mounted && remove == true)
+    await _removeDevice(context, book, monitor);
+}
+
 class _DeviceDetail extends StatefulWidget {
   const _DeviceDetail({
     super.key,
@@ -442,110 +554,8 @@ class _DeviceDetailState extends State<_DeviceDetail> {
     super.dispose();
   }
 
-  bool _removing = false;
   Monitor get monitor => widget.monitor;
   DeviceBook get book => widget.book;
-
-  Future<void> _remove() async {
-    final localOnly = !monitor.online || !monitor.canUnbindOnline;
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(localOnly
-            ? MobileCopy.removeFromThisPhoneOnly.of(context)
-            : MobileCopy.unpair.of(context)),
-        content: Text(
-          localOnly
-              ? MobileCopy.removeLocalPairingHelp.of(context)
-              : MobileCopy.unpairHelp.of(context),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(MobileCopy.cancel.of(context)),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(localOnly
-                ? MobileCopy.remove.of(context)
-                : MobileCopy.unpair.of(context)),
-          ),
-        ],
-      ),
-    );
-    if (confirm != true || !mounted) return;
-    setState(() => _removing = true);
-    await _showFailure(
-      context,
-      book.remove(monitor.hostId, localOnly: localOnly),
-      MobileCopy.unpairFailed.of(context),
-    );
-    if (mounted) setState(() => _removing = false);
-  }
-
-  Future<void> _binding() async {
-    final remove = await showModalBottomSheet<bool>(
-      context: context,
-      showDragHandle: true,
-      builder: (context) => ListenableBuilder(
-        listenable: monitor,
-        builder: (context, _) => SafeArea(
-          child: ListView(
-            shrinkWrap: true,
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-            children: [
-              Text(MobileCopy.sharingAndPairing.of(context),
-                  style: Theme.of(context).textTheme.titleLarge),
-              ListTile(
-                title: Text(MobileCopy.pairingStatus.of(context)),
-                trailing: Text(monitor.invalid
-                    ? MobileCopy.pairingRequired.of(context)
-                    : MobileCopy.paired.of(context)),
-              ),
-              ListTile(
-                title: Text(MobileCopy.lastSync.of(context)),
-                trailing: Text(_clock(monitor.lastSync, includeDate: true)),
-              ),
-              ListTile(
-                title: Text(MobileCopy.connection.of(context)),
-                trailing: Text(monitor.channelLabel),
-                subtitle: monitor.channelLabel == monitor.access.label
-                    ? null
-                    : Text(monitor.access.label),
-              ),
-              if (monitor.permissionLabel case final permission?)
-                ListTile(
-                  title: Text(MobileCopy.currentPermissions.of(context)),
-                  trailing: Text(permission),
-                  subtitle: monitor.activePolicy?.permission ==
-                          DevicePermission.readWrite
-                      ? null
-                      : Text(MobileCopy.setDesktopPermissions.of(context)),
-                ),
-              for (final project in monitor.canViewShared
-                  ? monitor.projects
-                  : const <SharedProject>[])
-                ListTile(
-                  dense: true,
-                  leading: const Icon(Icons.folder_outlined),
-                  title: Text(_projectLabel(monitor.projects, project)),
-                ),
-              OutlinedButton(
-                onPressed:
-                    _removing ? null : () => Navigator.of(context).pop(true),
-                child: Text(
-                  monitor.online && monitor.canUnbindOnline
-                      ? MobileCopy.unpair.of(context)
-                      : MobileCopy.removeFromThisPhoneOnly.of(context),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    if (mounted && remove == true) await _remove();
-  }
 
   Widget _deviceMenu({Widget? child}) => PopupMenuButton<_DeviceAction>(
         tooltip: MobileCopy.deviceActions.of(context),
@@ -561,7 +571,7 @@ class _DeviceDetailState extends State<_DeviceDetail> {
               openPairing(context, book, widget.onDevice,
                   backLabel: MobileCopy.toolCards);
             case _DeviceAction.binding:
-              _binding();
+              unawaited(_manageDevice(context, book, monitor));
           }
         },
         itemBuilder: (_) => [

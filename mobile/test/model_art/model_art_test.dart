@@ -94,6 +94,10 @@ void main() {
       final stage = find.byKey(const ValueKey('gallery-stage'));
       final pose = find.byKey(const ValueKey('gallery-answer-pose'));
       final stageRect = tester.getRect(stage);
+      final artwork = _heroArtwork('gpt');
+      expect(_assetAt(tester, artwork), 'assets/character_art/gpt-full.png');
+      expect(
+          tester.getSize(artwork).height, greaterThan(stageRect.height * 1.7));
       final half = find.byKey(const ValueKey('gallery-eye-half'));
       final shut = find.byKey(const ValueKey('gallery-eye-shut'));
       double opacity(Finder layer) =>
@@ -144,18 +148,10 @@ void main() {
       }
 
       final full = find.byKey(const ValueKey('gallery-lens-full'));
-      await tester.runAsync(() async {
-        await tester.tap(full);
-        final wait = Stopwatch()..start();
-        do {
-          await Future<void>.delayed(const Duration(milliseconds: 10));
-          await tester.pump();
-        } while (_assetAt(tester, _heroArtwork('gpt')) !=
-                'assets/character_art/gpt-full.png' &&
-            wait.elapsed < const Duration(seconds: 3));
-      });
-      expect(_assetAt(tester, _heroArtwork('gpt')),
-          'assets/character_art/gpt-full.png');
+      await _tapAndSettle(tester, full);
+      expect(_assetAt(tester, artwork), 'assets/character_art/gpt-full.png');
+      expect(tester.getSize(artwork).height, lessThan(stageRect.height));
+      expect(tester.getRect(stage), stageRect);
       expect(greeting, findsOneWidget);
       await tester.pump(const Duration(milliseconds: 2100));
       expect(greeting, findsNothing);
@@ -184,7 +180,8 @@ void main() {
           tester.widget<DecoratedBox>(stage).decoration as BoxDecoration;
       final gradient = decoration.gradient! as LinearGradient;
       expect(gradient.colors.last, const Color(0xff191729));
-      expect(tester.getSize(stage).height, width == 320 ? 352 : 386);
+      expect(tester.getSize(stage).height, greaterThan(width * 1.2));
+      expect(tester.getBottomLeft(_profileButton).dy, closeTo(720 - 12, .1));
       expect(
         tester.widget<Scaffold>(find.byType(Scaffold)).backgroundColor ??
             theme.scaffoldBackgroundColor,
@@ -485,9 +482,42 @@ void main() {
           _assetAt(tester, thumb), 'assets/character_art/$assetId-avatar.webp',
           reason: id);
       expect(_assetAt(tester, _heroArtwork(id)),
-          'assets/character_art/$assetId-close.png',
+          'assets/character_art/$assetId-full.${id == 'unknown' ? 'webp' : 'png'}',
           reason: id);
     }
+  });
+
+  testWidgets(
+      'portrait gallery keeps the profile reachable at double text size',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 460));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await _mountWithImages(
+      tester,
+      ChineseTestApp(
+        theme:
+            cloverThemeData(CloverTheme.moe, appearance: CloverAppearance.dark),
+        home: const CloverGallery(initialFamily: 'qwen'),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            disableAnimations: true,
+            textScaler: const TextScaler.linear(2),
+            padding: const EdgeInsets.only(top: 26, bottom: 22),
+          ),
+          child: child!,
+        ),
+      ),
+      match: _decodedHero('qwen'),
+    );
+    final stage = find.byKey(const ValueKey('gallery-stage'));
+    expect(tester.getTopLeft(stage).dy, greaterThan(26));
+    expect(tester.getBottomLeft(_profileButton).dy, greaterThan(460 - 22));
+    await tester.dragFrom(tester.getCenter(stage), const Offset(0, -270));
+    await tester.pumpAndSettle();
+    expect(tester.getBottomLeft(_profileButton).dy, closeTo(460 - 22, .1));
+    await _tapAndSettle(tester, _profileButton);
+    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('every gallery entry renders on a narrow offline screen', (
@@ -657,7 +687,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(_heroArtwork('claude'), findsOneWidget);
       expect(_catalogTile('claude').hitTestable(), findsOneWidget);
-      expect(tester.getRect(hero), heroRect);
+      expect(tester.getRect(hero).topLeft, heroRect.topLeft);
+      expect(tester.getSize(hero).width, heroRect.width);
+      expect(tester.getBottomLeft(_profileButton).dy, closeTo(640 - 12, .1));
       expect(tester.takeException(), isNull);
     },
   );

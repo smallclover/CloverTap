@@ -120,14 +120,17 @@ class _CloverTapAppState extends State<CloverTapApp>
     if (event is! Map || event['key'] is! String) return;
     final snapshot = event['key'] as String;
     final cellularOnly = event['cellularOnly'] == true;
+    final available = snapshot.isNotEmpty;
     _networkSettle?.cancel();
     if (_networkPath == null) {
       _networkPath = snapshot;
-      if (cellularOnly) book.networkChanged(cellularOnly: true);
+      if (cellularOnly || !available) {
+        book.networkChanged(cellularOnly: cellularOnly, available: available);
+      }
     } else if (_networkPath != snapshot) {
-      _networkSettle = Timer(const Duration(milliseconds: 300), () {
+      _networkSettle = Timer(const Duration(milliseconds: 150), () {
         _networkPath = snapshot;
-        book.networkChanged(cellularOnly: cellularOnly);
+        book.networkChanged(cellularOnly: cellularOnly, available: available);
       });
     }
   }

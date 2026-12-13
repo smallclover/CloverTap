@@ -79,9 +79,19 @@ void main() {
         await _resolveTap(tester, tile);
         final heroImage = find.byKey(ValueKey('gallery-hero-artwork-$id'));
         final heroSheet = tester.getRect(heroImage);
-        expect(heroRect.inflate(.5).contains(heroSheet.topLeft), isTrue);
-        expect(heroRect.inflate(.5).contains(heroSheet.bottomRight), isTrue);
-        expect(tester.getRect(hero), heroRect);
+        final heroScale = heroSheet.width / sheet.width;
+        final heroFigure = Rect.fromLTRB(
+          heroSheet.left + figure.left * heroScale,
+          heroSheet.top + figure.top * heroScale,
+          heroSheet.left + figure.right * heroScale,
+          heroSheet.top + figure.bottom * heroScale,
+        );
+        final available = tester.getRect(hero);
+        expect(available.topLeft, heroRect.topLeft, reason: id);
+        expect(available.inflate(.5).contains(heroFigure.topLeft), isTrue,
+            reason: id);
+        expect(available.inflate(.5).contains(heroFigure.bottomRight), isTrue,
+            reason: id);
 
         await _openOriginal(tester);
         final artwork = _artwork(name);
@@ -122,6 +132,7 @@ void main() {
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         expect(heroImage, findsOneWidget);
+        expect(tester.getRect(hero), available);
       }
     });
   }

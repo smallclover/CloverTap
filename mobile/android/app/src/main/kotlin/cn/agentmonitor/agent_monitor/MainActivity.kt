@@ -102,6 +102,9 @@ class MainActivity : FlutterActivity() {
             // Local access remains available when the native transport is absent.
         }
         super.configureFlutterEngine(flutterEngine)
+        flutterEngine.platformViewsController.registry.registerViewFactory(
+            "clovertap/card_album_stage", CardAlbumStageFactory(),
+        )
         galleryChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "clovertap/gallery_fullscreen",

@@ -274,14 +274,187 @@ void main() {
     expect(find.text('角色图鉴'), findsNothing);
     expect(find.byKey(const ValueKey('nav-settings')), findsOneWidget);
     await _openHomeMenu(tester);
+    final items = ['角色图鉴', '收藏卡册', '刷新设备'];
+    final itemCenters = [
+      for (final item in items) tester.getCenter(find.text(item)).dy
+    ];
+    expect(itemCenters, orderedEquals([...itemCenters]..sort()));
     await tester.tap(find.text('角色图鉴'));
     await tester.pumpAndSettle();
     expect(find.byType(CloverGalleryContent), findsOneWidget);
+    expect(find.text('收藏卡册'), findsNothing);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.text('还没有配对的电脑'), findsOneWidget);
+    await book.setTheme(CloverTheme.minimal);
+    await tester.pumpAndSettle();
+    await _openHomeMenu(tester);
+    expect(find.text('角色图鉴'), findsNothing);
+    expect(find.text('收藏卡册'), findsNothing);
+    expect(find.text('刷新设备'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  for (final large in [false, true]) {
+    testWidgets('home album keeps editions and wall position (large: $large)',
+        (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize =
+          large ? const Size(320, 700) : const Size(390, 844);
+      tester.view.padding = const FakeViewPadding(top: 26, bottom: 8);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetPadding);
+      FlutterSecureStorage.setMockInitialValues({});
+      final book = DeviceBook(pairingBody: fixturePairingBody)
+        ..foreground(false);
+      addTearDown(book.dispose);
+      final reduceMotion = ValueNotifier(true);
+      addTearDown(reduceMotion.dispose);
+      await book.restore();
+      if (large) await book.setAppearance(CloverAppearance.dark);
+      await tester.pumpWidget(DefaultAssetBundle(
+        bundle: PlatformAssetBundle(),
+        child: _themedHome(book,
+            textScale: large ? 2 : 1, reducedMotion: reduceMotion),
+      ));
+      await tester.pumpAndSettle();
+
+      Finder entry(String key) => find.byKey(ValueKey(key));
+      Future<void> tap(Finder target) async {
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
+      await _openHomeMenu(tester);
+      final entrance = entry('home-card-album');
+      final gpt = entry('album-card-gpt');
+      await tester.runAsync(() async {
+        // Load the actual catalog through the independent home entry.
+        await tap(entrance);
+        final deadline = Stopwatch()..start();
+        while (gpt.evaluate().isEmpty &&
+            deadline.elapsed < const Duration(seconds: 3)) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+          await tester.pump();
+        }
+      });
+      await tester.pumpAndSettle();
+      expect(find.byType(CloverGalleryContent), findsNothing);
+      expect(find.text('17 位角色 · 20 张卡面'), findsOneWidget);
+      final claude = entry('album-card-claude');
+      final gemini = entry('album-card-gemini');
+      final deepseek = entry('album-card-deepseek');
+      expect(tester.getTopLeft(gpt).dy, tester.getTopLeft(claude).dy);
+      if (!large) {
+        expect(tester.getTopLeft(gemini).dy, tester.getTopLeft(deepseek).dy);
+        expect(
+            tester.getTopLeft(gpt).dy, lessThan(tester.getTopLeft(gemini).dy));
+      }
+
+      final stage = entry('album-stage');
+      final creditRow = entry('album-credits');
+      if (!large) {
+        await tap(gpt);
+        expect(tester.getSize(stage).height, closeTo(583, 22));
+        expect(tester.getBottomLeft(creditRow).dy, closeTo(844 - 12, .1));
+        expect(
+            tester.getSize(entry('album-card-drag')).width, closeTo(351, .1));
+        await tap(entry('album-preview-back'));
+      }
+
+      final wall = entry('album-wall');
+      await tester.drag(wall, const Offset(0, -120));
+      await tester.pumpAndSettle();
+      final location = tester.getTopLeft(claude);
+      await tap(claude);
+      if (large) {
+        tester.view.physicalSize = const Size(320, 600);
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('赏卡'), findsOneWidget);
+      expect(find.byType(AndroidView), findsNothing);
+      if (!large) {
+        reduceMotion.value = false;
+        await tester.pumpAndSettle();
+        final card = entry('album-card-drag');
+        final transform =
+            find.descendant(of: card, matching: find.byType(Transform));
+        List<double> matrix() =>
+            tester.widget<Transform>(transform).transform.storage.toList();
+        final resting = matrix();
+        final gesture = await tester.startGesture(tester.getCenter(card));
+        await gesture.moveBy(const Offset(0, 55));
+        await tester.pumpAndSettle();
+        expect(matrix(), isNot(resting));
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(matrix(), resting);
+        reduceMotion.value = true;
+        await tester.pumpAndSettle();
+      }
+      final special = entry('album-edition-special');
+      final previewScroll = find.descendant(
+          of: entry('album-preview'), matching: find.byType(Scrollable));
+      if (large) {
+        expect(
+            tester
+                .state<ScrollableState>(previewScroll)
+                .position
+                .maxScrollExtent,
+            greaterThan(0));
+      }
+      await tester.scrollUntilVisible(special, 130, scrollable: previewScroll);
+      await tester.pumpAndSettle();
+      await tap(special);
+      expect(find.text('秋日太阳女神'), findsWidgets);
+      expect(find.text('已按系统偏好显示静态卡面'), findsOneWidget);
+      expect(find.byType(AndroidView), findsNothing);
+      if (!large) {
+        expect(tester.getBottomLeft(creditRow).dy, closeTo(844 - 12, .1));
+        expect(tester.getSize(stage).height, greaterThan(400));
+      }
+      final credit = find.text('插画与出处');
+      await tester.scrollUntilVisible(credit, 130, scrollable: previewScroll);
+      await tester.pumpAndSettle();
+      final stageBeforeCredits = tester.getRect(stage);
+      await tap(credit);
+      expect(tester.getRect(stage), stageBeforeCredits);
+      expect(find.textContaining('holo-card-3d contributors'), findsOneWidget);
+      if (large) {
+        tester.view.physicalSize = const Size(320, 700);
+        await tester.pumpAndSettle();
+      }
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(claude), location);
+      expect(find.text('秋日太阳女神'), findsOneWidget);
+
+      final filter = entry('album-filter-special');
+      await tester.ensureVisible(filter);
+      await tester.pumpAndSettle();
+      await tap(filter);
+      expect(gpt, findsNothing);
+      expect([claude, gemini], everyElement(findsOneWidget));
+      expect(find.text('SP'), findsOneWidget);
+      expect(find.text('UR'), findsOneWidget);
+      final wallScroll =
+          find.descendant(of: wall, matching: find.byType(Scrollable));
+      await tester.scrollUntilVisible(deepseek, 100, scrollable: wallScroll);
+      expect(find.text('SAR'), findsOneWidget);
+      await tester.scrollUntilVisible(entry('album-filter-all'), -100,
+          scrollable: wallScroll);
+      await tap(entry('album-filter-all'));
+      expect(gpt, findsOneWidget);
+      expect(find.text('秋日太阳女神'), findsOneWidget);
+      final wallBack = entry('album-wall-back');
+      await tester.ensureVisible(wallBack);
+      await tester.pumpAndSettle();
+      await tap(wallBack);
+      expect(entry('home-more').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('pasting a valid pairing code opens the newly paired wallet',
       (tester) async {
@@ -655,8 +828,9 @@ void main() {
     final cold = buildBook();
     addTearDown(cold.dispose);
     await cold.restore();
-    await cold.device(a)!.sync();
     await openWallet(cold);
+    await cold.device(a)!.sync();
+    await tester.pumpAndSettle();
     expectCard('qoder', 'Qwen Flash', 'qwen');
     expectCard('workbuddy', 'qfmodel', '');
   });
@@ -733,8 +907,12 @@ void main() {
       final cold = buildBook();
       addTearDown(cold.dispose);
       await cold.restore();
-      await cold.device(a)!.sync();
       await verifyCard(cold);
+      await cold.device(a)!.sync();
+      await tester.pumpAndSettle();
+      expect(
+          find.descendant(of: _walletCard('codex'), matching: find.text(label)),
+          findsOneWidget);
     });
   }
 
@@ -1839,7 +2017,7 @@ void main() {
     expect(reachable.lastConfirmedConnection, Connection.online);
     expect(pending.lastConfirmedConnection, isNull);
     expect(find.text('全部设备 · 2'), findsOneWidget);
-    expect(_deviceCount(tester, 'online'), '0');
+    expect(_deviceCount(tester, 'online'), '—');
     expect(_deviceCount(tester, 'offline'), '0');
     expect(find.textContaining('正在确认 · 上次在线'), findsOneWidget);
     final initialTop = tester.getTopLeft(_banner(a)).dy;
@@ -1875,7 +2053,7 @@ void main() {
     first.offline = true;
     restored.networkChanged();
     await tester.pumpAndSettle();
-    expect(_deviceCount(tester, 'online'), '0');
+    expect(_deviceCount(tester, 'online'), '—');
     expect(tester.getTopLeft(_banner(a)).dy, initialTop);
     await reachable.sync();
     await tester.pumpAndSettle();
@@ -1888,7 +2066,7 @@ void main() {
   });
 
   testWidgets(
-      '320dp banners group by status, retain the portrait on refresh and open offline history',
+      '320dp keeps an offline banner in place and exposes local pairing management',
       (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(320, 940);
@@ -1915,29 +2093,6 @@ void main() {
       await device.sync();
     }
     final workstation = book.device(a)!;
-    final cached = workstation.history(workstation.sessions.single);
-    cached.apply({
-      'epoch': 'local',
-      'revision': 1,
-      'reset': true,
-      'hasEarlier': false,
-      'turns': [
-        {
-          'id': 'read-turn',
-          'order': 1,
-          'status': 'completed',
-          'messages': [
-            {
-              'id': 'answer',
-              'role': 'assistant',
-              'text': '离线仍能读到的测试回复。',
-              'phase': 'final'
-            }
-          ]
-        }
-      ],
-    }, historyPage: false);
-    cached.fromCache = true;
     await tester.pumpWidget(_themedHome(book));
     await tester.pumpAndSettle();
     String character() => tester
@@ -1979,6 +2134,15 @@ void main() {
             matching: find.byIcon(Icons.desktop_windows_outlined)),
         findsOneWidget);
     expect(find.byType(CloverToolBackdrop), findsNothing);
+    await book.setAppearance(CloverAppearance.dark);
+    book.networkChanged(available: false);
+    await tester.pumpAndSettle();
+    expect(find.text('手机当前无网络'), findsOneWidget);
+    expect(workstation.canOpenTools, isTrue);
+    expect(_deviceCount(tester, 'online'), '—');
+    book.networkChanged();
+    await Future.wait(book.devices.map((device) => device.refreshDevice()));
+    await book.setAppearance(CloverAppearance.light);
     await book.setTheme(CloverTheme.moe);
     await tester.pumpAndSettle();
     final name = find.text(longName);
@@ -1990,13 +2154,12 @@ void main() {
     await _openHomeMenu(tester);
     await tester.tap(find.text('刷新设备'));
     await tester.pumpAndSettle();
+    await workstation.refreshDevice();
+    await tester.pumpAndSettle();
     expect(character(), portrait);
     expect(tester.getTopLeft(_banner(a)).dy,
-        greaterThan(tester.getTopLeft(_banner(b)).dy));
-    final offlineHint =
-        find.descendant(of: _banner(a), matching: find.byType(Tooltip));
-    expect(tester.widget<Tooltip>(offlineHint).message, contains('上次在线'));
-    expect(find.textContaining('上次在线'), findsNothing);
+        lessThan(tester.getTopLeft(_banner(b)).dy));
+    expect(find.textContaining('上次在线'), findsOneWidget);
     await tester.tap(_deviceFilter('在线'));
     await tester.pumpAndSettle();
     expect(_banner(b), findsOneWidget);
@@ -2007,19 +2170,36 @@ void main() {
     expect(_banner(b), findsNothing);
     await tester.tap(_banner(a));
     await tester.pumpAndSettle();
-    expect(find.textContaining('离线 · 上次在线'), findsOneWidget);
-    expect(find.text('Codex'), findsOneWidget);
-    expect(find.text('$longName 的记录'), findsNothing);
-    await tester.tap(_walletOpen());
+    final semantics = tester.ensureSemantics();
+    final card = find.bySemanticsLabel(RegExp('$longName · 离线'));
+    expect(
+        tester
+            .getSemantics(card)
+            .getSemanticsData()
+            .hasAction(SemanticsAction.tap),
+        isFalse);
+    expect(_walletCard('codex'), findsNothing);
+    final manage = find.byKey(ValueKey('device-manage-$a'));
+    bool manageFocused() => tester
+        .getSemantics(manage)
+        .getSemanticsData()
+        .flagsCollection
+        .isFocused;
+    for (var i = 0; i < 12 && !manageFocused(); i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+    }
+    expect(manageFocused(), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('$longName 的记录'));
+    semantics.dispose();
+    expect(find.text('共享范围与绑定'), findsOneWidget);
+    await tester.tap(find.text('仅从此手机移除'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('离线仍能读到的测试回复'), findsOneWidget);
-    tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+    await tester.tap(find.widgetWithText(FilledButton, '移除'));
     await tester.pumpAndSettle();
-    expect(find.text('会话'), findsOneWidget);
-    await book.remove(a, localOnly: true);
-    await tester.pumpAndSettle();
+    expect(book.device(a), isNull);
+    expect(hosts[a]!.removals, 0);
     expect(_banner(b), findsNothing);
     await tester.tap(_deviceFilter('在线'));
     await tester.pumpAndSettle();
@@ -2094,23 +2274,16 @@ void main() {
 
       await tester.tap(_banner(a));
       await tester.pumpAndSettle();
-      expect(find.textContaining('离线 · 上次在线'), findsOneWidget);
+      expect(find.textContaining('上次在线'), findsOneWidget);
 
       expect(find.text('Distinct conversation'), findsNothing);
       expect(_toolFilter(), findsNothing);
-      await tester.tap(find.byTooltip('设备操作'));
+      await tester.tap(find.byKey(ValueKey('device-manage-$a')));
       await tester.pumpAndSettle();
       expect(find.text('共享范围与绑定'), findsOneWidget);
       tester.state<NavigatorState>(find.byType(Navigator).first).pop();
       await tester.pumpAndSettle();
-      await tester.tap(_walletOpen());
-      await tester.pumpAndSettle();
-      expect(find.text('Distinct conversation'), findsOneWidget);
-      await tester.tap(_toolBack());
-      await tester.pumpAndSettle();
       expect(find.text('Distinct conversation'), findsNothing);
-      await tester.tap(find.text('我的设备'));
-      await tester.pumpAndSettle();
 
       await _enterTool(tester, b);
       await tester.tap(find.text('Saved conversation'));

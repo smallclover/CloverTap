@@ -46,8 +46,18 @@ class _CharacterArt {
         : asset;
   }
 
-  Rect galleryFrame(Size stage, {required bool full}) {
+  Rect galleryFrame(Size stage, {required bool full, required bool tall}) {
     if (!full) {
+      if (tall) {
+        final height = stage.height * 1.72 / bounds.height;
+        final width = height * fullSize.aspectRatio;
+        return Rect.fromLTWH(
+          stage.width * .5 - bounds.center.dx * width,
+          stage.height * .035 - bounds.top * height,
+          width,
+          height,
+        );
+      }
       final width = stage.height * closeSize.aspectRatio;
       return Rect.fromLTWH((stage.width - width) / 2, 0, width, stage.height);
     }

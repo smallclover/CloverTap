@@ -48,6 +48,12 @@ $env:CLOVERTAP_OPENCODE_PASSWORD = Read-Host 'OpenCode 密码' -MaskInput
 - `GET /v2/device` 和 `GET /v2/sessions` 的 `device.tools` 始终列出已启用的来源。`device.sourceStatus` 按工具 ID 返回 `indexing`、`ready`、`empty` 或 `unavailable`。来源正在建立索引、暂时离线或没有共享会话时，设备仍可返回工具列表与其它来源的会话。工具状态和单个会话的工作状态各自更新。
 - `/v1/sessions` 和 `/v1/sessions/{sessionId}` 继续读取 Codex。这些读取路由同样校验当前通道的签名绑定凭据。
 
+### 设备在线状态
+
+已配对手机通过当前通道请求 `GET /v2/device`，响应包含 `device` 和本次服务启动生成的 `presenceId`。手机在前台用 `GET /v2/device?watch=<presenceId>` 等待下一次响应，通常约 6 秒后返回。标识不匹配时立即返回新标识与设备信息。等待结束时服务重新检查凭据、通道权限和线路可用性。
+
+服务正常退出时会尽量在关闭局域网和 Iroh 前向等待中的手机返回 `{ "presenceId": "…", "stopped": true }`。进程被强制结束或网络中断时，手机按连接检查结果更新。旧服务未提供标识时，手机定期检查设备。若设备接口返回 404，手机会尝试读取会话列表。[服务端测试](test/iroh.test.ts) · [Android 连接测试](../mobile/test/monitor_transport_test.dart)
+
 ### 工具注册与受控应用
 
 电脑端可在与 `projects.json` 相同的状态目录保存 `tools.json`，并以同一状态目录受控重启 Windows 服务。

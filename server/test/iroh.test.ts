@@ -391,7 +391,32 @@ test('Iroh first pairing is scoped to the dedicated TLS listener and preserves e
   ]);
   assert.deepEqual(racers.map(row => row.status).sort(), [200, 403]);
   assert.equal((await manage('list')).length, 1);
-  await manage('unbindAll');
+  const winner = racers.find(row => row.status === 200)!.json().token;
+  const profile = await call(ready.port, '/v2/device', { token: winner });
+  assert.equal(profile.status, 200);
+  const presenceId = profile.json().presenceId;
+  assert.match(presenceId, /^[a-f\d-]{36}$/);
+  const watch = `/v2/device?watch=${presenceId}`;
+  assert.equal((await call(ready.port, watch)).status, 401);
+
+  const owner = (await manage('list'))[0].id;
+  const revoked = call(ready.port, watch, { token: winner });
+  await delay(100);
+  await manage('permission', { phoneId: owner, channel: 'remote', value: 'none' });
+  assert.equal((await revoked).status, 403);
+  await manage('permission', { phoneId: owner, channel: 'remote', value: 'read' });
+  await manage('permission', { phoneId: owner, channel: 'lan', value: 'read' });
+
+  const stoppedAt = Date.now();
+  const lanStop = call(localPort, watch, { token: winner });
+  const remoteStop = call(ready.port, watch, { token: winner });
+  await delay(100);
+  child.stdin.end('quit\n');
+  for (const response of await Promise.all([lanStop, remoteStop])) {
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.json(), { presenceId, stopped: true });
+  }
+  assert.ok(Date.now() - stoppedAt < 2_000);
 });
 
 test('custom Iroh relays validate DNS HTTPS origins and disallow fallback announcements', { timeout: 10000 }, async (t) => {

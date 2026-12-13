@@ -4,7 +4,7 @@
 
 CloverTap lets you read AI coding sessions shared by your Windows PC on an Android phone. With permission, you can also pick up a shared Codex session from your phone.
 
-GitHub Releases offers the **Android 0.4.56 (67)** APK. It can update an earlier APK with the same signature and keep your pairing. This branch contains **Android 0.4.60 (71)**, **Windows app 0.4.40 (51)**, and the companion service. Android release builds default to ARM64. Build a separate x86_64 test APK when needed. [Current public download](https://github.com/smallclover/CloverTap/releases/latest) · [Build from public source](BUILD.md)
+GitHub Releases offers the **Android 0.4.56 (67)** APK. It can update an earlier APK with the same signature and keep your pairing. This branch contains **Android 0.4.63 (74)**, **Windows app 0.4.40 (51)**, and the companion service. Android release builds default to ARM64. Build a separate x86_64 test APK when needed. [Current public download](https://github.com/smallclover/CloverTap/releases/latest) · [Build from public source](BUILD.md)
 
 ## Pair your phone and read a session
 
@@ -26,7 +26,10 @@ Open **Settings → Language** on the device you want to change. Choose **简体
 
 When following the system, CloverTap uses the first supported language in the device’s preference list. Chinese variants use Simplified Chinese. If the list contains no supported language, the app uses English. The interface follows changes to the list. Messages, model IDs and tool output keep their original text.
 
-## Android 0.4.60 source features
+## Android 0.4.63 source features
+
+- **My devices** shows paired PCs in pairing order. While a PC is being checked, it can keep its place in the online list without counting as online. Use the menu on its row to manage an offline PC. The updated Windows service tells the phone when it shuts down normally.
+- In the **Moe** theme, open **My devices → More**. **Gallery** and **Card album** each return to the device list. The album has 20 cards for 17 characters. Filter by **Special editions** for Claude, Gemini and DeepSeek. Drag to tilt a card, tap a thumbnail to switch editions, or open **Illustration and sources** for credits. Returning to the grid keeps your selection and scroll position. Reduced motion shows still cards. [Screenshots](../README.md#android-0463-源码功能)
 
 - The 187 dp tool cards open sessions through **View sessions**. Use the button in the top-right corner to expand or stack the wallet.
 - Open the session list filters to combine a project and model with the current search. The panel shows the result count. Cancel to keep your place.
@@ -41,6 +44,6 @@ When following the system, CloverTap uses the first supported language in the de
 
 ## Development preview
 
-The Windows **0.4.37 (48)** development build can read **Qoder, WorkBuddy and Google Antigravity** sessions and activity from local records. Image attachments and completion notifications are unavailable for these tools. Earlier Android **0.4.40 (51)** emulator captures show Qoder’s **Qwen Flash** card, session status, and initial loading with synthetic data. [Earlier preview screenshots](../README.md#开发预览)
+The Windows service in this branch can read **Qoder, WorkBuddy and Google Antigravity** sessions and activity from local records. Image attachments and completion notifications are unavailable for these tools. Earlier Android **0.4.40 (51)** emulator captures show Qoder’s **Qwen Flash** card, session status, and initial loading with synthetic data. [Earlier preview screenshots](../README.md#开发预览)
 
 [Build from source (中文)](BUILD.md) · [Windows setup and troubleshooting (中文)](../server/QUICKSTART-Windows.md) · [Project home (中文)](../README.md)

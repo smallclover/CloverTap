@@ -189,7 +189,10 @@ h1 {
 
 .screen-showcase { padding-block: 8px 64px; scroll-margin-top: 18px; }
 .screen-heading { margin-bottom: 24px; }
+.screen-heading h2 { text-wrap: balance; }
 .screen-heading p { margin-top: 10px; color: var(--muted); }
+.screen-heading a, .release-note a, .tool-support a { color: var(--green); text-underline-offset: 3px; }
+#release-screens { scroll-margin-top: 18px; }
 .screen-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 21px; }
 .screen-grid figure {
   display: flex; flex-direction: column; gap: 14px; padding: 13px;
@@ -394,6 +397,8 @@ h2 {
 }
 .release-note h3 { font-size: 1.02rem; }
 .release-note p { color: var(--muted); font-size: .9375rem; }
+.release-note p + p { margin-top: .65em; }
+.tool-support { margin-top: 24px; color: var(--muted); }
 
 .start { scroll-margin-top: 18px; padding-block: 64px; }
 .start-heading > p { margin-top: 10px; }

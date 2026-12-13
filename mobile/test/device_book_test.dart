@@ -231,7 +231,7 @@ void main() {
       expect(restored.theme, CloverTheme.minimal);
       expect(restored.device(a)!.tools.single.id, 'opencode');
       expect(restored.device(a)!.lastSync, isNotNull);
-      expect(restored.device(a)!.connection, Connection.connecting);
+      expect(restored.device(a)!.connection, Connection.offline);
       expect(restored.device(a)!.lastConfirmedConnection, Connection.offline);
       expect(restored.device(b)!.connection, Connection.connecting);
       expect(restored.device(b)!.lastConfirmedConnection, Connection.online);

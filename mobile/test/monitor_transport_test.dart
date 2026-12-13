@@ -126,7 +126,7 @@ class _ListFixture extends MonitorApi {
   @override
   Future<Json> fetch(String path,
       {Map<String, String>? query, Json? body, bool authorized = true}) {
-    expect(path, '/v2/sessions');
+    expect(path, '/v2/device');
     final answer = Completer<Json>();
     pending.add(answer);
     return answer.future;
@@ -410,7 +410,7 @@ void main() {
       skip: !Platform.isWindows || dll == null || executable == null,
       timeout: const Timeout(Duration(minutes: 2)));
   test(
-      'rapid returns share the pending poll, while a new network rejects its stale response',
+      'rapid returns share the device probe, while a new network rejects its stale response',
       () async {
     final pair = Pairing(_loopback(12345), _fingerprint, credential);
     final api = _ListFixture(pair);
@@ -423,16 +423,15 @@ void main() {
     monitor.networkChanged();
     expect(api.pending, hasLength(2));
     api.pending.last.complete({
-      'sessions': [
-        {...session(), 'id': 'current'}
-      ]
+      'device': {'name': 'Current device'},
     });
     await Future<void>.delayed(Duration.zero);
     expect(monitor.connection, Connection.online);
     api.pending[0].completeError(const ApiError(401, null));
     await Future<void>.delayed(Duration.zero);
     expect(monitor.connection, Connection.online);
-    expect(monitor.sessions.single.id, 'current');
+    expect(monitor.deviceName, 'Current device');
+    expect(monitor.sessions, isEmpty);
     monitor.networkChanged();
     api.pending.last.completeError(const ApiError(401, null));
     await Future<void>.delayed(Duration.zero);
@@ -443,7 +442,7 @@ void main() {
   });
 
   test(
-      'resume keeps verified LAN online and renews a suspended poll without waiting for it',
+      'resume retains the LAN card and renews a suspended device probe',
       () async {
     final addresses =
         await NetworkInterface.list(type: InternetAddressType.IPv4);
@@ -461,7 +460,9 @@ void main() {
             await releaseOld.future;
           }
           try {
-            request.response.write(jsonEncode({'sessions': []}));
+            request.response.write(jsonEncode(request.uri.path == '/v2/device'
+                ? {'device': {'name': 'LAN PC'}}
+                : {'sessions': []}));
             await request.response.close();
           } on IOException {
             // The old request may close during test teardown.
@@ -478,23 +479,74 @@ void main() {
           credential));
     addTearDown(monitor.dispose);
     await monitor.sync();
-    final firstSync = monitor.lastSync;
+    final firstOnline = monitor.lastOnline;
     monitor.addListener(() {
-      if (monitor.lastSync != firstSync && !refreshed.isCompleted)
+      if (monitor.lastOnline != firstOnline && !refreshed.isCompleted)
         refreshed.complete();
     });
     monitor.foreground(true);
     await started.future.timeout(const Duration(seconds: 3));
     monitor.foreground(false);
     monitor.foreground(true);
-    expect(monitor.connection, Connection.online);
+    expect(monitor.confirming, isTrue);
+    expect(monitor.canOpenTools, isTrue);
     expect(monitor.access, AccessPath.lan);
     await refreshed.future.timeout(const Duration(seconds: 3));
     expect(releaseOld.isCompleted, isFalse);
+    expect(monitor.online, isTrue);
     expect(
         monitor.access, AccessPath.lan);
     expect(server.requests.every((r) => r.$2 == 'Bearer $credential'), isTrue);
     releaseOld.complete();
+  });
+
+  test('device presence stops and recovers without loading the session list',
+      () async {
+    final watching = Completer<void>(), stopped = Completer<void>();
+    const id = 'first-service';
+    var restarted = false;
+    final server = await _HttpsFixture.listen(respond: (request, _) async {
+      expect(request.uri.path, '/v2/device');
+      final watched = request.uri.queryParameters['watch'];
+      if (watched != null) {
+        expect(watched, id);
+        watching.complete();
+        await stopped.future;
+        request.response.write(jsonEncode({'presenceId': id, 'stopped': true}));
+      } else {
+        request.response.write(jsonEncode({
+          if (!restarted) 'presenceId': id,
+          'device': {'name': 'Desktop', 'accessPolicy': fixtureAccessPolicy()},
+        }));
+      }
+      await request.response.close();
+    });
+    addTearDown(server.close);
+    final pair = Pairing(_loopback(server.port), _fingerprint, credential);
+    final monitor = Monitor()..attach(pair);
+    addTearDown(monitor.dispose);
+    final offline = Completer<void>(), recovered = Completer<void>();
+    monitor.addListener(() {
+      if (monitor.connection == Connection.offline && !offline.isCompleted) {
+        offline.complete();
+      } else if (monitor.online && offline.isCompleted && !recovered.isCompleted) {
+        recovered.complete();
+      }
+    });
+    monitor.foreground(true);
+    await watching.future.timeout(const Duration(seconds: 3));
+    expect(monitor.online, isTrue);
+    final lastOnline = monitor.lastOnline;
+    restarted = true;
+    stopped.complete();
+    await offline.future.timeout(const Duration(seconds: 2));
+    expect(monitor.canOpenTools, isFalse);
+    expect(monitor.lastOnline, lastOnline);
+    await recovered.future.timeout(const Duration(seconds: 3));
+    expect(monitor.canOpenTools, isTrue);
+    expect(monitor.deviceName, 'Desktop');
+    expect(server.requests, hasLength(3));
+    expect(server.requests.every((r) => r.$2 == 'Bearer $credential'), isTrue);
   });
 
   test('concurrent authenticated reads keep a failed poll from reporting a false outage',

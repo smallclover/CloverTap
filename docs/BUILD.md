@@ -1,8 +1,10 @@
 # 从源码构建
 
-本分支包含 **Android 0.4.60（71）**、**Windows 管理端 0.4.40（51）** 和配套 Node 服务源码。GitHub Releases 当前提供 **Android 0.4.56（67）** APK。[当前公开下载](https://github.com/smallclover/CloverTap/releases/latest)
+本分支包含 **Android 0.4.63（74）**、**Windows 管理端 0.4.40（51）** 和配套 Node 服务源码。GitHub Releases 当前提供 **Android 0.4.56（67）** APK。[当前公开下载](https://github.com/smallclover/CloverTap/releases/latest)
 
-以下 PowerShell 命令均从仓库根目录运行，代码块中的 `Push-Location` 会临时切换目录。建议使用只包含 ASCII 字符的检出路径。首次依赖解析需要访问 npm、pub.dev、crates.io、Gradle 和 Android Maven 仓库，后续可利用各自的本机缓存。
+要体验设备状态更新、收藏卡册及配套服务，请在同一份检出中使用 `develop` 分支。卡册素材已随源码提供。[界面截图与验收](mobile-refactor.md#复现-0463-界面截图)
+
+以下 PowerShell 命令均从仓库根目录运行，代码块中的 `Push-Location` 会临时切换目录。建议使用只包含 ASCII 字符的检出路径。Windows 下将检出目录和 Flutter 的 `PUB_CACHE` 放在同一盘符，可避免 Kotlin 增量编译时出现 `different roots` 错误。首次依赖解析需要访问 npm、pub.dev、crates.io、Gradle 和 Android Maven 仓库，后续可利用各自的本机缓存。
 
 ## Node 服务
 
@@ -14,7 +16,7 @@ npm.cmd test --prefix server
 .\start-windows.ps1 -ChooseProjects
 ```
 
-测试使用合成记录、回环服务与临时状态目录。可选的真实 OpenCode 程序回归通过 `CLOVERTAP_TEST_OPENCODE_EXE` 指定可执行文件，仍使用合成转录。服务参数见 [Node 服务说明](../server/README.md)。
+测试使用合成记录、回环服务与临时状态目录。可选的原生 OpenCode 程序回归通过 `CLOVERTAP_TEST_OPENCODE_EXE` 指定可执行文件，仍使用合成转录。服务参数见 [Node 服务说明](../server/README.md)。
 
 ## Windows x64 管理端
 
@@ -64,7 +66,9 @@ flutter build apk --release --target-platform=android-arm64
 Pop-Location
 ```
 
-Flutter 测试中的 TLS 夹具需要 OpenSSL 3，可通过 `CLOVERTAP_OPENSSL` 指定。release APK 输出到 `mobile/build/app/outputs/flutter-apk/`。默认仅含 `arm64-v8a`。需生成可安装的 release APK 时，将 [签名模板](../mobile/android/key.properties.example) 复制为本地的 `mobile/android/key.properties`，填入自己的签名参数后重新构建。未填写签名文件时生成未签名的 APK。覆盖升级要求签名与已安装版本一致。
+Flutter 测试使用 OpenSSL 3 临时生成 TLS 证书，可通过 `CLOVERTAP_OPENSSL` 指定。如需测试真实中继重连，请先把 `CLOVERTAP_TEST_IROH_DLL` 和 `CLOVERTAP_TEST_IROH_EXE` 分别设为 Windows 构建出的 `clover_iroh.dll` 和 `clover-iroh.exe` 的绝对路径，再运行 `flutter test --no-pub test/monitor_transport_test.dart`。
+
+release APK 输出到 `mobile/build/app/outputs/flutter-apk/`。默认仅含 `arm64-v8a`。需生成可安装的 release APK 时，将 [签名模板](../mobile/android/key.properties.example) 复制为本地的 `mobile/android/key.properties`，填入自己的签名参数后重新构建。未填写签名文件时生成未签名的 APK。覆盖升级要求签名与已安装版本一致。
 
 如需 Intel/AMD 模拟器测试，单独构建 x86_64 APK。下面的调试包使用本机的调试签名。
 

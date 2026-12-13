@@ -997,13 +997,20 @@ class Monitor extends ChangeNotifier {
   int _deviceVersion = 0;
   Future<void>? _restoringList;
   Future<void>? _deviceProbe;
+  Future<void>? _presenceWatch;
+  String? _presenceId;
+  bool _hasDeviceEndpoint = false;
+  int _failedProbes = 0;
+  int _probeGeneration = 0;
+  Timer? _presenceTimer, _presenceDeadline, _resumeProbe;
 
   MonitorApi? _api;
-  Timer? _timer, _resumePoll;
+  Timer? _timer;
   int _cycle = 0;
   Completer<void>? _syncing;
   bool _pending = false;
   bool _foreground = false;
+  bool _viewingDevice = false, _networkAvailable = true;
   bool _disposed = false;
   bool _legacyServer = false;
   Object? _followupMetadataRoute;
@@ -1060,6 +1067,8 @@ class Monitor extends ChangeNotifier {
       }.contains(connection);
   bool get confirming =>
       connection == Connection.loading || connection == Connection.connecting;
+  bool get canOpenTools =>
+      online || confirming && lastConfirmedConnection == Connection.online;
   bool get invalid =>
       connection == Connection.bindingExpired ||
       connection == Connection.identityChanged;
@@ -1329,6 +1338,7 @@ class Monitor extends ChangeNotifier {
     String? bannerTool,
     MonitorApi? connectedApi,
     bool cellularOnly = false,
+    bool networkAvailable = true,
   }) {
     if (_disposed || (_api != null && hostId != pair.pin))
       throw StateError('Wrong device');
@@ -1342,6 +1352,9 @@ class Monitor extends ChangeNotifier {
       }
     }
     _invalidateCycle();
+    _presenceId = null;
+    _hasDeviceEndpoint = false;
+    _networkAvailable = networkAvailable;
     _api?.close();
     _api = (connectedApi ?? _buildApi(pair.withIroh(pair.iroh ?? info?.iroh)))
       ..onAccessChanged = _accessChanged;
@@ -1370,6 +1383,7 @@ class Monitor extends ChangeNotifier {
       Connection.revoked => Connection.revoked,
       Connection.bindingExpired => Connection.bindingExpired,
       Connection.identityChanged => Connection.identityChanged,
+      Connection.offline => Connection.offline,
       _ => Connection.connecting,
     };
     final attached = _api!;
@@ -1385,6 +1399,7 @@ class Monitor extends ChangeNotifier {
     }
     _restoringList = _restoreSessions(attached, version);
     notifyListeners();
+    if (_foreground) _restartPresence();
     _schedule();
   }
 
@@ -1406,8 +1421,7 @@ class Monitor extends ChangeNotifier {
     }
     if (policy != null &&
         previousPolicy != null &&
-        (policy.channel != previousPolicy.channel ||
-            policy.deviceId != previousPolicy.deviceId)) {
+        policy.deviceId != previousPolicy.deviceId) {
       _clearSharedData();
       _sharedProjectsByTool = null;
     }
@@ -1528,10 +1542,10 @@ class Monitor extends ChangeNotifier {
     if (channel != null) {
       _verifiedAccess = path!;
       if (_scopeChannel != null && _scopeChannel != channel) {
-        // The same credential can grant a different project set on this route.
-        // Drop prior content before publishing a change of route.
-        _clearSharedData();
-        _sharedProjectsByTool = const {};
+        // Keep the reader in place while the new channel confirms its scope.
+        // A write still requires fresh metadata from that channel.
+        _deviceCurrent = _listCurrent = false;
+        _followupMetadataRoute = null;
         if (_syncing != null) _pending = true;
       }
       _scopeChannel = channel;
@@ -1544,21 +1558,18 @@ class Monitor extends ChangeNotifier {
         _api == null ||
         test != RemoteTest.disabled && !canTestRemote) return;
     _invalidateCycle();
-    if (!accessRevoked) connection = Connection.connecting;
     _verifiedAccess = AccessPath.connecting;
     _api!.testRemote(test);
-    notifyListeners();
-    unawaited(sync(immediate: true));
+    _restartPresence();
   }
 
-  void networkChanged({bool? cellularOnly}) {
+  void networkChanged({bool? cellularOnly, bool available = true}) {
     if (_disposed || _api == null || invalid) return;
+    _networkAvailable = available;
     _invalidateCycle();
-    if (!accessRevoked) connection = Connection.connecting;
     _verifiedAccess = AccessPath.connecting;
     _api?.networkChanged(cellularOnly: cellularOnly);
-    if (_foreground) unawaited(sync(immediate: true));
-    notifyListeners();
+    _restartPresence();
   }
 
   Future<void> revoke() async {
@@ -1574,50 +1585,41 @@ class Monitor extends ChangeNotifier {
   void foreground(bool active) {
     if (_disposed || _foreground == active) return;
     _foreground = active;
-    _resumePoll?.cancel();
+    _resumeProbe?.cancel();
     if (active && _api != null && !invalid) {
-      _listCurrent = false;
-      for (final page in _histories.values) {
-        page._activityCurrent = false;
-      }
       _api!.resume();
-      final pendingPoll = _syncing;
-      final session = _selected?.key;
-      final pendingDetail = _detailRequests[session];
-      if (pendingPoll != null || pendingDetail != null) {
-        // Let in-flight reads finish on the same transport, with a bounded
-        // delay before a stale pre-resume request can be superseded.
-        _resumePoll = Timer(const Duration(milliseconds: 750), () {
-          final pollStillPending =
-              pendingPoll != null && identical(_syncing, pendingPoll);
-          final detailStillPending = pendingDetail != null &&
-              _selected?.key == session &&
-              identical(_detailRequests[session], pendingDetail);
-          if (!pollStillPending && !detailStillPending) return;
-          _invalidateCycle(preserveLive: true);
-          unawaited(sync(immediate: true));
+      final pending = _deviceProbe;
+      if (pending != null) {
+        _resumeProbe = Timer(const Duration(milliseconds: 750), () {
+          if (!identical(_deviceProbe, pending)) return;
+          _deviceProbe = null;
+          unawaited(refreshDevice());
         });
       }
-      notifyListeners();
+      _restartPresence();
+    } else {
+      _presenceTimer?.cancel();
+      _presenceDeadline?.cancel();
     }
     _schedule();
   }
 
-  void _invalidateCycle({bool preserveLive = false}) {
-    _resumePoll?.cancel();
+  void _invalidateCycle() {
+    _presenceTimer?.cancel();
+    _presenceDeadline?.cancel();
+    _resumeProbe?.cancel();
     _cycle++;
     _syncing = null;
     _deviceProbe = null;
-    if (!preserveLive) {
-      _currentSessions.clear();
-      _listCurrent = _deviceCurrent = false;
-      _followupMetadataRoute = null;
-    }
+    _presenceWatch = null;
+    _currentSessions.clear();
+    _listCurrent = _deviceCurrent = false;
+    _followupMetadataRoute = null;
     _pending = false;
     _detailRequests.clear();
     for (final history in _histories.values) {
       history.refreshing = history._loadingDisk = false;
-      if (!preserveLive && history.epoch != null) {
+      if (history.epoch != null) {
         history.fromCache = true;
         history._activityCurrent = false;
       }
@@ -1626,17 +1628,26 @@ class Monitor extends ChangeNotifier {
 
   void _schedule() {
     _timer?.cancel();
-    if (_foreground && _api != null) {
-      unawaited(sync(immediate: true));
+    if (_foreground && _api != null && (_viewingDevice || _selected != null)) {
       _timer = Timer.periodic(
         const Duration(seconds: 2),
-        (_) => unawaited(sync()),
+        (_) {
+          if (online) unawaited(sync());
+        },
       );
     }
   }
 
+  void viewDevice(bool active) {
+    if (_viewingDevice == active) return;
+    _viewingDevice = active;
+    if (active && _foreground && online) unawaited(sync());
+    _schedule();
+  }
+
   void select(Session? session) {
     _selected = session;
+    _schedule();
     if (session != null &&
         _api != null &&
         canViewShared &&
@@ -1722,7 +1733,7 @@ class Monitor extends ChangeNotifier {
           }
         }
       }
-      if (!current()) return;
+      if (!current() || !_networkAvailable) return;
       final beforeVersion = h.version, beforeCursor = h.cursor;
       started.complete();
       final update = await api.fetch(
@@ -1789,7 +1800,11 @@ class Monitor extends ChangeNotifier {
               _networkFailure(error) &&
               api.authenticatedReads == readStamp &&
               (!online || api.access == AccessPath.offline)) {
-            _recordConnection(Connection.offline);
+            if (_foreground) {
+              unawaited(refreshDevice());
+            } else if (!_hasDeviceEndpoint) {
+              _recordConnection(Connection.offline);
+            }
           }
         }
       }
@@ -1814,6 +1829,7 @@ class Monitor extends ChangeNotifier {
       _ when recentRead && online => connection,
       _ when recentRead || online && error is ApiError =>
         Connection.sourceUnavailable,
+      _ when _hasDeviceEndpoint => connection,
       _ when _networkFailure(error) => Connection.offline,
       _ => Connection.connecting,
     });
@@ -1867,46 +1883,180 @@ class Monitor extends ChangeNotifier {
 
   void _recordReachable() {
     lastOnline = DateTime.now();
+    _failedProbes = 0;
+    _presenceDeadline?.cancel();
     if (!online) _recordConnection(Connection.online);
+  }
+
+  void _restartPresence() {
+    _presenceTimer?.cancel();
+    _presenceDeadline?.cancel();
+    _failedProbes = 0;
+    if (online) _recordConnection(Connection.connecting);
+    notifyListeners();
+    if (_foreground && _networkAvailable) unawaited(refreshDevice());
+  }
+
+  void _pollPresence(Duration delay, {bool idle = false}) {
+    _presenceTimer?.cancel();
+    if (!_foreground || !_networkAvailable || invalid || _disposed) return;
+    _presenceTimer = Timer(delay, () {
+      final last = lastOnline;
+      if (idle &&
+          online &&
+          last != null &&
+          DateTime.now().difference(last) < const Duration(seconds: 2)) {
+        _pollPresence(delay, idle: true);
+      } else {
+        unawaited(refreshDevice());
+      }
+    });
   }
 
   Future<void> refreshDevice() async {
     final api = _api;
-    if (api == null || invalid || _disposed) return;
-    api.retry();
+    if (api == null || invalid || _disposed || !_networkAvailable) return;
     final pending = _deviceProbe;
     if (pending != null) return pending;
-    final cycle = _cycle, version = _deviceVersion;
+    _presenceTimer?.cancel();
+    api.retry();
+    final cycle = _cycle,
+        version = _deviceVersion,
+        probeGeneration = ++_probeGeneration;
+    bool current() =>
+        !_disposed &&
+        cycle == _cycle &&
+        probeGeneration == _probeGeneration &&
+        !invalid;
+    if (_foreground && !accessRevoked && !online) {
+      _presenceDeadline?.cancel();
+      _presenceDeadline = Timer(const Duration(seconds: 5), () {
+        if (current() && confirming) {
+          _recordConnection(Connection.offline);
+          notifyListeners();
+        }
+      });
+    }
     final probe = () async {
       try {
         final profile = await api.fetch('/v2/device');
-        if (_disposed ||
-            cycle != _cycle ||
-            invalid ||
-            version != _deviceVersion) return;
-        if (profile['device'] is Json && _readDevice(profile))
-          _recordReachable();
+        if (current()) _acceptPresence(profile, version: version);
       } catch (error) {
-        if (_disposed ||
-            cycle != _cycle ||
-            invalid ||
-            version != _deviceVersion) return;
-        _failure(error);
+        if (!current()) return;
+        if (error is ApiError && error.status == 404) {
+          // Servers before /v2/device can still prove reachability with a list.
+          _presenceId = null;
+          _hasDeviceEndpoint = false;
+          await sync(immediate: true);
+        } else if (version == _deviceVersion) {
+          _presenceFailed(error);
+        }
       } finally {
-        if (!_disposed && cycle == _cycle) notifyListeners();
+        if (current()) notifyListeners();
       }
     }();
     _deviceProbe = probe;
     try {
       await probe;
     } finally {
-      if (identical(_deviceProbe, probe)) _deviceProbe = null;
+      if (identical(_deviceProbe, probe)) {
+        _deviceProbe = null;
+        if (online && _presenceId != null) {
+          _watchPresence();
+        } else {
+          _pollPresence(_nextPresencePoll, idle: online);
+        }
+      }
     }
+  }
+
+  Duration get _nextPresencePoll => switch ((online, _failedProbes)) {
+        (true, _) => const Duration(seconds: 4),
+        (false, 1) => const Duration(milliseconds: 750),
+        _ => const Duration(seconds: 2),
+      };
+
+  void _presenceFailed(Object error) {
+    _failure(error);
+    if (!_networkFailure(error) || invalid || accessRevoked) return;
+    _failedProbes++;
+    if (_failedProbes >= 2) {
+      _recordConnection(Connection.offline);
+    } else if (online) {
+      _recordConnection(Connection.connecting);
+    }
+  }
+
+  void _acceptPresence(Json profile, {required int version}) {
+    final id = profile['presenceId'] is String
+        ? profile['presenceId'] as String
+        : null;
+    if (id != null && profile['stopped'] == true) {
+      if (_presenceId != null && _presenceId != id) return;
+      _invalidateCycle();
+      _recordConnection(Connection.offline);
+      _pollPresence(const Duration(seconds: 1));
+      notifyListeners();
+      return;
+    }
+    if (version != _deviceVersion) return;
+    if (profile['device'] is! Json) {
+      throw const FormatException('Invalid device response');
+    }
+    _hasDeviceEndpoint = true;
+    _presenceId = id;
+    final wasOnline = online;
+    if (!_readDevice(profile)) return;
+    _recordReachable();
+    if (!wasOnline && _foreground && (_viewingDevice || _selected != null)) {
+      unawaited(sync());
+    }
+  }
+
+  void _watchPresence() {
+    final api = _api;
+    final id = _presenceId;
+    if (!_foreground ||
+        !_networkAvailable ||
+        _disposed ||
+        !online ||
+        api == null ||
+        id == null ||
+        _presenceWatch != null) return;
+    final cycle = _cycle, version = _deviceVersion;
+    final evidence = lastOnline;
+    bool current() => !_disposed && _cycle == cycle && !invalid;
+    final watch = () async {
+      try {
+        final response = await api.fetch('/v2/device', query: {'watch': id});
+        if (current()) _acceptPresence(response, version: version);
+      } catch (error) {
+        if (!current()) return;
+        if (error is ApiError ||
+            error is PinnedIdentityMismatch ||
+            evidence == lastOnline) {
+          _presenceFailed(error);
+        }
+        if (!invalid) _pollPresence(_nextPresencePoll);
+        return;
+      } finally {
+        if (current()) notifyListeners();
+      }
+    }();
+    _presenceWatch = watch;
+    unawaited(watch.whenComplete(() {
+      if (!identical(_presenceWatch, watch)) return;
+      _presenceWatch = null;
+      if (current() &&
+          online &&
+          _presenceId != null &&
+          _presenceTimer?.isActive != true) _watchPresence();
+    }));
   }
 
   Future<void> sync({bool immediate = false, bool includeDetail = true}) async {
     final api = _api;
-    if (_disposed || api == null || invalid) return;
+    if (_disposed || api == null || invalid || !_networkAvailable) return;
     if (immediate) api.retry();
     api.refreshPath();
     final cycle = _cycle;
@@ -1939,7 +2089,9 @@ class Monitor extends ChangeNotifier {
         if (current()) _legacyServer = false;
       } on ApiError catch (error) {
         if (!current()) return;
-        if (error.status == 503) {
+        if (error.status == 503 &&
+            !_hasDeviceEndpoint &&
+            _deviceProbe == null) {
           try {
             final metadata = await api.fetch('/v2/device');
             if (current()) {
@@ -2261,7 +2413,9 @@ class Monitor extends ChangeNotifier {
     _disposed = true;
     unawaited(_cacheSubscription.cancel());
     _timer?.cancel();
-    _resumePoll?.cancel();
+    _presenceTimer?.cancel();
+    _presenceDeadline?.cancel();
+    _resumeProbe?.cancel();
     _api?.close();
     super.dispose();
   }

@@ -1,4 +1,5 @@
 import { createServer } from 'node:https';
+import { randomUUID } from 'node:crypto';
 import type { Server } from 'node:https';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Socket } from 'node:net';
@@ -118,6 +119,9 @@ export async function main(startSidecar: LaunchIroh = launchIroh, startFollowup:
   const privatePipe = values['private-stdio'] && pipedControl;
   let imageRequests = 0;
   let stopping = false;
+  const presenceId = randomUUID();
+  const presenceWaiters = new Set<() => void>();
+  let lastPresence = 0;
   let iroh: IrohSidecar | undefined;
   let customRelayCheck: { url: string; ready: boolean; until: number } | undefined;
   let probing = false;
@@ -442,6 +446,37 @@ export async function main(startSidecar: LaunchIroh = launchIroh, startFollowup:
       if (status >= 200 && status < 300) connected();
       return send(res, status, data);
     };
+    if (req.method === 'GET' && url.pathname === '/v2/device') {
+      lastPresence = Date.now();
+      const respond = () => {
+        const current = identity.access(authorization, channel);
+        if (!current) return send(res, 401, { error: 'unauthorized' });
+        if (current.permission === 'none') return revoked();
+        if (!routeAvailable()) return send(res, 503, { error: 'connection_unavailable' });
+        if (stopping) return send(res, 200, { presenceId, stopped: true });
+        return reply(200, { presenceId, device: device(current) });
+      };
+      if (stopping || url.searchParams.get('watch') !== presenceId) return respond();
+
+      const until = Date.now() + 6_000;
+      const cleanup = () => {
+        clearInterval(timer);
+        presenceWaiters.delete(finish);
+        res.off('close', cleanup);
+      };
+      const finish = () => {
+        cleanup();
+        if (res.destroyed) return;
+        try { respond(); }
+        catch { send(res, 500, { error: 'request_failed' }); }
+      };
+      const timer = setInterval(() => {
+        if (Date.now() >= until || !accepts()) finish();
+      }, 500).unref();
+      presenceWaiters.add(finish);
+      res.once('close', cleanup);
+      return;
+    }
     if (req.method === 'POST' && url.pathname === unbindRoute) {
       identity.removePhone(access.deviceId);
       interactions.retireRevoked();
@@ -586,8 +621,9 @@ export async function main(startSidecar: LaunchIroh = launchIroh, startFollowup:
   const stop = () => {
     if (stopping) return;
     stopping = true;
+    const notifyPhones = presenceWaiters.size > 0 || Date.now() - lastPresence < 8_000;
+    for (const finish of presenceWaiters) finish();
     closePairWindow();
-    iroh?.stop();
     timers.forEach(clearInterval);
     clearInterval(interactionTimer);
     try { identity.flushConnections(); }
@@ -595,9 +631,15 @@ export async function main(startSidecar: LaunchIroh = launchIroh, startFollowup:
     interactions.retireRevoked();
     terminal.close();
     clearInterval(networkTimer);
-    lan?.stop();
-    remoteServer?.close();
-    remoteServer?.closeAllConnections();
+    const closeListeners = () => {
+      iroh?.stop();
+      lan?.stop();
+      remoteServer?.close();
+      remoteServer?.closeAllConnections();
+    };
+    // Let TLS writes reach the phone through the Iroh forwarding stream.
+    if (notifyPhones) setTimeout(closeListeners, 350);
+    else closeListeners();
   };
   let desktopThumbnails = 0;
   const desktopRead = async (command: string) => {

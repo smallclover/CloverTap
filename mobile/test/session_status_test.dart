@@ -139,7 +139,8 @@ void main() {
     await monitor.refreshSession(session);
     final gate = host.pendingRead = Completer<void>();
     monitor.foreground(true);
-    expect(monitor.online, isTrue);
+    expect(monitor.confirming, isTrue);
+    expect(monitor.canOpenTools, isTrue);
     expect(monitor.sessionStatus(session), TaskStatus.lastRunning);
     expect(status(), TaskStatus.lastRunning);
     gate.complete();

@@ -1,6 +1,6 @@
 # 图鉴与卡包立绘
 
-0.4.60 使用此目录的透明全身立绘、近景、头像和眼部帧。立绘、裁切与眨眼衍生图沿用各原作的署名和使用条件。[逐角色原画与许可](../models/README.md) · [应用内作品清单](../models/model-art.json)
+0.4.63 使用此目录的透明全身立绘、近景、头像和眼部帧。立绘、裁切与眨眼衍生图沿用各原作的署名和使用条件。[逐角色原画与许可](../models/README.md) · [应用内作品清单](../models/model-art.json)
 
 - GPT、Claude、Gemini、GLM、Grok、混元、Kimi、Llama、MiniMax、Mistral、Qwen、Seed 和 OpenCode 的造型源自 ZipZipPipe。图集作品须署名并作非商业使用。OpenCode 取自作者发布的工具拟人图。[作者图集](https://www.pixiv.net/artworks/148186519) · [混元图集](https://www.pixiv.net/artworks/150718881) · [OpenCode 原帖](https://www.bilibili.com/opus/1233069202138464289)
 - DeepSeek 由上善无形原设、ZipZipPipe 二设，本目录的相关衍生图沿用 CC BY-NC-SA 4.0。[作者声明](https://www.bilibili.com/video/BV1tE9XBbErS/) · [许可条款](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hans)

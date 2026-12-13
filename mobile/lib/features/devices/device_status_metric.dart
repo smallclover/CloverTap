@@ -10,12 +10,14 @@ class DeviceStatusMetric extends StatelessWidget {
     super.key,
     required this.online,
     required this.count,
+    this.checking = 0,
     required this.selected,
     required this.onTap,
   });
 
   final bool online;
   final int count;
+  final int checking;
   final bool selected;
   final VoidCallback onTap;
 
@@ -33,7 +35,9 @@ class DeviceStatusMetric extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
-      label: MobileCopy.deviceGroupCount.of(context, [semanticLabel, count]),
+      label: checking == 0
+          ? MobileCopy.deviceGroupCount.of(context, [semanticLabel, count])
+          : MobileCopy.onlineCheckingCount.of(context, [count, checking]),
       onTap: onTap,
       excludeSemantics: true,
       child: TextButton(
@@ -126,7 +130,7 @@ class DeviceStatusMetric extends StatelessWidget {
                       children: [
                         Flexible(
                           child: Text(
-                            '$count',
+                            checking > 0 && count == 0 ? '—' : '$count',
                             key: ValueKey('device-count-$status'),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -142,11 +146,21 @@ class DeviceStatusMetric extends StatelessWidget {
                             ),
                           ),
                         ),
-                        if (unit.isNotEmpty) ...[
+                        if (unit.isNotEmpty &&
+                            (checking == 0 || count > 0)) ...[
                           const SizedBox(width: 5),
                           Text(unit,
                               style: TextStyle(
                                   color: colors.ink, fontSize: 12, height: 1)),
+                        ],
+                        if (checking > 0) ...[
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                                '${MobileCopy.checking.of(context)} $checking',
+                                style: TextStyle(
+                                    fontSize: 12, color: colors.muted)),
+                          ),
                         ],
                       ],
                     ),

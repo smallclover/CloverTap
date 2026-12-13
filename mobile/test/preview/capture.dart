@@ -10,6 +10,7 @@ import 'package:agent_monitor/model_art/model_art.dart';
 import 'package:agent_monitor/monitor.dart';
 import 'package:agent_monitor/notifications.dart';
 import 'package:agent_monitor/session_cache.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -432,6 +433,7 @@ void main() {
     final characterReview =
         environment['CLOVER_PREVIEW_CHARACTER_REVIEW'] == '1';
     final blinkReview = environment['CLOVER_PREVIEW_BLINK_REVIEW'] == '1';
+    final albumLayoutReview = environment['CLOVER_PREVIEW_ALBUM_LAYOUT'] == '1';
     final width =
         double.tryParse(environment['CLOVER_PREVIEW_WIDTH'] ?? '') ?? 390;
     final sessionReview = environment['CLOVER_PREVIEW_SESSION_REVIEW'] == '1';
@@ -473,6 +475,10 @@ void main() {
           'SimSun',
           environment['CLOVER_PREVIEW_CJK_SERIF_FONT'] ??
               '$systemFonts/simsun.ttc');
+      if (albumLayoutReview) {
+        await _loadFont(
+            'serif', '$systemFonts/georgia.ttf', ['$systemFonts/simsun.ttc']);
+      }
       final icons = FontLoader('MaterialIcons')
         ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
       await icons.load();
@@ -483,6 +489,10 @@ void main() {
 
     tester.view.devicePixelRatio = 2;
     tester.view.physicalSize = Size(width * 2, 1688);
+    if (albumLayoutReview) {
+      tester.view.padding = const FakeViewPadding(top: 52, bottom: 18);
+      addTearDown(tester.view.resetPadding);
+    }
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     MobileCopy.activeLocale = const Locale('zh', 'CN');
@@ -588,6 +598,62 @@ void main() {
     final pose = find.byKey(const ValueKey('gallery-answer-pose'));
     final eyes = find.byKey(const ValueKey('gallery-eye-shut'));
     final halfEyes = find.byKey(const ValueKey('gallery-eye-half'));
+    if (albumLayoutReview) {
+      Finder entry(String key) => find.byKey(ValueKey(key));
+      final oldPlatform = debugDefaultTargetPlatformOverride;
+      final oldShadows = debugDisableShadows;
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      debugDisableShadows = false;
+      try {
+        for (final appearance in CloverAppearance.values) {
+          await book.setAppearance(appearance);
+          await tester.pumpAndSettle();
+          final mode = appearance.name;
+          await tap(entry('home-more'));
+          await _capture(
+              tester, output, '$mode-home-menu', entry('home-card-album'));
+          await tap(find.text('角色图鉴'));
+          await _capture(tester, output, '$mode-gallery-close', galleryArt);
+          await tester.tap(call);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 336));
+          expect(tester.widget<FadeTransition>(eyes).opacity.value, 1);
+          await _writeFrame(tester, output, '$mode-gallery-call');
+          await tap(entry('gallery-lens-full'));
+          await _capture(tester, output, '$mode-gallery-full', galleryArt);
+          await back();
+          await openMenu('收藏卡册');
+          final gpt = entry('album-card-gpt');
+          await _capture(tester, output, '$mode-album-wall', gpt);
+          await tap(gpt);
+          final card = entry('album-card-drag');
+          await _capture(tester, output, '$mode-card-gpt', card);
+          final drag = await tester.startGesture(tester.getCenter(card));
+          await drag.moveBy(const Offset(64, 32));
+          await tester.pump();
+          await _writeFrame(tester, output, '$mode-card-gpt-drag');
+          await drag.up();
+          await tester.pumpAndSettle();
+          await back();
+          await tap(entry('album-card-claude'));
+          await tap(entry('album-edition-special'));
+          await _capture(tester, output, '$mode-card-claude-special', card);
+          final cardRect = tester.getRect(card);
+          await tap(entry('album-credits'));
+          expect(tester.getRect(card), cardRect);
+          await back();
+          await back();
+        }
+      } finally {
+        debugDefaultTargetPlatformOverride = oldPlatform;
+        debugDisableShadows = oldShadows;
+        for (final device in book.devices) {
+          device.foreground(false);
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+      return;
+    }
     if (characterReview) {
       final measurements = <String, Object>{};
       final narrow = width <= 320;

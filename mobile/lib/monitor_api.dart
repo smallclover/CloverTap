@@ -592,6 +592,7 @@ class MonitorApi {
     final now = DateTime.now();
     final probe = _nextLocalProbe;
     final bearer = authorized ? pairing.key : null;
+    final watch = path == '/v2/device' && query?.containsKey('watch') == true;
     final firstReadRemote = body == null && _firstReadRemote;
     if (firstReadRemote) {
       _firstReadRemote = false;
@@ -602,8 +603,7 @@ class MonitorApi {
         !firstReadRemote &&
         (body != null ||
             !_usingRemote ||
-            probe == null ||
-            !now.isBefore(probe));
+            !watch && (probe == null || !now.isBefore(probe)));
     Object? localFailure;
     if (mayUseLocal) {
       _nextLocalProbe = now.add(const Duration(seconds: 12));
@@ -639,6 +639,9 @@ class MonitorApi {
     // Mutations outside invitation redemption never switch routes.
     if (body != null) {
       throw localFailure ?? const ApiError(405, 'iroh_read_only');
+    }
+    if (watch && (!_usingRemote || _remote?.verified != true)) {
+      throw localFailure ?? const SocketException('Device connection closed');
     }
 
     final peer = pairing.iroh;
@@ -680,7 +683,7 @@ class MonitorApi {
     } on _RequestFailed catch (error) {
       if (!current()) throw const _ConnectionReplaced();
       if (!identical(_remote, access)) {
-        if (renew && error.retry) {
+        if (!watch && renew && error.retry) {
           return _route(path, query, body, authorized, read, revision,
               renew: false, localHeaders: localHeaders);
         }
@@ -695,7 +698,7 @@ class MonitorApi {
         throw error.cause;
       }
       _dropRemote();
-      if (renew &&
+      if (!watch && renew &&
           access.verified &&
           error.retry &&
           error.cause is! PinnedIdentityMismatch) {

@@ -32,12 +32,14 @@ class _GalleryHero extends StatelessWidget {
     required this.work,
     required this.name,
     required this.full,
+    required this.tall,
     required this.answer,
   });
 
   final _ModelWork? work;
   final String name;
   final bool full;
+  final bool tall;
   final Animation<double> answer;
 
   @override
@@ -99,6 +101,7 @@ class _GalleryHero extends StatelessWidget {
     final art = _artFor(id);
     final selected = fullBody == full;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final useFullAsset = fullBody || tall;
     return LayoutBuilder(
       builder: (context, constraints) => Stack(
         fit: StackFit.expand,
@@ -107,9 +110,10 @@ class _GalleryHero extends StatelessWidget {
           _CharacterPlane(
             id: id,
             art: art,
-            full: fullBody,
-            frame: art.galleryFrame(constraints.biggest, full: fullBody),
-            eyes: reduceMotion ? null : art.eyesFor(id, full: fullBody),
+            full: useFullAsset,
+            frame: art.galleryFrame(constraints.biggest,
+                full: fullBody, tall: tall),
+            eyes: reduceMotion ? null : art.eyesFor(id, full: useFullAsset),
             half: answer.drive(_atlasHalfBlink),
             shut: answer.drive(_atlasShutBlink),
             halfKey: ValueKey(

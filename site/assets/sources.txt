@@ -16,6 +16,20 @@ mobile/assets/models/default-robot.webp 裁取并将背景处理为透明。网�
 https://github.com/smallclover/CloverTap/blob/main/LICENSE
 https://github.com/smallclover/CloverTap/blob/main/THIRD_PARTY_NOTICES.md
 
+Android 0.4.63（74）开发版
+
+preview/devices-0463.webp、preview/gallery-0463.webp 与 preview/album-0463.webp
+来自 develop 分支的移动端组件测试 mobile/test/preview/capture.dart，使用合成设备与会话。
+原图以 390 × 844 逻辑像素、2 倍像素密度渲染，全幅编码为 WebP。
+依次展示设备首页更多菜单、千问近景和 Claude 特别款「秋日太阳女神」的静态预览。
+GPT、千问、Claude、Grok 和 Gemini 的角色立绘、头像及普通款缩略图取自 ZipZipPipe 的《AI娘化》，按作者说明署名并作非商业展示。
+https://www.pixiv.net/artworks/148186519
+https://www.bilibili.com/video/BV1bARXBYEZz/
+特别款「秋日太阳女神」（Solaris Muse）来自 holo-card-3d 的 sar_mucha。
+Copyright (c) 2026 holo-card-3d contributors
+上游版本：https://github.com/deepslit/holo-card-3d/tree/694a939665cdba1028ce25bfc714532592a6ff59/docs/pack-opener
+MIT 许可全文：https://smallclover.github.io/CloverTap/assets/holo-card-3d-LICENSE.txt
+
 萌主题实拍与立绘
 
 preview/wallet-0456.webp、preview/history-0456.webp 与 preview/gallery-0456.webp

@@ -15,6 +15,7 @@ class _CharacterGallery extends StatelessWidget {
   Widget build(BuildContext context) => ColoredBox(
         color: Theme.of(context).scaffoldBackgroundColor,
         child: SafeArea(
+          minimum: const EdgeInsets.only(bottom: 12),
           child: CloverGalleryContent(
             initialFamily: initialFamily ?? 'qwen',
             onBack: onBack,

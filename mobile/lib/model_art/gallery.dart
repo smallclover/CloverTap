@@ -9,6 +9,7 @@ class CloverGallery extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
         body: SafeArea(
+          minimum: const EdgeInsets.only(bottom: 12),
           child: CloverGalleryContent(
             initialFamily: initialFamily,
             onBack:
@@ -81,6 +82,17 @@ _ModelWork _openCodeGalleryWork(BuildContext context) => _ModelWork.fromJson({
       'galleryBorderInset': 3,
       'toolPortraitAsset': 'opencode-tool-portrait.png',
     }, Localizations.localeOf(context));
+
+List<_ModelWork?> _galleryWorks(BuildContext context, _Collection collection) =>
+    [
+      for (final id in _characterArt.keys)
+        if (id == 'terminal')
+          null
+        else if (id == 'opencode')
+          _openCodeGalleryWork(context)
+        else if (collection.byFamily(id) case final work?)
+          work,
+    ];
 
 class _GalleryBody extends StatefulWidget {
   const _GalleryBody({
@@ -195,7 +207,8 @@ class _GalleryBodyState extends State<_GalleryBody>
     });
   }
 
-  Future<void> _show(_ModelWork? work, Size artworkViewport) async {
+  Future<void> _show(_ModelWork? work, Size artworkViewport,
+      {required bool tall}) async {
     final request = ++_request;
     _requestedId = work?.id;
     if (_selectedId == work?.id && _unlistedName == null) {
@@ -210,14 +223,17 @@ class _GalleryBodyState extends State<_GalleryBody>
       for (final full in [false, true])
         precacheImage(
           art.provider(
-            full: full,
-            pixelWidth:
-                art.galleryFrame(artworkViewport, full: full).width * density,
+            full: full || tall,
+            pixelWidth: art
+                    .galleryFrame(artworkViewport, full: full, tall: tall)
+                    .width *
+                density,
           ),
           context,
           onError: (_, __) {},
         ),
-      if (art.closeEyes != null)
+      if (art.eyesFor(id, full: true) != null ||
+          art.eyesFor(id, full: false) != null)
         for (final eye in ['half', 'shut'])
           precacheImage(
               AssetImage('$_characterArtDirectory$id-$eye.webp'), context,
@@ -265,29 +281,24 @@ class _GalleryBodyState extends State<_GalleryBody>
     _ModelWork? findWork(String? id) =>
         id == 'opencode' ? openCode : widget.collection.byFamily(id);
     final model = findWork(_selectedId);
-    final works = [
-      for (final id in _characterArt.keys)
-        if (id == 'terminal') null else if (findWork(id) case final work?) work,
-    ];
+    final works = _galleryWorks(context, widget.collection);
     return LayoutBuilder(
       builder: (context, constraints) {
         final split =
             constraints.maxWidth >= 580 && constraints.maxHeight < 500;
         final width = math.min(constraints.maxWidth, split ? 720.0 : 476.0);
         final compact = width <= 345;
-        final stageHeight = split
-            ? math.max(165.0, constraints.maxHeight - 72)
-            : compact
-                ? 352.0
-                : 386.0;
-        final artLeft = compact ? 57.0 : 62.0;
-        final artworkViewport =
-            Size((split ? width * .6 : width) - artLeft, stageHeight);
         final reduceMotion = MediaQuery.disableAnimationsOf(context);
         final name = _galleryDisplayName(context, model);
-        final stage = SizedBox(
-          height: stageHeight,
-          child: Stack(
+        final scene = LayoutBuilder(builder: (context, sceneConstraints) {
+          final artLeft = compact ? 57.0 : 62.0;
+          final stageSize = sceneConstraints.biggest;
+          final tall = !split && stageSize.height > stageSize.width * 1.2;
+          final artworkViewport = Size(
+            math.max(0.0, stageSize.width - artLeft),
+            stageSize.height,
+          );
+          final stage = Stack(
             fit: StackFit.expand,
             clipBehavior: Clip.none,
             children: [
@@ -304,7 +315,7 @@ class _GalleryBodyState extends State<_GalleryBody>
                         works.indexWhere((work) => work?.id == _requestedId);
                     final next =
                         (index + (_swipeDistance < 0 ? 1 : -1)) % works.length;
-                    _show(works[next], artworkViewport);
+                    _show(works[next], artworkViewport, tall: tall);
                   },
                   child: AnimatedSwitcher(
                     key: const ValueKey('gallery-hero'),
@@ -323,28 +334,30 @@ class _GalleryBodyState extends State<_GalleryBody>
                       work: model,
                       name: name,
                       full: _full,
+                      tall: tall,
                       answer: _answerFor(model?.id),
                     ),
                   ),
                 ),
               ),
-              const Positioned(
-                bottom: 0,
-                left: 0,
-                right: 0,
-                height: 30,
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [Color(0x00191729), _atlasNight],
+              if (!tall || _full)
+                const Positioned(
+                  bottom: 0,
+                  left: 0,
+                  right: 0,
+                  height: 30,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Color(0x00191729), _atlasNight],
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
               Positioned(
                 top: 0,
                 bottom: 0,
@@ -362,7 +375,8 @@ class _GalleryBodyState extends State<_GalleryBody>
                           controller: _railController,
                           tileKeys: _tileKeys,
                           selectedId: _selectedId,
-                          onSelect: (work) => _show(work, artworkViewport),
+                          onSelect: (work) =>
+                              _show(work, artworkViewport, tall: tall),
                         ),
                       ),
                     ),
@@ -377,30 +391,30 @@ class _GalleryBodyState extends State<_GalleryBody>
                   child: _GalleryGreeting(workId: model?.id),
                 ),
             ],
-          ),
-        );
-        final scene = DecoratedBox(
-          key: const ValueKey('gallery-stage'),
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              colors: [
-                Color(0xff282444),
-                Color(0xff2d2547),
-                _atlasNight,
-              ],
-              begin: Alignment(-.17, -1),
-              end: Alignment(.17, 1),
-              stops: [0, .64, 1],
+          );
+          return DecoratedBox(
+            key: const ValueKey('gallery-stage'),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                colors: [
+                  Color(0xff282444),
+                  Color(0xff2d2547),
+                  _atlasNight,
+                ],
+                begin: Alignment(-.17, -1),
+                end: Alignment(.17, 1),
+                stops: [0, .64, 1],
+              ),
             ),
-          ),
-          child: CustomPaint(
-            painter: _AtlasBackdrop(
-              full: _full,
-              glow: _artFor(model?.id).glow,
+            child: CustomPaint(
+              painter: _AtlasBackdrop(
+                full: _full,
+                glow: _artFor(model?.id).glow,
+              ),
+              child: ClipRect(child: stage),
             ),
-            child: ClipRect(child: stage),
-          ),
-        );
+          );
+        });
         final caption = _GalleryCaption(
           name: name,
           description: _unlistedName ??
@@ -409,32 +423,48 @@ class _GalleryBodyState extends State<_GalleryBody>
           onCall: _call,
           onProfile: () => _openProfile(model),
         );
+        final heading = _GalleryHeading(
+          full: _full,
+          onBack: widget.onBack,
+          backLabel: widget.backLabel,
+          onLens: (full) => setState(() => _full = full),
+        );
         return Center(
           child: SizedBox(
             width: width,
             height: constraints.hasBoundedHeight ? constraints.maxHeight : null,
             child: SingleChildScrollView(
               primary: false,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _GalleryHeading(
-                    full: _full,
-                    onBack: widget.onBack,
-                    backLabel: widget.backLabel,
-                    onLens: (full) => setState(() => _full = full),
-                  ),
-                  if (split)
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+              child: split
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Expanded(flex: 3, child: scene),
-                        Expanded(flex: 2, child: caption),
+                        heading,
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              flex: 3,
+                              child: SizedBox(
+                                height:
+                                    math.max(165, constraints.maxHeight - 72),
+                                child: scene,
+                              ),
+                            ),
+                            Expanded(flex: 2, child: caption),
+                          ],
+                        ),
                       ],
                     )
-                  else ...[scene, caption],
-                ],
-              ),
+                  : PortraitStageLayout(
+                      viewportHeight: constraints.hasBoundedHeight
+                          ? constraints.maxHeight
+                          : 0,
+                      minimumStageHeight: (width * .82).clamp(260, 385),
+                      heading: heading,
+                      stage: scene,
+                      controls: caption,
+                    ),
             ),
           ),
         );
@@ -512,6 +542,9 @@ class _GalleryHeading extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final inset = cloverPageInset(context);
+    final textScale = MediaQuery.textScalerOf(context).scale(14);
+    final compactTitle =
+        MediaQuery.sizeOf(context).width <= 345 && textScale <= 15;
     final title = Row(
       children: [
         if (onBack != null)
@@ -532,7 +565,7 @@ class _GalleryHeading extends StatelessWidget {
             child: Text(
               MobileCopy.gallery.of(context),
               style: theme.textTheme.titleLarge?.copyWith(
-                fontSize: 22,
+                fontSize: compactTitle ? 20 : 22,
                 height: 1.25,
                 letterSpacing: -.66,
                 fontWeight: FontWeight.w700,
@@ -561,21 +594,25 @@ class _GalleryHeading extends StatelessWidget {
       ),
     );
     return Padding(
-      padding: EdgeInsets.fromLTRB(
-          onBack == null ? inset : inset - 8, 14, inset, 11),
-      child: MediaQuery.textScalerOf(context).scale(14) >= 22
-          ? Column(
+      padding:
+          EdgeInsets.fromLTRB(onBack == null ? inset : inset - 8, 6, inset, 6),
+      child: textScale < 22
+          ? Row(children: [
+              Expanded(child: title),
+              const SizedBox(width: 4),
+              Flexible(
+                  child: Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: lenses,
+              )),
+            ])
+          : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 title,
-                Align(alignment: AlignmentDirectional.centerEnd, child: lenses)
+                Align(alignment: AlignmentDirectional.centerEnd, child: lenses),
               ],
-            )
-          : Row(children: [
-              Expanded(child: title),
-              const SizedBox(width: 9),
-              lenses
-            ]),
+            ),
     );
   }
 
@@ -626,7 +663,7 @@ class _GalleryCaption extends StatelessWidget {
     final colors = theme.colorScheme;
     final inset = cloverPageInset(context);
     return Padding(
-      padding: EdgeInsets.fromLTRB(inset, 14, inset, 7),
+      padding: EdgeInsets.fromLTRB(inset, 12, inset, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -679,19 +716,23 @@ class _GalleryCaption extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 13),
+          const SizedBox(height: 10),
           Divider(height: 1, color: colors.outlineVariant),
           InkWell(
             key: const ValueKey('gallery-profile'),
             onTap: onProfile,
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 48),
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: Text(
-                  MobileCopy.atlasProfile.of(context),
-                  style: theme.textTheme.bodyMedium?.copyWith(fontSize: 14),
-                ),
+              child: Row(
+                children: [
+                  Expanded(
+                      child: Text(
+                    MobileCopy.atlasProfile.of(context),
+                    style: theme.textTheme.bodyMedium?.copyWith(fontSize: 14),
+                  )),
+                  Icon(Icons.chevron_right,
+                      size: 20, color: colors.onSurfaceVariant),
+                ],
               ),
             ),
           ),
@@ -699,6 +740,38 @@ class _GalleryCaption extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Opens the collection directly from the device home menu.
+void openCloverCardAlbum(BuildContext context) {
+  Navigator.of(context)
+      .push<void>(cardAlbumRoute(context, const _CardAlbumPage()));
+}
+
+class _CardAlbumPage extends StatelessWidget {
+  const _CardAlbumPage();
+
+  @override
+  Widget build(BuildContext context) => _WithCollection(
+        loading: Scaffold(appBar: AppBar(), body: const _CollectionLoading()),
+        error: Scaffold(appBar: AppBar(), body: const _CollectionError(null)),
+        builder: (context, collection) => CardAlbum(characters: [
+          for (final work in _galleryWorks(context, collection))
+            CardAlbumCharacter(
+              id: work?.id ?? 'terminal',
+              name: _galleryDisplayName(context, work),
+              description: work?.galleryDescription ??
+                  MobileCopy.standInProfile.of(context),
+              artist: work?.galleryAuthor ?? 'CloverTap',
+              usage: work?.id == 'opencode'
+                  ? MobileCopy.cardAlbumOpenCodeCredit.of(context)
+                  : work?.galleryUsage ??
+                      MobileCopy.cardAlbumTerminalCredit.of(context),
+              source: work?.gallerySource,
+              notice: work?.galleryNotice,
+            ),
+        ]),
+      );
 }
 
 class _CallSparkle extends CustomPainter {

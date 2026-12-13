@@ -2,7 +2,7 @@ part of 'main.dart';
 
 enum _DeviceFilter { all, online, offline }
 
-enum _HomeAction { gallery, refresh }
+enum _HomeAction { gallery, album, refresh }
 
 class _DeviceOverview extends StatefulWidget {
   const _DeviceOverview({
@@ -29,8 +29,7 @@ class _DeviceOverviewState extends State<_DeviceOverview> {
     setState(() => _refreshing = true);
     try {
       await Future.wait([
-        for (final device in widget.book.devices)
-          device.sync(immediate: true, includeDetail: false),
+        for (final device in widget.book.devices) device.refreshDevice(),
       ]);
     } finally {
       if (mounted) setState(() => _refreshing = false);
@@ -54,13 +53,7 @@ class _DeviceOverviewState extends State<_DeviceOverview> {
     final devices = book.devices;
     final groups = groupDevices(devices);
     final visible = switch (widget.filter) {
-      _DeviceFilter.all => [
-          ...groups.available,
-          ...groups.confirming,
-          ...groups.offline,
-          ...groups.needsPermission,
-          ...groups.needsPairing,
-        ],
+      _DeviceFilter.all => devices,
       _DeviceFilter.online => groups.available,
       _DeviceFilter.offline => groups.offline,
     };
@@ -99,8 +92,8 @@ class _DeviceOverviewState extends State<_DeviceOverview> {
               children: [
                 Expanded(
                   flex: 114,
-                  child:
-                      _statusFilter(_DeviceFilter.online, groups.onlineCount),
+                  child: _statusFilter(_DeviceFilter.online, groups.onlineCount,
+                      checking: groups.checkingCount),
                 ),
                 const SizedBox(width: 4),
                 Expanded(
@@ -111,6 +104,10 @@ class _DeviceOverviewState extends State<_DeviceOverview> {
               ],
             ),
           ),
+          if (!book.networkAvailable) ...[
+            const SizedBox(height: 9),
+            _meta(context, MobileCopy.phoneOffline.of(context)),
+          ],
           const SizedBox(height: 20),
           ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 48),
@@ -166,7 +163,13 @@ class _DeviceOverviewState extends State<_DeviceOverview> {
                 report: !device.canViewShared
                     ? null
                     : device.deviceModel(book.recentFor(device)),
-                onTap: () => widget.openDevice(device.hostId),
+                onTap: device.canOpenTools
+                    ? () {
+                        if (device.canOpenTools)
+                          widget.openDevice(device.hostId);
+                      }
+                    : null,
+                onManage: () => _manageDevice(context, book, device),
               ),
             ),
         ],
@@ -174,11 +177,12 @@ class _DeviceOverviewState extends State<_DeviceOverview> {
     );
   }
 
-  Widget _statusFilter(_DeviceFilter filter, int count) {
+  Widget _statusFilter(_DeviceFilter filter, int count, {int checking = 0}) {
     final selected = widget.filter == filter;
     return DeviceStatusMetric(
       online: filter == _DeviceFilter.online,
       count: count,
+      checking: checking,
       selected: selected,
       onTap: () => widget.onFilter(selected ? _DeviceFilter.all : filter),
     );
@@ -272,6 +276,8 @@ class _DeviceOverviewHeader extends StatelessWidget {
                 switch (action) {
                   case _HomeAction.gallery:
                     _openGallery(context);
+                  case _HomeAction.album:
+                    openCloverCardAlbum(context);
                   case _HomeAction.refresh:
                     onRefresh?.call();
                 }
@@ -285,6 +291,18 @@ class _DeviceOverviewHeader extends StatelessWidget {
                         const Icon(Icons.menu_book_outlined),
                         const SizedBox(width: 10),
                         Flexible(child: Text(MobileCopy.gallery.of(context))),
+                      ],
+                    ),
+                  ),
+                if (moe)
+                  PopupMenuItem(
+                    key: const ValueKey('home-card-album'),
+                    value: _HomeAction.album,
+                    child: Row(
+                      children: [
+                        const Icon(Icons.collections_bookmark_outlined),
+                        const SizedBox(width: 10),
+                        Flexible(child: Text(MobileCopy.cardAlbum.of(context))),
                       ],
                     ),
                   ),

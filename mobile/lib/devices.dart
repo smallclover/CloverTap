@@ -100,6 +100,8 @@ class DeviceBook extends ChangeNotifier {
   ({int seconds, bool onTap}) get portraitMotion =>
       (seconds: _portraitMotionSeconds, onTap: _portraitMotionOnTap);
   bool _active = true, _cellularOnly = false;
+  bool _networkAvailable = true;
+  bool get networkAvailable => _networkAvailable;
   bool _disposed = false;
   bool _restoring = false;
 
@@ -255,8 +257,8 @@ class DeviceBook extends ChangeNotifier {
       bannerTool: saved.bannerTool,
       connectedApi: connectedApi,
       cellularOnly: _cellularOnly,
+      networkAvailable: _networkAvailable,
     );
-    if (_active && connectedApi == null) unawaited(monitor.refreshDevice());
     monitor.foreground(_active);
   }
 
@@ -458,12 +460,14 @@ class DeviceBook extends ChangeNotifier {
     );
   }
 
-  void networkChanged({bool? cellularOnly}) {
+  void networkChanged({bool? cellularOnly, bool available = true}) {
     if (_disposed) return;
     _cellularOnly = cellularOnly ?? _cellularOnly;
+    _networkAvailable = available;
     for (final monitor in _devices.values) {
-      monitor.networkChanged(cellularOnly: _cellularOnly);
+      monitor.networkChanged(cellularOnly: _cellularOnly, available: available);
     }
+    notifyListeners();
   }
 
   void foreground(bool active) {

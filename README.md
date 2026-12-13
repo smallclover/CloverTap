@@ -8,7 +8,7 @@
 
 [简体中文](docs/USAGE.md) · [English](docs/QUICKSTART.en.md) · [日本語](docs/QUICKSTART.ja.md)
 
-本分支包含 **Android 0.4.60（71）**、**Windows 管理端 0.4.40（51）** 和配套 Node 服务源码。Android release APK 默认仅包含 ARM64，x86_64 供按需单独构建测试包。GitHub Releases 当前提供 **Android 0.4.56（67）** APK。[源码构建指南](docs/BUILD.md)
+本分支（`develop`）包含 **Android 0.4.63（74）**、**Windows 管理端 0.4.40（51）** 和配套 Node 服务源码。Android release APK 默认仅包含 ARM64，x86_64 供按需单独构建测试包。GitHub Releases 当前提供 **Android 0.4.56（67）** APK。[源码构建指南](docs/BUILD.md)
 
 ## 三步上手
 
@@ -18,11 +18,22 @@
 
 电脑端支持 **Codex、OpenCode、DeepSeek Harness** 的会话浏览、活动关注与完成通知，也可读取 **Qoder、WorkBuddy、Google Antigravity** 的本地会话。仅 Codex 支持在获得读写权限后继续已共享的会话。新配对默认局域网读写、远程只读，Iroh 直连与中继均使用远程权限。[共享与权限](docs/USAGE.md)
 
-## Android 0.4.60 源码功能
+## Android 0.4.63 源码功能
 
-- 工具卡高 187 dp，右上角按钮展开或叠起卡包，点「查看会话」进入对应列表。
+以下示例使用合成设备和会话，由 Android 0.4.63（74）的 Flutter 组件渲染。卡册展示的是特别款静态预览。
+
+| 我的设备 | 角色图鉴 | 收藏卡册 |
+| :---: | :---: | :---: |
+| [<img src="site/assets/preview/devices-0463.webp" width="220" alt="我的设备，在线和离线电脑及右上角更多菜单">](site/assets/preview/devices-0463.webp) | [<img src="site/assets/preview/gallery-0463.webp" width="220" alt="千问近景和角色档案入口">](site/assets/preview/gallery-0463.webp) | [<img src="site/assets/preview/album-0463.webp" width="220" alt="Claude 的秋日太阳女神特别款及换款入口">](site/assets/preview/album-0463.webp) |
+| 手机回到前台先确认连接。离线电脑显示上次在线时间，仍可从卡片菜单管理配对。 | 在萌主题的「我的设备 → 更多」打开图鉴。选角色、切镜头，点「呼叫」看回应。 | 在同一个菜单打开卡册，浏览 17 位角色的 20 张卡面。拖动看流光，点缩略图换款。 |
+
+立绘和头像由 [ZipZipPipe](https://www.pixiv.net/artworks/148186519) 创作，按作者说明作署名和非商业展示。特别款来自 [holo-card-3d contributors](https://github.com/deepslit/holo-card-3d/tree/694a939665cdba1028ce25bfc714532592a6ff59/docs/pack-opener)（[MIT](site/assets/holo-card-3d-LICENSE.txt)）。[截图与素材出处](site/assets/sources.txt)
+
+[设备状态与卡册使用说明](docs/USAGE.md#查看设备状态) · [构建与测试](docs/BUILD.md)
+
+- 从右上角展开或叠起卡包。叠起时点最前一张卡的「查看会话」就能进入列表。
 - 会话列表的项目和模型筛选可与搜索组合。底部面板显示匹配数，取消时保留当前位置。
-- 追问回执随原消息显示。桌面服务把可读的 Codex 卡片、异步追问结果和预览引用投影到会话记录中。
+- 追问回执随原消息显示。会话记录里可以看到受支持的 Codex 卡片、异步追问结果和预览引用。
 - 完成通知按会话合并，显示新增轮数。点开后定位到最新完成轮次的最终回复开头。
 
 ## Android 0.4.56 界面
@@ -40,7 +51,7 @@
 
 ## 开发预览
 
-历史预览展示了 Windows 0.4.37（48）开发版对 **Qoder、WorkBuddy、Google Antigravity** 的只读接入。它可读取本机会话及能够从记录确认的活动状态，图片附件和完成通知暂不支持。Android 0.4.40（51）的模拟器样例展示了 [Qoder 卡包](site/assets/preview/qoder-wallet.webp)、[会话状态](site/assets/preview/session-status.webp)和[首次加载](site/assets/preview/session-loading.webp)。千问立绘由 ZipZipPipe 创作，按作者说明作非商业展示。[原作](https://www.pixiv.net/artworks/148186519) · [截图及素材出处](site/assets/sources.txt)
+历史预览展示了 Windows 0.4.37（48）开发版对 **Qoder、WorkBuddy、Google Antigravity** 的只读接入。当前 Windows 服务也可读取本机会话及能够从记录确认的活动状态，图片附件和完成通知暂不支持。Android 0.4.40（51）的模拟器样例展示了 [Qoder 卡包](site/assets/preview/qoder-wallet.webp)、[会话状态](site/assets/preview/session-status.webp)和[首次加载](site/assets/preview/session-loading.webp)。千问立绘由 ZipZipPipe 创作，按作者说明作非商业展示。[原作](https://www.pixiv.net/artworks/148186519) · [截图及素材出处](site/assets/sources.txt)
 
 ## 文档与许可
 
