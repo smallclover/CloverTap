@@ -15,6 +15,8 @@ CloverTap 的原创源码、文档和资源按根目录 [MIT 许可证](LICENSE)
 
 工具和模型名称用于说明来源或兼容性。三叶窗原创的品牌角色小叶报信、代班终端及原创图示按根目录 MIT 许可证授权。
 
-公开源码 0.4.30 和 Android 0.4.56 APK 中随附的第三方模型立绘、工具卡头像、动图及其衍生版本适用各自的上游条款。ZipZipPipe 图集的相关画作要求署名和非商业使用。DeepSeek 二设及相应衍生图适用 CC BY-NC-SA 4.0，MiMo 作者声明采用 CC BY-NC（原声明未指定版本）。混元、OpenCode 和豆包等各有来源与使用说明。豆包角色和商标归豆包 / 字节跳动。Android 0.4.56 在应用版本页与角色图鉴分别保留组件许可及作品资料。再分发时须遵守每项素材的署名、用途及再分发条件。[公开源码的素材许可记录](mobile/assets/models/README.md)
+`main` 分支源码 0.4.30 和 Android 0.4.56 APK 中随附的第三方模型立绘、工具卡头像、动图及其衍生版本适用各自的上游条款。ZipZipPipe 图集的相关画作要求署名和非商业使用。DeepSeek 二设及相应衍生图适用 CC BY-NC-SA 4.0，MiMo 作者声明采用 CC BY-NC（原声明未指定版本）。混元、OpenCode 和豆包等各有来源与使用说明。豆包角色和商标归豆包 / 字节跳动。Android 0.4.56 在应用版本页与角色图鉴分别保留组件许可及作品资料。再分发时须遵守每项素材的署名、用途及再分发条件。[公开源码的素材许可记录](mobile/assets/models/README.md)
 
-公开站点收录 Android 0.4.56 正式 Flutter 组件渲染的合成样例，也保留了 0.4.40 等早期开发预览。截图和主题示意所用的 GPT、Claude、千问、Grok、Gemini 立绘或头像由 ZipZipPipe 创作，按作者说明作署名及非商业展示。[站点素材出处与处理记录](site/assets/sources.txt)
+[开发版的完整素材记录](https://github.com/smallclover/CloverTap/blob/develop/THIRD_PARTY_NOTICES.md)涵盖 Android 0.4.63 收藏卡册。页面中的特别款「秋日太阳女神」来自 [holo-card-3d](https://github.com/deepslit/holo-card-3d/tree/694a939665cdba1028ce25bfc714532592a6ff59/docs/pack-opener)。Copyright (c) 2026 holo-card-3d contributors。[MIT 许可全文](site/assets/holo-card-3d-LICENSE.txt)
+
+公开站点收录 Android 0.4.63 和 0.4.56 正式 Flutter 组件渲染的合成样例，也保留了 0.4.40 等早期开发预览。截图和主题示意所用的 GPT、Claude、千问、Grok、Gemini 立绘或头像由 ZipZipPipe 创作，按作者说明作署名及非商业展示。[站点素材出处与处理记录](site/assets/sources.txt)

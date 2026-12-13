@@ -6,7 +6,9 @@
 
 ## 安装与配对
 
-GitHub Releases 提供 **Android 0.4.56（67）** APK。Windows 管理端与 Node 服务可从 **0.4.30（41）** 的公开源码构建。可覆盖升级 GitHub 发行的旧 APK 并保留原配对。[当前公开下载](https://github.com/smallclover/CloverTap/releases/latest) · [源码构建](BUILD.md)
+GitHub Releases 提供 **Android 0.4.56（67）** APK。可覆盖升级签名相同的旧 APK 并保留配对。本文的 Windows 步骤对应 `main` 分支的 **0.4.30（41）** 管理端和 Node 服务。[当前公开下载](https://github.com/smallclover/CloverTap/releases/latest) · [源码构建](BUILD.md)
+
+想使用新版设备状态、会话筛选或收藏卡册，请查看 [Android 0.4.63 的使用说明](https://github.com/smallclover/CloverTap/blob/develop/docs/USAGE.md)和[配套服务构建步骤](https://github.com/smallclover/CloverTap/blob/develop/docs/BUILD.md)。
 
 1. 在 Windows 准备管理端，或直接运行 Node 服务。管理端从「本机工具 → 添加工具」选择工具，预览会话并勾选要共享的项目或工作区。所选范围内后续新建的会话也会同步。在「概览」确认服务正在运行。
 2. 在电脑打开「配对手机」。在 Android 的「我的设备」点「配对」，选「扫二维码」，再轻触取景框打开相机。一张码可在五分钟内绑定一台手机。
@@ -81,7 +83,9 @@ DeepSeek Harness 默认从 `DSH_HOME` 或 `%USERPROFILE%\.dsh` 读取记录。�
 
 ## 开发预览
 
-Windows 0.4.37（48）开发版可以共享 Qoder、WorkBuddy 和 Google Antigravity 的本地会话记录。手机可读会话并查看记录中能确认的活动状态。图片附件和完成通知暂不支持。Android 0.4.40（51）的历史截图使用合成样例展示 Qoder 的 Qwen Flash 卡片、会话状态和首次加载进度。[开发预览截图](../README.md#开发预览)
+[Android 0.4.63 开发版](../README.md#android-0463-开发预览)在「我的设备」分别显示在线、离线和正在确认的数量。点设备行右侧的更多按钮可管理配对。使用萌主题时，点页面右上角「更多」可直接进入「角色图鉴」或「收藏卡册」。卡册包含 17 位角色、20 张卡面，支持换款和查看出处。
+
+[develop 分支的 Windows 服务](https://github.com/smallclover/CloverTap/blob/develop/server/README.md)可以共享 Qoder、WorkBuddy 和 Google Antigravity 的本地会话记录。手机可读会话并查看记录中能确认的活动状态。图片附件和完成通知暂不支持。Android 0.4.40（51）的历史截图使用合成样例展示 Qoder 的 Qwen Flash 卡片、会话状态和首次加载进度。[开发预览截图](../README.md#开发预览)
 
 ## 命令行和高级连接
 

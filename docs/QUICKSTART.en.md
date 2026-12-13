@@ -4,7 +4,9 @@
 
 CloverTap lets you read AI coding sessions shared by your Windows PC on an Android phone. With permission, you can also pick up a shared Codex session from your phone.
 
-GitHub Releases offers the **Android 0.4.56 (67)** APK. The public application source is **0.4.30 (41)** and can be used to build the Windows app and service. You can install this APK over an earlier GitHub release and keep your pairing. [Current public download](https://github.com/smallclover/CloverTap/releases/latest) · [Build from public source](BUILD.md)
+GitHub Releases offers the **Android 0.4.56 (67)** APK. The source on `main` is **0.4.30 (41)** and can be used to build the Windows app and service. You can install this APK over an earlier GitHub release and keep your pairing. [Current public download](https://github.com/smallclover/CloverTap/releases/latest) · [Build from public source](BUILD.md)
+
+For **Android 0.4.63 (74)** and the Windows 0.4.40 (51) companion service, see the [develop guide](https://github.com/smallclover/CloverTap/blob/develop/docs/QUICKSTART.en.md) and [build instructions](https://github.com/smallclover/CloverTap/blob/develop/docs/BUILD.md). The steps below cover the downloadable APK and the Windows app on `main`.
 
 ## Pair your phone and read a session
 
@@ -34,6 +36,8 @@ When following the system, CloverTap uses the first supported language in the de
 
 ## Development preview
 
-The Windows **0.4.37 (48)** development build can read **Qoder, WorkBuddy and Google Antigravity** sessions and activity from local records. Image attachments and completion notifications are unavailable for these tools. Earlier Android **0.4.40 (51)** emulator captures show Qoder’s **Qwen Flash** card, session status, and initial loading with synthetic data. [Earlier preview screenshots](../README.md#开发预览)
+In the [Android 0.4.63 preview](../README.md#android-0463-开发预览), **My devices** counts online, offline and pending connections separately. In the Moe theme, tap **More → Card album** for 20 cards featuring 17 characters. You can also filter sessions by project and model, and open the latest completed reply from a grouped notification.
+
+The Windows service on `develop` can read **Qoder, WorkBuddy and Google Antigravity** sessions and activity from local records. Image attachments and completion notifications are unavailable for these tools. Earlier Android **0.4.40 (51)** emulator captures show Qoder’s **Qwen Flash** card, session status, and initial loading with synthetic data. [Earlier preview screenshots](../README.md#开发预览)
 
 [Build from source (中文)](BUILD.md) · [Windows setup and troubleshooting (中文)](../server/QUICKSTART-Windows.md) · [Project home (中文)](../README.md)

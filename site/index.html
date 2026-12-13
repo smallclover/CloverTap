@@ -30,10 +30,10 @@
       <div class="hero-copy">
         <p class="eyebrow">WINDOWS <span aria-hidden="true">→</span><span class="sr-only"> 到 </span> ANDROID</p>
         <h1 id="intro-title">电脑上的会话，<br class="desktop-break">手机上接着看<span class="hero-period">。</span></h1>
-        <p class="hero-summary">三叶窗让安卓手机查看 Windows 电脑主动共享的 AI 会话和任务进度。授权后还可以继续 Codex 原会话。界面提供萌主题和极简两种样式。</p>
+        <p class="hero-summary">三叶窗让你在安卓手机上查看 Windows 电脑共享的 AI 编程会话和任务进度。获得读写权限后，还能在手机上继续原来的 Codex 会话。</p>
         <div class="hero-actions">
           <a class="button primary" href="https://github.com/smallclover/CloverTap/releases/download/v0.4.56/CloverTap-v0.4.56.apk">下载 Android 0.4.56 APK</a>
-          <a class="button secondary" href="#screens">查看界面截图</a>
+          <a class="button secondary" href="#screens">预览 0.4.63 开发版</a>
         </div>
       </div>
       <figure class="hero-art">
@@ -47,30 +47,54 @@
 
     <section class="screen-showcase frame" id="screens" aria-labelledby="screens-title">
       <div class="screen-heading">
-        <h2 id="screens-title">卡包、会话与角色图鉴</h2>
-        <p>Android 0.4.56（67）界面。截图由 Flutter 正式组件渲染，使用合成演示数据。</p>
+        <h2 id="screens-title">设备状态、角色图鉴与收藏卡册</h2>
+        <p>Android 0.4.63 开发版 · 下图使用合成数据。新功能可从 <a href="https://github.com/smallclover/CloverTap/tree/develop">develop 分支</a>构建。<a href="#release-screens">查看 0.4.56 下载版界面</a></p>
       </div>
       <div class="screen-grid current-screens">
         <figure>
-          <a href="./assets/preview/wallet-0456.webp">
-            <img src="./assets/preview/wallet-0456.webp" alt="深色工具卡包叠放，最前方的 Codex 卡显示 GPT-5.2 和 GPT 立绘。" width="780" height="800" loading="lazy">
+          <a href="./assets/preview/devices-0463.webp">
+            <img src="./assets/preview/devices-0463.webp" alt="我的设备按配对顺序显示在线的工作室电脑和离线的便携电脑，更多菜单已展开。" width="780" height="1688" loading="lazy">
           </a>
-          <figcaption><h3>工具卡包</h3><p>展开时，屏幕内的卡片轮流播放角色动作。叠放时，由最前方的卡片播放。自动间隔与点按播放可以分别设置。</p></figcaption>
+          <figcaption><h3>先看哪台电脑在线</h3><p>回到手机应用时，三叶窗先确认连接。离线设备显示上次在线时间，点这一行的更多按钮仍可管理配对。</p></figcaption>
         </figure>
         <figure>
-          <a href="./assets/preview/history-0456.webp">
-            <img src="./assets/preview/history-0456.webp" alt="示例会话第 21 轮，顶部有目录入口，底栏可追问或返回最新。" width="780" height="1688" loading="lazy">
+          <a href="./assets/preview/gallery-0463.webp">
+            <img src="./assets/preview/gallery-0463.webp" alt="深色图鉴中的千问近景，左侧是角色列表，底部可呼叫或打开角色档案。" width="780" height="1688" loading="lazy">
           </a>
-          <figcaption><h3>会话历史</h3><p>用目录按轮次、话题或消息查找，直接跳到原文。点「返回最新」继续读新回复。</p></figcaption>
+          <figcaption><h3>在图鉴里切换镜头</h3><p>萌主题下，从「我的设备 → 更多」打开角色图鉴。左侧选角色，右上角切换近景和全身，点「呼叫」看回应。</p></figcaption>
         </figure>
         <figure>
-          <a href="./assets/preview/gallery-0456.webp">
-            <img src="./assets/preview/gallery-0456.webp" alt="星夜舞台上的 GPT 角色在呼叫后闭眼回应。" width="780" height="1190" loading="lazy">
+          <a href="./assets/preview/album-0463.webp">
+            <img src="./assets/preview/album-0463.webp" alt="Claude 特别款秋日太阳女神的静态预览，下方可切换普通款或展开插画与出处。" width="780" height="1688" loading="lazy">
           </a>
-          <figcaption><h3>角色图鉴</h3><p>点「呼叫」看角色回应。17 个条目都有动态反馈，图鉴保留原画与作者资料。</p></figcaption>
+          <figcaption><h3>收藏卡册里的 20 张卡面</h3><p>在同一个菜单打开收藏卡册。拖动卡面查看流光，点缩略图换款。Claude、Gemini 和 DeepSeek 各有一张特别款。</p></figcaption>
         </figure>
       </div>
-      <p class="screen-credit">立绘与角色头像由 <a href="https://www.pixiv.net/artworks/148186519">ZipZipPipe</a> 创作，按作者说明署名并作非商业展示。<a href="./assets/sources.txt">截图版本与素材出处</a></p>
+      <p class="screen-credit">立绘和头像由 <a href="https://www.pixiv.net/artworks/148186519">ZipZipPipe</a> 创作，按作者说明署名并作非商业展示。特别款来自 <a href="https://github.com/deepslit/holo-card-3d/tree/694a939665cdba1028ce25bfc714532592a6ff59/docs/pack-opener">holo-card-3d contributors</a>（<a href="./assets/holo-card-3d-LICENSE.txt">MIT</a>）。<a href="./assets/sources.txt">截图与素材出处</a></p>
+      <details class="screen-details">
+        <summary>Android 0.4.56 下载版 · 卡包、会话与角色图鉴</summary>
+        <div class="screen-grid archive-screens" id="release-screens">
+          <figure>
+            <a href="./assets/preview/wallet-0456.webp">
+              <img src="./assets/preview/wallet-0456.webp" alt="深色工具卡包叠放，最前方的 Codex 卡显示 GPT-5.2 和 GPT 立绘。" width="780" height="800" loading="lazy">
+            </a>
+            <figcaption><h3>工具卡包</h3><p>展开时，屏幕内的卡片轮流播放角色动作。叠放时，由最前方的卡片播放。自动间隔与点按播放可以分别设置。</p></figcaption>
+          </figure>
+          <figure>
+            <a href="./assets/preview/history-0456.webp">
+              <img src="./assets/preview/history-0456.webp" alt="示例会话第 21 轮，顶部有目录入口，底栏可追问或返回最新。" width="780" height="1688" loading="lazy">
+            </a>
+            <figcaption><h3>会话历史</h3><p>用目录按轮次、话题或消息查找，直接跳到原文。点「返回最新」继续读新回复。</p></figcaption>
+          </figure>
+          <figure>
+            <a href="./assets/preview/gallery-0456.webp">
+              <img src="./assets/preview/gallery-0456.webp" alt="星夜舞台上的 GPT 角色在呼叫后闭眼回应。" width="780" height="1190" loading="lazy">
+            </a>
+            <figcaption><h3>角色图鉴</h3><p>点「呼叫」看角色回应。17 个条目都有动态反馈，图鉴保留原画与作者资料。</p></figcaption>
+          </figure>
+        </div>
+        <p class="screen-credit">立绘与角色头像由 <a href="https://www.pixiv.net/artworks/148186519">ZipZipPipe</a> 创作，按作者说明署名并作非商业展示。<a href="./assets/sources.txt">截图版本与素材出处</a></p>
+      </details>
       <details class="screen-details">
         <summary>0.4.40 开发预览 · Qoder 卡包、会话状态与首次加载</summary>
         <div class="screen-grid archive-screens">
@@ -157,8 +181,11 @@
         </div>
       </div>
       <aside class="release-note frame" aria-labelledby="release-title">
-        <h3 id="release-title">Android 0.4.56（67）</h3>
-        <p>GitHub Releases 提供 APK，可覆盖升级先前的 GitHub 发行版并保留配对。公开软件源码为 0.4.30（41），Windows 管理端可从公开源码构建。Windows 与 Android 各自支持简体中文、英语、日语和跟随系统。</p>
+        <h3 id="release-title">下载与源码版本</h3>
+        <div>
+          <p><strong>直接安装</strong>　<a href="https://github.com/smallclover/CloverTap/releases/latest">Android 0.4.56（67）</a> 可覆盖升级同签名的旧版并保留配对。main 分支提供 0.4.30（41）源码。</p>
+          <p><strong>体验新功能</strong>　<a href="https://github.com/smallclover/CloverTap/blob/develop/docs/BUILD.md">从 develop 构建</a> Android 0.4.63（74）与 Windows 管理端 0.4.40（51）及配套服务。新版还可按项目和模型筛选会话，点合并的完成通知可直达最新完成的回复。</p>
+        </div>
       </aside>
     </section>
 
@@ -170,11 +197,12 @@
       <ol class="steps">
         <li><h3>构建并运行</h3><p>安装 Android APK。在电脑从源码构建 Windows 管理端，或直接运行 Node 服务。</p></li>
         <li><h3>选择共享内容</h3><p>先在电脑选择要共享的项目或工作区，再打开「配对手机」。在 Android「我的设备」点「配对」，打开相机扫描电脑上的二维码。</p></li>
-        <li><h3>在手机查看</h3><p>点电脑名称，再在工具卡上点「查看 N 个会话」。公开电脑端支持 Codex、OpenCode 和 DeepSeek Harness。新绑定默认局域网读写、远程只读。</p></li>
+        <li><h3>在手机查看</h3><p>点在线电脑名称，从工具卡打开会话。新配对默认局域网读写、远程只读。给手机授予读写权限后，可在已共享的 Codex 会话中继续发送消息。</p></li>
       </ol>
+      <p class="tool-support">Windows 端支持 Codex、OpenCode 和 DeepSeek Harness。<a href="https://github.com/smallclover/CloverTap/blob/develop/docs/USAGE.md">开发版</a>还可只读查看 Qoder、WorkBuddy 和 Google Antigravity 的本地会话。</p>
       <div class="start-actions">
         <a class="button primary" href="https://github.com/smallclover/CloverTap/blob/main/docs/USAGE.md">阅读配置与使用</a>
-        <a class="button secondary" href="https://github.com/smallclover/CloverTap/blob/main/docs/BUILD.md">源码构建</a>
+        <a class="button secondary" href="https://github.com/smallclover/CloverTap/blob/develop/docs/BUILD.md">构建 0.4.63 开发版</a>
         <a class="button secondary" lang="en" href="https://github.com/smallclover/CloverTap/blob/main/docs/QUICKSTART.en.md">English guide</a>
         <a class="button secondary" lang="ja" href="https://github.com/smallclover/CloverTap/blob/main/docs/QUICKSTART.ja.md">日本語ガイド</a>
         <a class="button secondary" href="https://github.com/smallclover/CloverTap">浏览 GitHub 仓库</a>

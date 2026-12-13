@@ -1,5 +1,7 @@
 # 数据与隐私
 
+本文对应 `main` 分支与下载版的使用流程。[开发版数据说明](https://github.com/smallclover/CloverTap/blob/develop/docs/PRIVACY.md)另列出设备状态检查、按会话合并的通知和收藏卡册使用的本地素材与外部链接。
+
 ## 电脑与共享范围
 
 Windows 默认在 `%LOCALAPPDATA%\AgentMonitor` 保存共享配置、证书与身份、配对授权以及Codex 任务回执。使用命令行可通过 `-StateDirectory` 选择独立位置。Iroh 的独立节点密钥位于状态目录的 `iroh/` 下。文件中的身份、授权和共享位置需要按本机账户私有数据保护。保留状态目录可在升级后继续使用原配对。

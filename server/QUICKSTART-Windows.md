@@ -1,6 +1,8 @@
 # 三叶窗 Windows 版
 
-适用于公开源码 **0.4.30（41）** 的 Windows 管理端及其服务。Android 安装、界面语言和使用说明见[简体中文](../docs/USAGE.md) · [English](../docs/QUICKSTART.en.md) · [日本語](../docs/QUICKSTART.ja.md)。
+适用于 `main` 分支 **0.4.30（41）** 的 Windows 管理端及其服务。Android 安装、界面语言和使用说明见[简体中文](../docs/USAGE.md) · [English](../docs/QUICKSTART.en.md) · [日本語](../docs/QUICKSTART.ja.md)。
+
+如果要使用 Android 0.4.63 的设备状态更新，或共享 Qoder、WorkBuddy 和 Google Antigravity 的本地会话，请按 [develop 分支的 Windows 指南](https://github.com/smallclover/CloverTap/blob/develop/server/QUICKSTART-Windows.md)准备管理端和服务。
 
 1. 在 Windows 10 或 11 的 x64 电脑上打开三叶窗。首次从源码准备 Windows 管理端请参阅[构建指南](../docs/BUILD.md)。升级时请沿用原 Windows 账户和状态目录。旧服务仍占用端口时先退出旧服务。源码启动方式见[服务说明](README.md#启动和升级)。
 2. 在「工具 → 添加工具」读取预览并选择要共享的项目。已有共享可在「工具 → 共享项目」管理。在「概览」确认本机服务已运行，保持电脑开机联网。

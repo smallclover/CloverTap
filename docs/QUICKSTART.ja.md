@@ -4,7 +4,9 @@
 
 CloverTap では、Windows PC で共有した AI コーディングのセッションを Android スマートフォンで読めます。PC 側で許可すれば、共有した Codex セッションの続きをスマートフォンから送信できます。
 
-GitHub Releases で **Android 0.4.56（67）** の APK を配布しています。公開ソースは **0.4.30（41）** で、Windows の管理アプリとサービスをビルドできます。GitHub で配布した以前の APK に上書きインストールして、ペアリングを引き継げます。[現在の公開版をダウンロード](https://github.com/smallclover/CloverTap/releases/latest) · [公開ソースからのビルド（中国語）](BUILD.md)
+GitHub Releases で **Android 0.4.56（67）** の APK を配布しています。`main` ブランチのソースは **0.4.30（41）** で、Windows の管理アプリとサービスをビルドできます。GitHub で配布した以前の APK に上書きインストールして、ペアリングを引き継げます。[現在の公開版をダウンロード](https://github.com/smallclover/CloverTap/releases/latest) · [公開ソースからのビルド（中国語）](BUILD.md)
+
+**Android 0.4.63（74）** と Windows 0.4.40（51）の管理アプリおよびサービスについては、[開発版の使い方](https://github.com/smallclover/CloverTap/blob/develop/docs/QUICKSTART.ja.md)と[ビルド手順（中国語）](https://github.com/smallclover/CloverTap/blob/develop/docs/BUILD.md)をご覧ください。以下は配布中の APK と `main` の Windows 版の手順です。
 
 ## ペアリングしてセッションを読む
 
@@ -34,6 +36,8 @@ GitHub Releases で **Android 0.4.56（67）** の APK を配布しています�
 
 ## 開発プレビュー
 
-Windows **0.4.37（48）** の開発版は、**Qoder、WorkBuddy、Google Antigravity** のローカル記録からセッションと確認できる進行状況を読み取れます。画像添付と完了通知には対応していません。Android **0.4.40（51）** のエミュレーター画像では、デモデータを使って Qoder の **Qwen Flash** カード、セッションの状態、初回読み込みを紹介しています。[以前のプレビュー画像（中国語）](../README.md#开发预览)
+[Android 0.4.63 のプレビュー](../README.md#android-0463-开发预览)では、オンライン、オフライン、確認中の PC を分けて集計します。萌えテーマの「マイデバイス → その他 → カードアルバム」から 17 キャラクターのカードを全 20 枚閲覧できます。プロジェクトとモデルでの絞り込みや、まとめられた通知から最新の完了ターンの最終返信を開く機能もあります。
+
+`develop` の Windows サービスは、**Qoder、WorkBuddy、Google Antigravity** のローカル記録からセッションと確認できる進行状況を読み取れます。画像添付と完了通知には対応していません。Android **0.4.40（51）** のエミュレーター画像では、デモデータを使って Qoder の **Qwen Flash** カード、セッションの状態、初回読み込みを紹介しています。[以前のプレビュー画像（中国語）](../README.md#开发预览)
 
 [ソースからのビルド（中国語）](BUILD.md) · [Windows の設定とトラブルシューティング（中国語）](../server/QUICKSTART-Windows.md) · [プロジェクトのトップ（中国語）](../README.md)
